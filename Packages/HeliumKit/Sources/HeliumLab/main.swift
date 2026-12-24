@@ -23,13 +23,14 @@ import HeliumTalk
 import Metal
 import QuartzCore
 
-var arguments = Array(CommandLine.arguments.dropFirst()), chosen: [String: String] = [:]
-while arguments.count > 1, ["--song", "--look"].contains(arguments[0]) {
-    chosen[arguments[0]] = arguments[1]
-    arguments.removeFirst(2)
+var given = Array(CommandLine.arguments.dropFirst()), chosen: [String: String] = [:]
+while given.count > 1, ["--song", "--look"].contains(given[0]) {
+    chosen[given[0]] = given[1]
+    given.removeFirst(2)
 }
+let arguments = given
 let played = chosen["--song"].map(song) ?? DiscoSession.session
-let look = chosen["--look"].map { name in Look(rawValue: name.lowercased()) ?? fail("There is no look called \(name).") } ?? .ring
+let look = chosen["--look"].map(called) ?? .ring
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -38,6 +39,11 @@ func fail(_ message: String) -> Never {
 
 func song(at path: String) -> Session {
     do { return try Songbook().open(URL(filePath: path)) } catch { fail("\(path) can't be opened. \(error.localizedDescription)") }
+}
+
+func called(_ name: String) -> Look {
+    guard let look = Look(rawValue: name.lowercased()) else { fail("There is no look called \(name). There are \(Look.allCases.map(\.rawValue).joined(separator: ", ")).") }
+    return look
 }
 
 func number(_ index: Int) -> Double {
