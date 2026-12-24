@@ -226,8 +226,9 @@ private final class Quiet: Sendable {
     func hear(_ loudness: Double, for seconds: Double) -> Bool {
         state.withLock {
             $0.silence.hear(loudness, for: seconds)
-            defer { $0.hasSound = true }
-            return !$0.hasSound
+            let isFirst = !$0.hasSound
+            $0.hasSound = true
+            return isFirst
         }
     }
 
