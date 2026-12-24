@@ -133,16 +133,23 @@ public actor Partner {
         // Some only notice at the first sentence, so it is better to ask.
         if capabilities["auth"]?["status"] != nil, try await wire.ask("auth/status", [:])["state"]?.text == "unauthenticated" { throw Failure.needsSignIn }
 
+        var meta = Self.onlyMusic
         var request: [String: JSON] = [
             "cwd": .text(folder.path),
             "mcpServers": [[
                 "name": "helium", "command": .text(tools.helper), "args": [],
                 "env": .list(tools.environment.sorted { $0.key < $1.key }.map { ["name": .text($0.key), "value": .text($0.value)] }),
             ]],
-            "_meta": Self.onlyMusic,
         ]
-        let canBeBriefed = capabilities["sessionCapabilities"]?["systemPrompt"] != nil
-        if canBeBriefed { request["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .text(Self.briefing)]]] }
+        var canBeBriefed = true
+        if capabilities["sessionCapabilities"]?["systemPrompt"] != nil {
+            request["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .text(Self.briefing)]]]
+        } else if capabilities["_meta"]?["antigravity"]?["systemPrompt"]?["append"] == true {
+            meta["antigravity"] = ["systemPrompt": ["append": .text(Self.briefing)]]
+        } else {
+            canBeBriefed = false
+        }
+        request["_meta"] = .object(meta)
 
         let answer: JSON
         do {
@@ -169,7 +176,7 @@ public actor Partner {
 
     /// What the two best-known agents need to hear, each in its own words, to leave files and commands alone. They may read the
     /// web, because that is where they find sound files. The rest find out when they ask for permission.
-    private static let onlyMusic: JSON = [
+    private static let onlyMusic: [String: JSON] = [
         "claudeCode": ["options": ["tools": ["WebSearch", "WebFetch"], "allowedTools": ["mcp__helium", "WebSearch", "WebFetch"], "strictMcpConfig": true, "settingSources": ["user"], "persistSession": false]],
         "codex": ["ephemeral": true],
     ]
@@ -261,7 +268,9 @@ private actor Ears {
             return HeliumAgent.Tools.all.first { $0.name == name }?.name
         }
         let names = [call["name"]?.text, call["_meta"]?["claudeCode"]?["toolName"]?.text, call["title"]?.text, input?["tool"]?.text].compactMap(\.self)
-        let isOurs = names.contains { $0.lowercased().contains("helium") } || input?["server"]?.text == "helium"
+        // A file or a command can have our name in it, too. Antigravity reads about the tools in files before it uses them.
+        let isElsewhere = ["read", "edit", "delete", "move"].contains(call["kind"]?.text) || input?["command"] != nil || input?["CommandLine"] != nil
+        let isOurs = input?["server"]?.text == "helium" || names.contains { $0.hasPrefix("mcp__helium__") } || !isElsewhere && names.contains { $0.lowercased().contains("helium") }
         guard isOurs else { return nil }
         for name in names {
             let words = Set(name.split { !$0.isLetter && $0 != "_" }.flatMap { word in [String(word)] + word.components(separatedBy: "__") })
