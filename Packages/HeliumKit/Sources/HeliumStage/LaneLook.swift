@@ -25,8 +25,13 @@ struct LaneLook {
 
     /// The same look, moved and squeezed only as far as it takes to keep every note inside the glass.
     func fitting(_ notes: [Note]) -> LaneLook {
-        let pitches = notes.lazy.filter { $0.row == nil }.map(\.pitch), rows = Double(halfHeight / rowHeight)
-        guard let low = pitches.min().map(Double.init), let high = pitches.max().map(Double.init) else { return self }
+        let pitches = notes.lazy.filter { $0.row == nil }.map(\.pitch)
+        guard let low = pitches.min(), let high = pitches.max() else { return self }
+        return fitting(low: Double(low), high: Double(high))
+    }
+
+    func fitting(low: Double, high: Double) -> LaneLook {
+        let rows = Double(halfHeight / rowHeight)
         if low >= middle - rows * span, high <= middle + rows * span { return self }
         var look = self
         look.middle = (low + high) / 2

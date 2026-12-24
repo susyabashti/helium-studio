@@ -7,6 +7,8 @@ struct Pose {
     var stand = 0.0
     /// 1 when the tracks have drawn aside to make room for words.
     var open = 0.0
+    /// 1 when the camera has come closer to watch somebody hum.
+    var near = 0.0
     /// How high it floats.
     var lift: Double
     /// Degrees.
@@ -19,6 +21,8 @@ struct Pose {
     static let lying = Pose(lift: 0.24, pitch: 22, yaw: -14, width: 2.44, height: 1.98, aim: 0.07, fog: 0.62)
     /// It faces you, for as long as you talk.
     static let standing = Pose(stand: 84, open: 1, lift: 1.12, pitch: 6, yaw: 0, width: 2.24, height: 2.62, aim: 1.05, fog: 0)
+    /// It lies there, seen from a little higher up and closer, for as long as you hum.
+    static let humming = Pose(near: 1, lift: 0.20, pitch: 30, yaw: 8, width: 2.30, height: 1.72, aim: 0.08, fog: 0.5)
 
     var camera: Camera { Camera(pitch: pitch * .pi / 180, yaw: yaw * .pi / 180, aim: aim, width: width, height: height, rise: 0.022) }
 
@@ -32,18 +36,20 @@ struct Pose {
 /// A pose on its way to another one. It is one movement: how high the ring floats and how much of it is seen follow from
 /// how far it stands up. With springs of their own they drift apart, and the rim dips into the water or leaves the picture.
 struct PoseSprings {
-    private var stand, open, pitch, yaw, fog: Spring
+    private var stand, open, near, pitch, yaw, fog: Spring
 
     init(_ pose: Pose, pitch: Double, yaw: Double) {
-        (stand, open, fog) = (Spring(pose.stand), Spring(pose.open), Spring(pose.fog))
+        (stand, open, near, fog) = (Spring(pose.stand), Spring(pose.open), Spring(pose.near), Spring(pose.fog))
         (self.pitch, self.yaw) = (Spring(pitch), Spring(yaw))
     }
 
     var value: Pose {
-        let from = Pose.lying, to = Pose.standing, way = sin(stand.value * .pi / 180) / sin(to.stand * .pi / 180)
-        func at(_ part: KeyPath<Pose, Double>) -> Double { from[keyPath: part] + (to[keyPath: part] - from[keyPath: part]) * way }
+        let from = Pose.lying, up = Pose.standing, close = Pose.humming, way = sin(stand.value * .pi / 180) / sin(up.stand * .pi / 180)
+        func at(_ part: KeyPath<Pose, Double>) -> Double {
+            from[keyPath: part] + (up[keyPath: part] - from[keyPath: part]) * way + (close[keyPath: part] - from[keyPath: part]) * near.value
+        }
         return Pose(
-            stand: stand.value, open: open.value, lift: at(\.lift), pitch: pitch.value, yaw: yaw.value,
+            stand: stand.value, open: open.value, near: near.value, lift: at(\.lift), pitch: pitch.value, yaw: yaw.value,
             width: at(\.width), height: at(\.height), aim: at(\.aim), fog: fog.value
         )
     }
@@ -56,6 +62,7 @@ struct PoseSprings {
         }
         stand.move(to: goal.stand, speed: 4.4, damping: 0.86, over: seconds)
         open.move(to: goal.open, speed: 4.8, over: seconds)
+        near.move(to: goal.near, speed: 3.8, over: seconds)
         pitch.move(to: goal.pitch, speed: turning, over: seconds)
         yaw.move(to: goal.yaw, speed: turning, over: seconds)
         fog.move(to: goal.fog, speed: 4, over: seconds)

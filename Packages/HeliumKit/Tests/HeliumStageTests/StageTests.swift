@@ -162,6 +162,75 @@ struct StageDirectorTests {
         #expect(director.frame.lines.count == 1)
     }
 
+    /// Plays the demo without its lead, hums the lead from beat 4 on, and lets the notes arrive at beat 20.
+    private func hum(_ director: inout StageDirector, until end: Double, comesTrue: Bool = true, each: (Double, StageDirector) -> Void = { _, _ in }) {
+        let song = DiscoSession.session.song, melody = song.tracks[.lead]!.notes, live = LiveHum(start: 4)
+        var rest = song, input = StageInput(), heard = 0.0
+        rest.tracks[.lead] = nil
+        input.arrangement = Arrangement(always: rest)
+        input.isIdle = false
+        input.voice = { 0.5 }
+        input.attention = .hum
+        input.singer = StageInput.Singer(hum: live, lane: .lead, from: 4, middle: 70)
+        for beat in stride(from: 0.0, through: end, by: 0.034) {
+            while heard < min(beat - 4.1, Song.beats) {
+                let note = melody.first { (heard + 4).truncatingRemainder(dividingBy: 16) >= $0.beat && (heard + 4).truncatingRemainder(dividingBy: 16) < $0.beat + $0.length }
+                live.add(Hum.Reading(beat: heard, pitch: note.map { Double($0.pitch) - 24.2 }, loudness: note == nil ? -60 : -20))
+                heard += 0.02
+            }
+            if beat > 19.5, input.arrangement.parts.allSatisfy({ $0.lane != .lead }), comesTrue { input.arrangement.change(to: song, at: 20) }
+            if beat > 20 {
+                input.attention = .music
+                if !comesTrue { input.singer = nil }
+            }
+            director.update(input, clock: Moment(beat: beat, isPlaying: true), seconds: 1 / 60, size: [1280, 800])
+            each(beat, director)
+        }
+    }
+
+    private func light(_ director: StageDirector) -> [Float] { director.frame.path.prefix(Int(StagePathLength)).map(\.width) }
+
+    @Test func aVoiceIsDrawnAsItIsSung() throws {
+        var director = StageDirector()
+        hum(&director, until: 12)
+        let line = try #require(director.frame.lines.first)
+        #expect(director.frame.lines.count == 1 && director.frame.glass.count == 7)
+        #expect(line.color.y > 0.8)
+        #expect(abs(line.offset + STAGE_RADIUS - Lane.lead.look.radius) < 0.001)
+        // Beats 4 to 12 are sung, and that is the second quarter of the loop and the third.
+        let light = light(director)
+        #expect(light[270..<760].count { $0 > 0.3 } > 400)
+        #expect(light[790...].allSatisfy { $0 == 0 } && light[..<240].allSatisfy { $0 == 0 })
+        // It stays inside its glass, which has grown.
+        let glass = try #require(director.frame.glass.first { Int($0.lane) == Lane.lead.rawValue })
+        #expect(glass.halfHeight > 2 * Lane.lead.look.halfHeight)
+        #expect(zip(director.frame.path, light).allSatisfy { $1 == 0 || abs($0.height) < glass.halfHeight })
+    }
+
+    @Test func theVoiceSettlesOntoTheNotes() throws {
+        var director = StageDirector(), before: [StagePathPoint] = [], largest = Float(0)
+        hum(&director, until: 40) { beat, director in
+            #expect(director.frame.lines.count == 1, "\(beat)")
+            // Nothing jumps on the way from one to the other.
+            let path = director.frame.path
+            if beat > 20.1, before.count == path.count { largest = max(largest, zip(before, path).map { $1.width > 0.5 && $0.width > 0.5 ? abs($1.height - $0.height) : 0 }.max() ?? 0) }
+            before = path
+        }
+        #expect(largest < 0.008)
+        var plain = StageDirector(), input = StageInput()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        plain.update(input, clock: Moment(beat: 40, isPlaying: true), seconds: 1 / 60, size: [1280, 800])
+        #expect(zip(plain.frame.path, director.frame.path).allSatisfy { abs($0.height - $1.height) < 1e-5 })
+        #expect(try #require(director.frame.lines.first).color == Lane.lead.look.color)
+    }
+
+    @Test func aVoiceThatWasNoMelodyGoesOut() {
+        var director = StageDirector()
+        hum(&director, until: 26, comesTrue: false)
+        #expect(director.frame.lines.isEmpty)
+        #expect(director.frame.glass.count == 6)
+    }
+
     @Test func anEmptySongWaitsForAVoice() {
         var director = StageDirector()
         direct(&director, StageInput(), from: 0, to: 4)
