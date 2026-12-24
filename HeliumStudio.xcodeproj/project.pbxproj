@@ -273,7 +273,7 @@
 				INFOPLIST_FILE = "App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Helium Studio";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Helium listens while you hold Space, and when you ask it to listen to you talk or hum. Your voice is turned into words and notes on this Mac.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Helium listens while you hold Space, and when you ask it to listen to you talk, hum or sing. Your voice stays on this Mac unless you let your agent listen.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.susyabashti.HeliumStudio;
 				PRODUCT_MODULE_NAME = HeliumStudio;
@@ -295,7 +295,7 @@
 				INFOPLIST_FILE = "App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "Helium Studio";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Helium listens while you hold Space, and when you ask it to listen to you talk or hum. Your voice is turned into words and notes on this Mac.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Helium listens while you hold Space, and when you ask it to listen to you talk, hum or sing. Your voice stays on this Mac unless you let your agent listen.";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.susyabashti.HeliumStudio;
 				PRODUCT_MODULE_NAME = HeliumStudio;
