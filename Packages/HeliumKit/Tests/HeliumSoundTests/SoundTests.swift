@@ -256,6 +256,10 @@ struct ListeningTests {
     @Test func musicWithoutTimeHasNoPulse() {
         #expect(Pulse(beats: [], bars: []) == nil && Pulse(beats: [1, 2, 3], bars: [1]) == nil)
         #expect(Pulse(beats: [0, 0.4, 1.3, 1.5, 2.6, 2.9, 4.1, 4.4, 5.9, 6.1, 7.7, 7.9], bars: [0]) == nil)
+        // Somebody who says a sentence, and one who plays two bars.
+        let few = (0..<6).map { 0.3 + Double($0) * 1.034 }, eight = (0..<8).map { Double($0) * 0.6 }
+        #expect(Pulse(beats: few, bars: [0.3], seconds: 5.8) == nil && Pulse(beats: few, bars: [0.3], tempo: 58, seconds: 5.8) != nil)
+        #expect(Pulse(beats: eight, bars: [0], seconds: 4.8)?.tempo == 100 && Pulse(beats: eight, bars: [0], seconds: 5.6) == nil)
     }
 
     /// Two beats of a tone that doesn't fit into them, so both ends are in the middle of a wave.

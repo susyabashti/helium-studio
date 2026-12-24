@@ -36,7 +36,10 @@ struct Pulse: Equatable {
 
     /// Follows from the moments at which somebody heard a beat, and those that began a bar. `tempo` is what the file says about
     /// itself, and that is trusted more. Nil if the music doesn't keep time, or keeps another.
-    init?(beats: [Double], bars: [Double], tempo known: Double? = nil) {
+    ///
+    /// A few beats can be heard in anything, even in somebody who talks. They only count in a loop, which is just as long as its
+    /// bars, so `seconds` is how long the file is.
+    init?(beats: [Double], bars: [Double], tempo known: Double? = nil, seconds: Double? = nil) {
         let steps = zip(beats.dropFirst(), beats).map(-).filter { $0 > 0.05 }.sorted()
         guard beats.count > 3, steps.count > 2 else { return nil }
         // Number the beats, over any that nobody heard.
@@ -60,6 +63,10 @@ struct Pulse: Equatable {
         let measured = 60 / length, whole = (measured * 2).rounded() / 2, said = known.flatMap { known in [known / 2, known, known * 2].first { abs($0 / measured - 1) < 0.01 } }
         guard known == nil || said != nil else { return nil }
         let exact = said ?? (abs(whole - measured) < max(0.05, 6 / heard.last!.1) ? whole : measured), middle = heard[heard.count / 2]
+        if known == nil, let seconds, beats.count < 12 {
+            let bars = seconds * exact / 240
+            guard bars > 0.5, abs(bars - bars.rounded()) * 240 / exact < 0.1 else { return nil }
+        }
         tempo = known ?? exact
         length = 60 / exact
         start = heard.reduce(0) { $0 + $1.1 - ($1.0 - middle.0) * length } / Double(heard.count) - middle.0 * length

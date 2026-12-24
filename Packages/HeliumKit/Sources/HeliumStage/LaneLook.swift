@@ -71,7 +71,7 @@ extension Lane {
     /// darker and halfway to the next line, so nobody takes a ring for its neighbour.
     private static let looks = first.indices.flatMap { family in
         let own = first[family].color, next = family + 2 < first.count ? first[family + 1].color : [1.00, 0.160, 0.620], between = (own + next) / 2
-        let colors = family + 1 < first.count ? [own, simd_mix(own, .one, SIMD3(repeating: 0.42)), between / between.max() * 0.6] : [own, [1.00, 0.620, 0.340], [1.00, 0.500, 0.720]]
+        let colors = family + 1 < first.count ? [own, simd_mix(own, .one, SIMD3(repeating: 0.3)), between / between.max() * 0.6] : [own, [1.00, 0.620, 0.340], [1.00, 0.500, 0.720]]
         return colors.map { color in
             var look = first[family]
             look.color = color

@@ -90,7 +90,7 @@ public enum AudioFile {
 
         // What the file says about itself is trusted more than what a computer hears in it.
         let said = await tags(place), heard = await listen(to: sides, rate: rate), tempo = Audio.tempo(in: file.name) ?? said.tempo
-        let pulse = Pulse(beats: heard.beats, bars: heard.bars, tempo: tempo)
+        let pulse = Pulse(beats: heard.beats, bars: heard.bars, tempo: tempo, seconds: file.seconds)
         (file.tempo, file.bar, file.key) = (tempo ?? pulse?.tempo, pulse?.bar, Audio.key(in: file.name) ?? said.key ?? heard.key)
     }
 

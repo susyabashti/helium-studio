@@ -93,9 +93,10 @@ final class AudioFileTests {
     func filesFromElsewhereStartOnTimeToo(name: String, kind: String, silence: Double) async throws {
         let original = try #require(Bundle.module.url(forResource: name, withExtension: kind, subdirectory: "Files"))
         let file = try await AudioFile.learn(original, shelf: shelf), late = delays(in: try read(#require(shelf.place(of: file))), tempo: 120, beats: 8)
-        #expect(late.allSatisfy { abs($0 - silence) < 0.002 }, "\(late)")
-        let clip = Clip(file, at: 120)
-        #expect(clip.every == 8 && abs(clip.length(at: 120) - 8) < 0.02 && abs(try #require(clip.tempo) - 120) < 0.2, "\(clip)")
+        // What starts early has lost the beginning of its first knock.
+        #expect(late.dropFirst(silence < 0 ? 1 : 0).allSatisfy { abs($0 - silence) < 0.002 }, "\(late)")
+        let clip = Clip(file, at: 120), tempo = try #require(clip.tempo)
+        #expect(clip.every == 8 && abs(clip.length(at: 120) - 8) < 0.02 && abs(tempo - 120) < 0.2, "\(clip)")
     }
 
     /// Only since macOS 27 can a Mac hear how fast music is and what key it is in.
@@ -169,8 +170,8 @@ final class AudioFileTests {
     @Test func aLoopIsExportedWithoutAGap() async throws {
         let form = DiscoSession.session.form, place = folder.appending(path: "Loop.wav"), length = 16 * 60 / form.tempo * 48_000
         try await Mixdown.write(form, takes: [], audio: [], to: place, shelf: shelf)
-        let sound = try read(place), twice = SoundFile.render(Arrangement(always: form.sections[0].loop), beats: 32).left
-        #expect(abs(Double(sound.count) - length) <= 1)
+        let sound = try read(place), samples = try AVAudioFile(forReading: place).length, twice = SoundFile.render(Arrangement(always: form.sections[0].loop), beats: 32).left
+        #expect(abs(Double(samples) - length) <= 1)
         func loudness(_ sound: some Collection<Float>) -> Float { (sound.reduce(0) { $0 + $1 * $1 } / Float(sound.count)).squareRoot() }
         // Before the first kick is heard, the echoes of the last round are.
         let start = loudness(sound.prefix(2400)), first = loudness(twice.prefix(2400)), second = loudness(twice[Int(length)..<Int(length) + 2400])
