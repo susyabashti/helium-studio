@@ -24,6 +24,8 @@ public struct Musician: Identifiable, Hashable, Sendable {
         let version: String
         /// The variable that tells it to use the program that is already on this Mac.
         let variable: String
+        /// More variables, for what the agent can't be told once it runs.
+        var settings: [String: String] = [:]
     }
 
     public static let all = [
@@ -33,7 +35,12 @@ public struct Musician: Identifiable, Hashable, Sendable {
         ),
         Musician(
             name: "Codex", program: "codex", signIn: "codex login", website: URL(string: "https://openai.com/codex")!, oldest: "0.166", arguments: [],
-            adapter: Adapter(package: "@agentclientprotocol/codex-acp", version: "2.17.0", variable: "CODEX_PATH")
+            // Without this it runs commands, reads any file on the Mac, and has a second model say yes to what it does. This way it
+            // has no commands, and asks Helium. Its settings on this Mac stay as they are.
+            adapter: Adapter(
+                package: "@agentclientprotocol/codex-acp", version: "2.17.0", variable: "CODEX_PATH",
+                settings: ["INITIAL_AGENT_MODE": "read-only", "CODEX_CONFIG": #"{"features":{"shell_tool":false,"view_image":false}}"#]
+            )
         ),
         Musician(
             name: "Antigravity", program: "agy", signIn: "agy acp --login", website: URL(string: "https://antigravity.google/download")!, oldest: "1.5", arguments: ["acp"],
@@ -109,7 +116,7 @@ public struct Workshop: Sendable {
         let home = folder.appending(path: musician.program), package = home.appending(path: "node_modules/\(adapter.package)")
         if installed(package)?.version != adapter.version { try await fetch(adapter, for: musician, into: home) }
         guard let script = installed(package)?.script else { throw Obstacle.notReady(musician, reason: "Its adapter is incomplete.") }
-        var environment = environment
+        var environment = environment.merging(adapter.settings) { $1 }
         environment[adapter.variable] = program
         return Command(node, [script] + musician.arguments, environment: environment)
     }
