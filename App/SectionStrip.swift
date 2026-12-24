@@ -11,8 +11,8 @@ struct SectionStrip: View {
 
     @State private var renamed: SongForm.Section?
     @State private var name = ""
-    /// The one that is being moved, and how far it is from its place.
-    @State private var held: (turn: Int, way: CGFloat)?
+    /// The one that is being moved, how far it is from its place, and where it would go.
+    @State private var held: (turn: Int, way: CGFloat, place: Int)?
     /// There is more of the song on the left, and on the right.
     @State private var hidden = [false, false]
 
@@ -41,7 +41,8 @@ struct SectionStrip: View {
                     .scrollClipDisabled(fits)
                     .onScrollGeometryChange(for: [Bool].self) { [$0.visibleRect.minX > 1, $0.visibleRect.maxX < $0.contentSize.width - 1] } action: { hidden = $1 }
                     .mask { SoftEdges(isSoft: fits ? [false, false] : hidden).padding(.horizontal, fits ? -size.width : 0) }
-                    .onChange(of: studio.turn) { withAnimation(.smooth) { strip.scrollTo(studio.turn) } }
+                    // In the middle, its neighbours can be seen as well, and it is never where the strip fades out.
+                    .onChange(of: studio.turn) { withAnimation(.smooth) { strip.scrollTo(studio.turn, anchor: .center) } }
                 }
                 .frame(width: max(min(length, room), 0))
             }
@@ -124,9 +125,9 @@ struct SectionStrip: View {
 
     private func drag(_ turn: Int, _ widths: [CGFloat]) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
-            .onChanged { held = (turn, $0.translation.width) }
+            .onChanged { held = (turn, $0.translation.width, place(of: turn, movedBy: $0.translation.width, widths)) }
             .onEnded { _ in
-                let place = place(widths), before = widths.enumerated().filter { $0.offset != turn }.prefix(place).reduce(0) { $0 + $1.element + Self.gap }
+                let place = held?.place ?? turn, before = widths.enumerated().filter { $0.offset != turn }.prefix(place).reduce(0) { $0 + $1.element + Self.gap }
                 withAnimation(.smooth(duration: 0.2)) {
                     held?.way = before - start(of: turn, widths)
                 } completion: {
@@ -143,19 +144,20 @@ struct SectionStrip: View {
 
     private func start(of turn: Int, _ widths: [CGFloat]) -> CGFloat { widths.prefix(turn).reduce(0) { $0 + $1 + Self.gap } }
 
-    /// Where the one in the hand would go: behind all of those whose middle it has passed.
-    private func place(_ widths: [CGFloat]) -> Int {
-        guard let held, widths.indices.contains(held.turn) else { return 0 }
-        let middle = start(of: held.turn, widths) + widths[held.turn] / 2 + held.way
-        return widths.indices.count { $0 != held.turn && start(of: $0, widths) + widths[$0] / 2 < middle }
+    /// Where the one in the hand would go: behind all of those whose middle it has passed. That is only asked while the hand
+    /// moves it. On its last way to that place it may pass another one.
+    private func place(of turn: Int, movedBy way: CGFloat, _ widths: [CGFloat]) -> Int {
+        guard widths.indices.contains(turn) else { return turn }
+        let middle = start(of: turn, widths) + widths[turn] / 2 + way
+        return widths.indices.count { $0 != turn && start(of: $0, widths) + widths[$0] / 2 < middle }
     }
 
     /// The others make room for it.
     private func shift(of turn: Int, _ widths: [CGFloat]) -> CGFloat {
         guard let held, widths.indices.contains(held.turn) else { return 0 }
         if turn == held.turn { return held.way }
-        let place = place(widths), room = widths[held.turn] + Self.gap
-        return turn > held.turn && turn <= place ? -room : turn < held.turn && turn >= place ? room : 0
+        let room = widths[held.turn] + Self.gap
+        return turn > held.turn && turn <= held.place ? -room : turn < held.turn && turn >= held.place ? room : 0
     }
 }
 

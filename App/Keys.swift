@@ -23,12 +23,20 @@ final class Keys {
         self.editor = editor
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
-            return self.handles(event) ? nil : event
+            if self.handles(event) { return nil }
+            if event.type == .keyDown, event.modifierFlags.contains(.command) || self.isOnStage(event) { Self.refreshMenus() }
+            return event
         }
         // Another app gets the key when it is let go there.
         observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.release() }
         }
+    }
+
+    /// SwiftUI only brings a menu up to date when it opens. Without this, a key would meet the menus as they were then: what was
+    /// off would stay off, and the tracks would be those of another song.
+    private static func refreshMenus() {
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] { menu.delegate?.menuNeedsUpdate?(menu) }
     }
 
     private func handles(_ event: NSEvent) -> Bool {

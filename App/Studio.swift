@@ -19,6 +19,8 @@ final class Studio: Desk {
     /// What goes round in the section that plays.
     private(set) var song = DiscoSession.session.song
     private(set) var isPlaying = false
+    /// The section that somebody chose is heard by now. Until the next bar, that is still the one before it.
+    private(set) var hasArrived = true
     /// The session is told from the start, step by step.
     private(set) var isTelling = false
     /// The steps that come later in the story.
@@ -32,7 +34,12 @@ final class Studio: Desk {
 
     /// What the window shows: the ring, the timeline, or the picture on a wall to fit it there.
     enum View: String, CaseIterable { case stage, studio, projector }
-    var view = View.stage { didSet { stage.view = view == .studio ? .timeline : .ring } }
+    var view = View.stage {
+        didSet {
+            stage.view = view == .studio ? .timeline : .ring
+            stay()
+        }
+    }
 
     let projector = Projector()
 
@@ -155,6 +162,7 @@ final class Studio: Desk {
 
     /// The whole song, from its first beat to its last.
     func playSong() {
+        goesOn = false
         course.setLooping(false, at: clock.now.beat)
         course.begin(at: 0)
         start(captions: [])
@@ -191,8 +199,22 @@ final class Studio: Desk {
     /// Stays with the section that plays, or goes on from here to the end of the song. Nobody hears a difference yet.
     func setLooping(_ isLooping: Bool) {
         guard room == nil else { return }
+        goesOn = false
         course.setLooping(isLooping, at: clock.now.beat)
         apply()
+    }
+
+    /// Somebody has opened a track. The next section would take it out of their hands, so the song stays with this one until they
+    /// are done.
+    @ObservationIgnored var isAtWork = false { didSet { if isAtWork != oldValue { stay() } } }
+    /// It goes on after that, unless they have used Loop themselves meanwhile.
+    @ObservationIgnored private var goesOn = false
+
+    private func stay() {
+        let stays = isAtWork && view == .studio
+        guard stays != goesOn, !stays || !isLooping else { return }
+        setLooping(stays)
+        goesOn = stays
     }
 
     /// Brings in everything that is still missing on the next bar.
@@ -222,6 +244,7 @@ final class Studio: Desk {
         isPlaying = false
         sound.pause()
         follower?.cancel()
+        if !hasArrived { hasArrived = true }
     }
 
     /// The song is over. The stage goes back to turning in silence.
@@ -268,6 +291,8 @@ final class Studio: Desk {
         if !isTelling, !waiting.isEmpty { waiting = [] }
         let beat = clock.now.beat, lanes = Set(stage.arrangement.tracks(at: min(beat, course.arrangement.end.nextDown)).keys)
         if here != lanes { here = lanes }
+        let isThere = !isPlaying || course.arrangement.stretch(at: beat).map { $0.section == course.section.id } ?? true
+        if hasArrived != isThere { hasArrived = isThere }
         say()
     }
 
@@ -586,7 +611,7 @@ final class Studio: Desk {
     /// music steps back for them, up to 1.
     func makeRoom(on lane: Lane, near middle: Double, stepBack: Double) -> StageInput.Singer {
         if !isPlaying { play() }
-        setLooping(true)
+        if !isLooping { setLooping(true) }
         let from = Arrangement.nextBar(after: clock.now.beat, ahead: 2.2)
         room = lane
         course.change(to: heard(form), at: from)
@@ -657,7 +682,6 @@ final class Studio: Desk {
                 let gone = missing, file = try await learn(place)
                 if gone.contains(file.id) {
                     await bringBack(file)
-                    tell("“\(file.name)” is back")
                     continue
                 }
                 let tempo = form.tempo(with: file), clip = Clip(file, at: tempo)
@@ -682,7 +706,7 @@ final class Studio: Desk {
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
     func learn(_ place: URL) async throws -> Audio {
         let file = place.isFileURL ? try await AudioFile.learn(place, shelf: shelf) : try await fetch(place)
-        lost.remove(file.id)
+        if lost.remove(file.id) != nil, let known = session.audio.first(where: { $0.id == file.id }) { tell("“\(known.name)” is back") }
         return file
     }
 
@@ -823,6 +847,8 @@ final class Studio: Desk {
     /// is played as one.
     private func show(_ session: Session, from file: URL?) {
         if isPlaying { pause() }
+        goesOn = false
+        open(nil)
         number += 1
         self.session = session
         sound.rack.empty()

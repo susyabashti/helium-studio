@@ -68,9 +68,9 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 
 | What | Target | Measured |
 | --- | --- | --- |
-| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. Also 120 with a choir and two plug-ins, for two minutes. A few other runs had single gaps of 17 to 67 milliseconds |
+| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. Also 120 with a choir and two plug-ins, for two minutes. With 24 tracks and six sections it was 119.8 on average for a minute, and 109 in the slowest second. A few other runs had single gaps of 17 to 67 milliseconds |
 | 3D stage on a projector | 60 frames a second at the projector's own resolution | 120 a second at 3840 × 2160 in a window that stands in for a projector, with the studio open next to it. Not yet on a real one |
-| Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in five minutes, with a choir and two plug-ins |
+| Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in five minutes with a choir and two plug-ins, and none in two runs of a minute with 24 tracks |
 | Words on screen | Within 300 milliseconds of you saying them | Missed, with recorded voices: a word appears about 560 milliseconds after it began. The whole sentence is there half a second after you stop |
 | Short commands | Heard on the next bar | Yes, with a recorded "mute the drums" |
 | Paused in the background | Close to 0% processor use | 0% |

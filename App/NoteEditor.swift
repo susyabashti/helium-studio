@@ -47,6 +47,7 @@ final class NoteEditor {
         (self.lane, section, instrument, selection, drag, held) = (track == nil ? nil : lane, studio.section.id, track?.instrument, [], nil, nil)
         notes = track?.notes ?? []
         if let track, let lane { rows = hasNotes(track) ? same?.holding(notes) ?? NoteRows(for: track, on: lane) : nil }
+        studio.isAtWork = self.lane != nil
     }
 
     /// There are none to edit in a voice or a sound file, or as long as the track rests.

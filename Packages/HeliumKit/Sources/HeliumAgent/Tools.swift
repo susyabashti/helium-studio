@@ -189,7 +189,7 @@ public enum Tools {
             about: "Chooses what the person sees, in the window and on the wall. The stage is the song as a ring of light, or in another look. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. A projector or any second screen can show the stage at the same time, over the whole screen and without controls. Use this when they ask to see something, and leave it alone otherwise. It changes nothing in the song.\n\nLooks:" + Look.allCases.map { "\n- \($0.rawValue): \($0.about)" }.joined(),
             schema: object([
                 ("view", #"{"type":"string","enum":["stage","studio","projector"],"description":"What the window on the Mac shows. projector is where they fit the picture to their wall by dragging its corners."}"#),
-                ("track", #"{"type":"string","description":"The name of a track to open in the studio, so that they can read and edit its notes. Without it, no track is open."}"#),
+                ("track", #"{"type":"string","description":"The name of a track to open in the studio, so that they can read and edit its notes. As long as it is open, the song stays with its section. Without it, no track is open."}"#),
                 ("look", choice(Look.allCases.map(\.rawValue) + ["next", "previous"], "How the song is drawn on the stage and on the wall. next and previous go through all of them.")),
                 ("project", #"{"type":"boolean","description":"true puts the stage on the projector, and false takes it off."}"#),
                 ("brightness", #"{"type":"number","description":"How bright the picture on the wall is, 0.4 to 1.8. 1 is as designed."}"#),

@@ -67,8 +67,8 @@ A song starts as a loop of four bars, and it can stay one. To make more of it, p
 
 The strip above the timeline is the song from start to end. Each section is as wide as it is long, with a coloured line for every track that is heard in it.
 
-- Click a section to go there. While music plays, it begins on the next bar.
-- **Loop**, or the key L, stays with one section while you work on it. Without it, the song goes on to the next one.
+- **Loop**, or the key L, stays with one section while you work on it. Without it, the song goes on to the next one. An open track switches it on until you close the track.
+- Click a section to go there. In a loop, it takes over on the next bar, so the beat goes on. A song that plays on jumps there at once.
 - Drag a section to move it. The same one can come back later, and then it changes everywhere at once.
 - Right-click it to rename it, to repeat it up to eight times, to let tracks rest in it, or to copy it to a new section.
 

@@ -29,8 +29,8 @@ A song starts as a loop, and the loop stays what everything is made of. A longer
 
 The strip above the timeline is all there is to see of the rest. Each section is as wide as it is long and carries a thin line of light for every track that is heard in it, so a quiet intro and a full chorus look different at a glance. As long as there is only a loop, the strip is one button, **+ Section**.
 
-- Either one section goes round, or the song plays on. The Loop button says which. A new song loops, because that is how people write.
-- When the song goes on to the next section, its notes come into view at the far side of the ring and reach the needle on the beat. When you jump somewhere else, the ring turns over to it on the next bar.
+- Either one section goes round, or the song plays on. The Loop button says which. A new song loops, because that is how people write. An open track keeps its section going round until you close it, or the next one would take it out of your hands.
+- When the song goes on to the next section, its notes come into view at the far side of the ring and reach the needle on the beat. When you go somewhere else in a loop, the ring turns over to it on the next bar. A song that plays on begins there at once.
 - A track that has nothing to play in a section stays where it is, in the half dark. Rings only move when a track joins or leaves the song.
 - A track sounds the same in every section. What it plays may differ. That is how a band works, and it keeps the mix in one place.
 

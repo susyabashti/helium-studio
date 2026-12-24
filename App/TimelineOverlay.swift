@@ -35,7 +35,7 @@ struct TimelineOverlay: View {
                         .place(layout.lane(lane).insetBy(dx: -OpenLane.margin, dy: 0))
                         .transition(.opacity)
                 }
-                if let lane = editor.shown, lane == open, let track = studio.song.tracks[lane], editor.rows == nil {
+                if let lane = editor.shown, lane == open, let track = studio.song.tracks[lane], editor.rows == nil, studio.hasArrived || editor.isDragging {
                     let rect = layout.lane(lane), foot = CGRect(x: rect.minX, y: rect.maxY - TimelineLayout.foot + 6, width: rect.width, height: 40)
                     if !track.isResting, editor.clip != nil {
                         ClipPanel(studio: studio, editor: editor, lane: lane, width: rect.width).place(foot).transition(.opacity)
@@ -65,6 +65,7 @@ struct TimelineOverlay: View {
             .animation(reduceMotion ? nil : Self.opening, value: open)
             .animation(reduceMotion ? nil : Self.opening, value: studio.lanes)
             .animation(.smooth, value: studio.here)
+            .animation(.smooth, value: studio.hasArrived)
             .animation(.smooth, value: studio.form.isLoop)
         }
         .onChange(of: studio.song) { editor.catchUp() }
