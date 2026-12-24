@@ -10,6 +10,8 @@ public struct StageInput: Sendable {
     public var isIdle = true
     /// How the song is laid out.
     public var view = View.ring
+    /// How it is drawn. The timeline is the ring, straightened out, whichever look there was before.
+    public var look = Look.ring
     /// The track that is open in the timeline.
     public var open: OpenTrack?
     /// The timeline makes room for vocals. Without any, that would be a gap.
@@ -25,6 +27,8 @@ public struct StageInput: Sendable {
     /// How far the ring has been dragged so far, in degrees across and down.
     public var drag = SIMD2<Double>.zero
     public var isDragging = false
+    /// The last time somebody pressed the picture.
+    public var press = Press()
     /// Who has the floor.
     public var attention = Attention.music
     /// Somebody who hums along, or did a moment ago.
@@ -39,6 +43,15 @@ public struct StageInput: Sendable {
     public var scale = 1.0
 
     public init() {}
+
+    public struct Press: Equatable, Sendable {
+        /// Counts up with every press.
+        public var count = 0
+        /// Where in the picture that was, from 0 to 1 across and down.
+        public var place = SIMD2<Double>.zero
+
+        public init() {}
+    }
 
     public enum View: Equatable, Sendable {
         /// The song turns around in front of you.

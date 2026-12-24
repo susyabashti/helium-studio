@@ -81,3 +81,8 @@ public struct Corners: Hashable, Codable, Sendable {
         return simd_double3x3(SIMD3(b - a + g * b, g), SIMD3(d - a + h * d, h), SIMD3(a, 1))
     }
 }
+
+extension CGSize {
+    /// How wide it is for its height.
+    var aspect: CGFloat { width / height }
+}

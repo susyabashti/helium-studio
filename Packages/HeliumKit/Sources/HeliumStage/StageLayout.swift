@@ -4,8 +4,11 @@ import HeliumSong
 /// Where things are in the window. The stage draws them there, and the controls on top of it are put in the same place.
 /// Everything is in points from the top left corner.
 public enum StageLayout {
-    /// The room inside the standing ring, for the words somebody says.
-    public static func words(in size: CGSize, onWall isOnWall: Bool = false) -> CGRect {
+    /// The room for the words somebody says. The ring stands up around them, and every other look opens or makes way.
+    public static func words(in size: CGSize, onWall isOnWall: Bool = false, look: Look = .ring) -> CGRect {
+        if let room = look.words(in: SIMD2(size.width, size.height), onWall: isOnWall) {
+            return CGRect(x: room.middle.x - room.radius, y: room.middle.y - room.radius * 0.893, width: room.radius * 2, height: room.radius * 1.786)
+        }
         let pose = Pose.standing
         var camera = pose.camera
         if isOnWall { camera.hang(by: 1) }

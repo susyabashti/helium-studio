@@ -44,6 +44,67 @@ The background is pure black. A projector shows black as no light at all, so on 
 
 The stage goes to the projector as its own full-screen picture, with no controls and no edge. You drag its four corners until it fits the wall, either on the wall itself or in the window, where the picture hangs in a drawn room. Brightness and motion are set there too. The ring stays round when you make the picture narrower.
 
+## Looks
+
+The song can be drawn in more than one way. The Ring is the approved look. The other six are proposals beside it, waiting for a decision. All seven play the same session from the same tracks, and nothing else about the studio changes with them.
+
+| Look | What the song is | While you talk |
+| --- | --- | --- |
+| Ring | An object: strips of glass lying over black water | The ring rises to face you |
+| Orb | A drop of liquid glass, lit from all around | The drop calms down to one clean band of colour, and a white band inside it trembles with your voice |
+| Aurora | A curtain of light hanging over black water | The curtain parts, and your voice is a white line on the water |
+| Bloom | A flower woven from thousands of points of light | The flower turns to face you and thins to rays around your words |
+| Cell | A drop of glass that divides into the notes of every chord | The cells flow together into one ring of glass, which trembles with your voice |
+| Pixel | A sky over the sea in pixel art, where four bars are one day | The sun goes down, and your voice stands on the horizon as columns of light |
+| Dream | A disc in which one drop divides forever, into cells of glass, then dots, then pixels | The disc opens around your words |
+
+### Orb and Aurora
+
+| In the music | Orb | Aurora |
+| --- | --- | --- |
+| A track | A lamp at its own place around the drop. The colours come from the glass splitting its light. | Light at its own height in the cloth, low notes at the hem and high notes at the top |
+| The kick | Waves climb through the glass, one step for each beat | A swell runs through the cloth and a ring spreads on the water |
+| The melody | A thread inside the drop, with a bright bead at the note you hear now | A line drawn across the cloth |
+| Time | Turns past the front | Flows out from the middle to both sides |
+| The agent at work | A white lamp circles the drop | A white pulse runs along the hem |
+| A new track | Its lamp flares, and a ripple crosses from that side | Its light starts in the middle and spreads outward |
+
+### Bloom, Cell, Pixel and Dream
+
+These four change their shape with the chords. They read the chords from the notes, so they work for any song.
+
+| In the music | Bloom | Cell | Pixel | Dream |
+| --- | --- | --- | --- | --- |
+| A new chord | The petals fold up just before it and fall open on the beat. The new shape grows from the heart to the tips. | One drop divides, and divides again, into one cell for each note. A note that was in the last chord keeps its cell. | The moon becomes the sun, and the new light runs outward from it, pixel by pixel | A drop is born every two beats. It takes the shape and colours of its chord and keeps them on its way out, so the disc shows the last few bars. |
+| The kind of chord | The number of petals and the way they wind | How the cells stand together. Every note has its own colour, and neighbours on the circle of fifths get neighbouring colours. | The time of day. Minor is night, a major seventh is dawn, a plain major chord is the golden hour. | How many cells the drop divides into |
+| The kick | A ring of light runs outward through the petals | The outline of the glass runs outward | The disc pulses and a ring crosses the sky | The whole disc moves outward by half a step |
+| The clap | | The neon in the channels flashes | Lightning in the clouds | The light at the rim splits into its colours |
+| The bass | The flower swells | Neon in the channels, in the colour of the note | Waves roll in from the horizon | Neon in the channels |
+| The piano | The petals flare | A cell turns by a quarter, so the channels join in a new way | The light on the water glitters | The channels turn |
+| The arpeggio | Sparks climb a spiral, once round for each bar | Beads roll through the channels | A constellation is drawn across the sky, once for each bar | Cells light up one after another and carry the light outward |
+| Hats and tambourine | Glitter at the tips | Dots in the gaps between cells | Stars, and the wings of the birds | Pixels fly off the rim |
+| The melody | A thread over the flower | A line behind the glass, which bends it | A trail across the sky | Three threads from the heart to the rim, which also bend the arms |
+| The agent at work | A white comet circles the heart | A white droplet runs round the ring | A light runs along the horizon | A white light runs round the disc |
+| A touch | A ring of light runs outward | The cell turns | A ring crosses the sky | The cell lights up, and then the cells that came from it |
+
+### Rules for every look
+
+- Nothing cuts. A shape is worked out from the clock, and it changes into the next one without a sudden frame. The light of a hit takes about 60 ms to come up.
+- Shapes begin to change a little before the chord, so that they arrive on it.
+- With Reduce Motion on, shapes hold still, and one gives way to the next in a fade or a slow wave.
+- Studio shows the Ring's timeline in every look, because editing needs a timeline.
+- A proposed look that is not on screen gives its picture memory back after two seconds.
+
+On an M3 Max at 2048 by 1536, one frame took:
+
+| Ring | Orb | Aurora | Bloom | Cell | Pixel | Dream |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3.5 ms | 3.3 ms | 4.1 ms | 1.4 ms | 2.4 ms | 1.5 ms | 2.3 ms |
+
+A 120 Hz display leaves 8.3 ms.
+
+To compare them, serve the `design` folder and open `looks.html`. The switch is at the top, and the left and right arrow keys work too.
+
 ## Keys
 
 | Key | What it does |
@@ -52,7 +113,7 @@ The stage goes to the projector as its own full-screen picture, with no controls
 | Hold Space | Talk |
 | 1, 2, 3 | Stage, Studio, Projector |
 | Command Z | Undo the last step |
-| Drag on the ring | Look around it |
+| Drag on the picture | Look around it |
 
 ## What is real in the preview
 
@@ -76,3 +137,17 @@ The stage goes to the projector as its own full-screen picture, with no controls
 | `js/commands.js` | The phrases it understands by itself |
 | `js/room.js` | The projector view and fitting the corners |
 | `js/app.js` | The session, the movement between poses, and the controls |
+
+The six proposed looks are in `design/looks` and leave the preview's files as they are.
+
+| File | What it holds |
+| --- | --- |
+| `looks/gpu.js` | The pieces of WebGL the looks share, such as bloom and the last pass to the screen |
+| `looks/ear.js` | What a look can hear: the notes that are ringing, how hard each track is playing, the chord now, before and next, and the colour of each note |
+| `looks/orb.js` | The Orb |
+| `looks/aurora.js` | The Aurora |
+| `looks/bloom.js` | Bloom |
+| `looks/cell.js` | Cell |
+| `looks/pixel.js` | Pixel |
+| `looks/dream.js` | Dream |
+| `looks/looks.js` | The switch, and the crossfade between looks |
