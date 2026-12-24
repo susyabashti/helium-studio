@@ -42,9 +42,9 @@ public struct TimelineLayout: Equatable, Sendable {
     /// The lanes there is room for. Without any tracks these are the usual ones, without a voice.
     public static func lanes(for tracks: some Collection<Lane>) -> [Lane] { Lane.needed(for: tracks, usual: Lane.band) }
 
-    /// An open track takes more than half of the room, and the others make way for it.
+    /// An open track takes more than half of the room, and the others make way for it. The more there are, the more they keep.
     public static func shares(of lanes: [Lane] = lanes(for: []), open: Lane? = nil) -> [Double] {
-        let lanes = Set(lanes + (open.map { [$0] } ?? [])), wide = 0.56
+        let lanes = Set(lanes + (open.map { [$0] } ?? [])), wide = min(max(1 - 0.026 * Double(lanes.count - 1), 0.4), 0.56)
         return Lane.allCases.map { !lanes.contains($0) ? 0 : open == nil ? 1 / Double(lanes.count) : $0 == open ? wide : (1 - wide) / Double(lanes.count - 1) }
     }
 

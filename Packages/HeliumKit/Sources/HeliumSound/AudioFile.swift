@@ -161,7 +161,7 @@ public enum AudioFile {
         guard count > 0, let whole = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sides[0].count)), let part = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: block) else { throw CocoaError(.featureUnsupported) }
         whole.frameLength = whole.frameCapacity
         for (channel, samples) in sides.enumerated() { samples.withUnsafeBufferPointer { whole.floatChannelData![channel].update(from: $0.baseAddress!, count: samples.count) } }
-        (stretcher.rate, stretcher.pitch) = (Float(speed), Float(shift * 100))
+        stretcher.pitch = Float(shift * 100)
         engine.attach(player)
         engine.attach(stretcher)
         engine.connect(player, to: stretcher, format: format)
@@ -172,12 +172,16 @@ public enum AudioFile {
         player.scheduleBuffer(whole)
         player.play()
 
-        // It looks ahead, so what comes out is late by this much.
-        let late = Int((stretcher.auAudioUnit.latency * rate).rounded())
-        var result = [[Float]](repeating: [], count: 2)
+        // It looks ahead, so what comes out is late by this much. It also goes through a file in whole samples, so many for every 512 that
+        // come out. What it would lose or gain by that is made up for in the next block, or else a long file runs away from its song.
+        let late = Int((stretcher.auAudioUnit.latency * rate).rounded()), step = 512.0
+        var result = [[Float]](repeating: [], count: 2), owed = 0.0
         for side in 0..<2 { result[side].reserveCapacity(count + late) }
         while result[0].count < count + late {
-            guard try engine.renderOffline(min(block, AVAudioFrameCount(count + late - result[0].count)), to: part) == .success, part.frameLength > 0 else { throw CocoaError(.featureUnsupported) }
+            let frames = min(block, AVAudioFrameCount(count + late - result[0].count)), steps = Double(frames) / step, way = (speed * step + owed / steps).rounded()
+            owed += (speed * step - way) * steps
+            stretcher.rate = Float(way / step)
+            guard try engine.renderOffline(frames, to: part) == .success, part.frameLength > 0 else { throw CocoaError(.featureUnsupported) }
             for side in 0..<2 { result[side] += UnsafeBufferPointer(start: part.floatChannelData![side], count: Int(part.frameLength)) }
             try Task.checkCancellation()
         }

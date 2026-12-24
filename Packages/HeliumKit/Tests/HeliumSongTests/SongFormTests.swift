@@ -337,6 +337,23 @@ struct AudioTests {
         #expect(Clip(file(8, tempo: 60), at: 122).tempo == 120, "Twice as fast is the same music, and closer")
     }
 
+    /// Some kinds put a little silence in front and behind.
+    @Test func anMP3IsALoopTooAndNotAHairLonger() {
+        var loop = file(4.049, tempo: 120)
+        #expect(Clip(loop, at: 122).runsOn == false && Clip(loop, at: 122).every == nil, "Nothing else has silence that nobody asked for")
+        loop.kind = "mp3"
+        #expect(Clip(loop, at: 122) == Clip(audio: "abc", to: 4, tempo: 120, every: 8))
+        loop.bar = 0.013
+        #expect(Clip(loop, at: 122) == Clip(audio: "abc", from: 0.013, to: 4.013, tempo: 120, every: 8))
+        loop.bar = 0.3
+        #expect(Clip(loop, at: 122).from == 0, "That is not where silence ends")
+        // Nobody said how fast it is, but at 120 it is two bars long.
+        (loop.tempo, loop.bar) = (nil, nil)
+        #expect(Clip(loop, at: 120) == Clip(audio: "abc", to: 4, tempo: 120, every: 8))
+        (loop.tempo, loop.seconds) = (120, 4.2)
+        #expect(Clip(loop, at: 122).every == nil)
+    }
+
     @Test func barsMeetBars() {
         // The first bar line is at 0.5 seconds, a bar takes 2 seconds, and somebody sings from 9.1 on, just after the fifth one.
         let song = Clip(file(100, tempo: 120, bar: 0.5, sound: [9.1...40, 50...90]), at: 122)

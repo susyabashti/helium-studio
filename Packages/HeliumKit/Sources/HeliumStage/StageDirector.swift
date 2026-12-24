@@ -466,19 +466,22 @@ public struct StageDirector {
         }
         guard drawsRing, frame.lines.count < StageFrame.maximumLines else { return }
         let u = frame.uniforms, rest = 0.8 * u.rest + 0.025, count = Int(StagePathLength), row = frame.path.count
+        let usual = place.radius(Lane.lead.noteLook.radius * line.width), radius = line.isFile ? place.swell : usual
+        // A thick line spreads its light, or a loud file would be a white wall.
+        let glow = share * min(usual / radius, 1).squareRoot()
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
             let age = Float((moment.beat - beat).wrapped(to: Song.beats) / moment.beatsPerSecond), on = age > written ? 0 : melody.sung[index]
             frame.path.append(StagePathPoint(
                 height: place.height(of: Double(melody.pitch[index])),
-                light: on * (rest + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * u.live * share),
-                width: on, heat: on * 2.6 * exp(-age * 4.5) * u.live * share
+                light: on * (rest + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * u.live * glow),
+                width: on, heat: on * 2.6 * exp(-age * 4.5) * u.live * glow
             ))
         }
 
         let phase = (scenery.middle / Song.beats).wrapped(to: 1)
         frame.lines.append(StageLine(
-            color: color, offset: place.offset, height: height, radius: line.isFile ? place.swell : place.radius(Lane.lead.noteLook.radius * line.width),
+            color: color, offset: place.offset, height: height, radius: radius,
             gain: strength, phase: Float(phase), row: Float(row / count), sideways: 0
         ))
         let width = Int(StageLightWidth), first = nest.index(of: lane) * width

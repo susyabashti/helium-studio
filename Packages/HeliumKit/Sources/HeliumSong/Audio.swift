@@ -236,19 +236,25 @@ extension Clip {
     /// on the bars of the song, and from the first bar in which there is something to hear.
     public init(_ file: Audio, at songTempo: Double) {
         let sounding = file.sounding, first = sounding.first?.lowerBound ?? 0, last = min((sounding.last?.upperBound ?? file.seconds) + 0.15, file.seconds)
+        // An MP3 has a little silence at both ends, which nobody asked for.
+        let silence = ["mp3", "aac", "m4a"].contains(file.kind) ? 0.09 : 0
         // A file that nobody knows anything about may still be exactly as long as a few bars of this song.
-        let loop = [1.0, 2, 4, 8, 16].map { $0 * 240 / file.seconds }.min { abs(log2($0 / songTempo)) < abs(log2($1 / songTempo)) }.flatMap { abs($0 / songTempo - 1) < 0.02 ? $0 : nil }
+        let loop = [1.0, 2, 4, 8, 16].lazy.compactMap { bars -> Double? in
+            let tempo = bars * 240 / file.seconds, rest = file.seconds - bars * 240 / songTempo
+            return rest > 0 && rest < silence ? songTempo : abs(tempo / songTempo - 1) < 0.02 ? tempo : nil
+        }.first
         // Nobody can hear whether a song has 70 beats a minute or 140. The one that is closer needs less stretching.
         guard let tempo = file.tempo.flatMap({ [$0 / 2, $0, $0 * 2].min { abs(log2($0 / songTempo)) < abs(log2($1 / songTempo)) } }) ?? loop else {
             self.init(audio: file.id, from: max(first - 0.01, 0), to: last)
             runsOn = length(at: songTempo) > Song.beats
             return
         }
-        let bar = 240 / tempo, bars = file.seconds / bar
-        if bars < 16.5, bars > 0.5, abs(bars - bars.rounded()) < 0.02 {
+        let bar = 240 / tempo, bars = file.seconds / bar, whole = bars.rounded(), rest = file.seconds - whole * bar
+        if (0.5..<16.5).contains(bars), rest > -0.02 * bar, rest < max(0.02 * bar, silence) {
             // It goes round by itself, and its beginning is the beginning of a bar.
-            self.init(audio: file.id, to: file.seconds, tempo: tempo)
-            if bars < 3.5, bars.rounded() != 3 { every = bars.rounded() * Song.beatsPerBar }
+            let from = file.bar.flatMap { $0 > 0 && $0 < min(rest, silence) ? $0 : nil } ?? 0
+            self.init(audio: file.id, from: from, to: min(from + whole * bar, file.seconds), tempo: tempo)
+            if whole < 3 { every = whole * Song.beatsPerBar }
         } else {
             let line = file.bar ?? 0, from = line + ((first - line + 0.03) / bar).rounded(.down) * bar
             // If the bar began before the file did, the song waits for the rest of it.

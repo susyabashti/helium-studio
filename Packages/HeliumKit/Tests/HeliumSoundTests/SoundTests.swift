@@ -80,6 +80,27 @@ struct SoundTests {
         #expect(abs(quiet + 12 - loudness(SoundFile.render(only(.lead), beats: 16).left)) < 1)
     }
 
+    /// Whatever a track did before, the first note of a new part sounds as it should.
+    @Test func aTrackIsMutedFromItsFirstNoteOn() {
+        func drums(isMuted: Bool) -> Song {
+            var drums = Song()
+            drums.tempo = 120
+            drums.tracks[.drums] = song.tracks[.drums]
+            drums.tracks[.drums]?.mix.isMuted = isMuted
+            return drums
+        }
+        /// How loud the first kick is after a change.
+        func kick(from before: Song?, to after: Song) -> Double {
+            var arrangement = before.map(Arrangement.init(always:)) ?? Arrangement(tempo: 120)
+            arrangement.change(to: after, at: 16)
+            return loudness(SoundFile.render(arrangement, from: 12, beats: 5).left[(4 * 24_000)..<(4 * 24_000 + 2400)])
+        }
+        let always = kick(from: drums(isMuted: false), to: drums(isMuted: false))
+        #expect(kick(from: nil, to: drums(isMuted: true)) < -90, "Nothing was heard before it")
+        #expect(kick(from: drums(isMuted: false), to: drums(isMuted: true)) < always - 25, "It was heard before")
+        #expect(abs(kick(from: nil, to: drums(isMuted: false)) - always) < 0.2 && abs(kick(from: drums(isMuted: true), to: drums(isMuted: false)) - always) < 0.2)
+    }
+
     @Test func theSpeedChangesOnTheBar() {
         let synth = Synth(sampleRate: 48_000)
         var left = [Float](repeating: 0, count: 480), right = left

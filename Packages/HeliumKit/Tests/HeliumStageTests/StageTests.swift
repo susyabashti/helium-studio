@@ -474,6 +474,7 @@ struct TimelineTests {
         #expect(kit.range.count == Drum.allCases.count && hat.drum == .hat && hat.length == Drum.hat.length && !kit.hasLengths)
         #expect(kit.moved(hat, to: 0).drum == .kick)
         #expect(Lane.allCases.map { TimelineLayout.shares(open: $0).reduce(0, +) }.allSatisfy { abs($0 - 1) < 1e-9 })
+        #expect(TimelineLayout.shares(of: Lane.allCases, open: .bass).min()! > 0.025 && TimelineLayout.shares(of: Lane.families, open: .bass).max() == 0.56)
         #expect(TimelineLayout.shares()[Lane.vocals.place] == 0 && Lane.families.allSatisfy { TimelineLayout.shares(of: Lane.families)[$0.place] == 1 / 8 })
     }
 

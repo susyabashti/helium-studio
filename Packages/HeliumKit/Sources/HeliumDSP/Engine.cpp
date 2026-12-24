@@ -42,7 +42,7 @@ struct Score {
 
 using Buffer = std::array<float, kBlock>;
 using Bus = std::array<Buffer, HELIUM_LANE_COUNT>;
-constexpr double kStart = 122.0 / 60.0, kNowhere = -1e300;
+constexpr double kStart = 122.0 / 60.0, kNowhere = -1e300, kSoon = .045;
 
 template <size_t... I> std::array<Strip, sizeof...(I)> strips(double rate, std::index_sequence<I...>) { return { ((void)I, Strip(rate))... }; }
 
@@ -128,10 +128,14 @@ struct HeliumEngine {
             default: break;
         }
     }
-    // Set the speed and the strips to what the song says at `at`.
+    // Set the speed and the strips to what the song says at `at`. A strip needs a moment to get there, so it sets out a little early:
+    // a track that is muted from a beat on is silent there, and one that comes back has all of its first note.
     void aim(double at) {
         if (!score) return;
-        for (const auto &p : score->parts) if (p.from <= at && p.to > at) strip[size_t(p.lane)].aim(p);
+        for (const auto &p : score->parts) {
+            const double soon = at + (kSoon * rate + p.ahead) * tempo / rate;
+            if (p.from <= soon && p.to > soon) strip[size_t(p.lane)].aim(p);
+        }
         double pace = tempo; for (const auto &p : score->paces) if (p.from <= at) pace = p.beatsPerSecond;
         if (pace != tempo) { tempo = pace; echo.time(.75 * rate / tempo); }
     }

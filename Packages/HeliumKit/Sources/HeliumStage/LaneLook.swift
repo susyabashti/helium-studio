@@ -1,9 +1,8 @@
 import HeliumSong
 import simd
 
-/// How a lane looks. Each family takes one line of helium's emission spectrum, longest wavelength outermost, and its second and
-/// third ring have the colours on the way to the next line. The voices in the middle have the light of all of them together,
-/// which is white.
+/// How a lane looks. Each family takes one line of helium's emission spectrum, longest wavelength outermost. The voices in the
+/// middle have the light of all of them together, which is white.
 struct LaneLook {
     /// Linear light, in Display P3.
     var color: SIMD3<Float>
@@ -68,16 +67,14 @@ extension Lane {
 
     var look: LaneLook { Self.looks[place] }
 
-    /// By their place, from the outermost inwards.
+    /// By their place, from the outermost inwards. The second ring of a family is paler than the first one, and the third is
+    /// darker and halfway to the next line, so nobody takes a ring for its neighbour.
     private static let looks = first.indices.flatMap { family in
-        (0..<3).map { generation in
+        let own = first[family].color, next = family + 2 < first.count ? first[family + 1].color : [1.00, 0.160, 0.620], between = (own + next) / 2
+        let colors = family + 1 < first.count ? [own, simd_mix(own, .one, SIMD3(repeating: 0.42)), between / between.max() * 0.6] : [own, [1.00, 0.620, 0.340], [1.00, 0.500, 0.720]]
+        return colors.map { color in
             var look = first[family]
-            if family + 1 < first.count {
-                let mixed = simd_mix(look.color, first[family + 1].color, SIMD3(repeating: Float(generation) / 3))
-                look.color = mixed / mixed.max()
-            } else {
-                look.color = [look.color, [1.00, 0.860, 0.700], [0.720, 0.950, 0.860]][generation]
-            }
+            look.color = color
             return look
         }
     }

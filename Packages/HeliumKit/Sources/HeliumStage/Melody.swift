@@ -83,8 +83,9 @@ struct Melody {
         sung = (0..<count).map { index in
             let beat = first + (Double(index) / Double(count) * Song.beats - first).wrapped(to: Song.beats)
             guard let place = reel.place(at: beat), place >= 0 else { return 0 }
-            let second = clip.from + place * 60 / (clip.tempo ?? tempo)
-            return second < clip.to ? Float(HeliumStage.smooth(Audio.silence, 1, file.loudness(at: second))) : 0
+            let second = clip.from + place * 60 / (clip.tempo ?? tempo), loudness = second < clip.to ? file.loudness(at: second) : 0
+            // Between how strong a sound is and how strong it seems: loud moments stand out, and quiet ones are still there.
+            return Float(pow(10, 1.6 * (loudness - 1)) * HeliumStage.smooth(Audio.silence, Audio.silence + 0.1, loudness))
         }
     }
 
