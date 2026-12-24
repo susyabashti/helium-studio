@@ -162,9 +162,6 @@ struct ProjectorPanel: View {
 
 private extension Double {
     /// It holds on for a moment at 1, where the picture is as designed.
-    ///
-    /// SwiftUI may ask a slider for its value from another thread while something moves. A `Binding` made of closures belongs to
-    /// the main thread and ends the app then, and a path to a property doesn't.
     nonisolated var holdingOn: Double {
         get { self }
         set { self = abs(newValue - 1) < 0.04 ? 1 : newValue }
