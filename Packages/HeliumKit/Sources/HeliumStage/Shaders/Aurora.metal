@@ -103,21 +103,44 @@ struct AuroraVertex {
     int sheet [[flat]];
 };
 
+/// The cloth at one of the edges between its strips, `up` from its hem at 0 to its top at 1.
+struct AuroraCloth { float3 place, normal; };
+
+static AuroraCloth clothAt(AuroraEdge edge, float up, AuroraSheet sheet, constant AuroraUniforms &u) {
+    float3 hangs = mix(edge.foot, edge.top, up * up * (1.4 - .4 * up));
+    float2 normal = float2(sin(hangs.z), cos(hangs.z)), at = hangs.xy + normal * sheet.forward - float2(0, sheet.back);
+    return { float3(at.x, (up * AURORA_TALL + sheet.up) * (1 - 2 * u.isBelow), at.y), float3(normal.x, 0, normal.y) };
+}
+
+/// How squarely the cloth faces whoever looks: 1 or -1 if it does, and 0 where it is seen edge-on.
+static float towardAt(float3 place, float3 normal, constant AuroraUniforms &u) { return dot(normalize(normal), normalize(u.eye - place)); }
+
+/// Up to where a layer counts as a fold, and from where on it faces whoever looks.
+constant float2 auroraFold = float2(.30, .50);
+
 vertex AuroraVertex auroraVertex(uint vertexID [[vertex_id]], uint instance [[instance_id]], constant AuroraUniforms &u [[buffer(LookBufferUniforms)]],
                                  device const AuroraEdge *edges [[buffer(LookBufferInstances)]]) {
     AuroraVertex v;
     v.sheet = instance / AuroraStripCount;
     AuroraSheet sheet = u.sheets[v.sheet];
-    uint index = instance % AuroraStripCount + vertexID % 2;
+    uint strip = instance % AuroraStripCount, index = strip + vertexID % 2;
     float up = powr(float(vertexID / 2) / AuroraRows, 1.25);
-    float3 hangs = mix(edges[index].foot, edges[index].top, up * up * (1.4 - .4 * up));
-    float2 normal = float2(sin(hangs.z), cos(hangs.z)), at = hangs.xy + normal * sheet.forward - float2(0, sheet.back);
-    v.side = float(index) / (AuroraStripCount / 2) - 1;
+    AuroraCloth cloth = clothAt(edges[index], up, sheet, u);
+    v.side = edges[index].side;
     v.height = up * AURORA_TALL;
     v.steps = float2(v.side, v.height);
-    v.normal = float3(normal.x, 0, normal.y);
-    v.place = float3(at.x, (v.height + sheet.up) * (1 - 2 * u.isBelow), at.y);
+    v.normal = cloth.normal;
+    v.place = cloth.place;
     v.position = seenAt(v.place, u);
+    // A layer that is dark where it faces whoever looks has no strips there.
+    if (sheet.light.y <= 0) {
+        float4 toward;
+        for (int i = 0; i < 4; i++) {
+            AuroraCloth corner = clothAt(edges[strip + i % 2], i / 2, sheet, u);
+            toward[i] = towardAt(corner.place, corner.normal, u);
+        }
+        if (all(toward > auroraFold.y) || all(toward < -auroraFold.y)) v.position = float4(2, 2, 2, 1);
+    }
     return v;
 }
 
@@ -139,7 +162,8 @@ fragment float4 auroraFragment(AuroraVertex v [[stage_in]], constant AuroraUnifo
     float ago = min(abs(v.side), 1.0), y = clamp(v.height, 0.0, AURORA_TALL), along = v.side * AURORA_LONG;
     float2 pixel = fwidth(v.steps);
     // Where the cloth is seen edge-on, there is more of it. At the very edge of a fold the light runs out, or the edge would be a hard one.
-    float toward = abs(dot(normalize(v.normal), normalize(u.eye - v.place))), fold = smoothstep(0.0, .15, toward) / max(toward, .17);
+    float toward = abs(towardAt(v.place, v.normal, u)), fold = smoothstep(0.0, .15, toward) / max(toward, .17), front = smoothstep(auroraFold.x, auroraFold.y, toward);
+    float bright = mix(sheet.light.x, sheet.light.y, front), melted = mix(sheet.soft.x, sheet.soft.y, front), own = mix(sheet.own.x, sheet.own.y, front);
 
     // Fine rays stand in the cloth and wander along it, two sets at different speeds.
     float detail = log2(max(pixel.x * AURORA_LONG * .5 * AuroraRaysWidth, 1.0)), lean = y * .022;
@@ -148,14 +172,14 @@ fragment float4 auroraFragment(AuroraVertex v [[stage_in]], constant AuroraUnifo
     float tall = smoothstep(.02, .34, y), rough = smoothstep(0.0, .03, ago);
     float shine = mix(1.0, (.02 + 2.6 * broad * broad * broad + .6 * broad) * (.60 + .80 * fine), .45 + .50 * tall);
     float2 at = float2(ago + sheet.late + ((fine - .5) * .016 + (broad - .5) * .022) * rough, 1 - (y + ((broad - .5) * .10 + (fine - .5) * .02) * tall) / AURORA_TALL);
-    float3 light = (notes.sample(soft, at, level(sheet.soft)).rgb * .78 + notes.sample(soft, at, level(sheet.soft + 3.4)).rgb * .30) * sheet.light * shine;
-    light += u.cool * exp(-y * 3.4) * (.35 + .9 * broad) * smoothstep(-.005, .012, y);
+    float3 light = (notes.sample(soft, at, level(melted)).rgb * .78 + notes.sample(soft, at, level(melted + 3.4)).rgb * .30) * bright * shine;
+    light += u.cool * own * exp(-y * 3.4) * (.35 + .9 * broad) * smoothstep(-.005, .012, y);
 
     if (sheet.lines > 0) for (int i = 0; i < u.lineCount; i++) {
         if (abs(y - lines[i].place) < .36) light += strokeAt(ago, y, pixel.y * .9, lines[i], u, path) * sheet.lines;
     }
     // The agent is a light that runs along the hem, just as bright on every fold.
-    float3 agent = float3(1, 1.05, 1.15) * sheet.agent * bump((v.side - u.head) * 14) * (2.6 * exp(-y / .040) + .75 * broad * exp(-y / .20)) * (.35 + broad);
+    float3 agent = float3(1, 1.05, 1.15) * sheet.agent * own * bump((v.side - u.head) * 14) * (2.6 * exp(-y / .040) + .75 * broad * exp(-y / .20)) * (.35 + broad);
 
     float far = exp(-ago * 1.55) * (1 - smoothstep(.78, 1.0, ago)), top = 1 - smoothstep(.72, 1.0, y / AURORA_TALL);
     float part = smoothstep(u.open, u.open + u.edge, abs(v.place.x));                       // drawn aside to make room for words

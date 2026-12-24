@@ -256,7 +256,7 @@ typedef struct {
 
 enum { AuroraLightWidth = 1024, AuroraLightHeight = 256 };  // the light on the cloth: across is time, and up is pitch
 enum { AuroraRaysWidth = 2048, AuroraRaysHeight = 32 };
-enum { AuroraStripCount = 1280, AuroraRows = 14 };      // the cloth is made of strips
+enum { AuroraStripCount = 640, AuroraRows = 14 };       // the cloth is made of strips
 enum { AuroraSheetCount = 4, AuroraRingCount = 16, AuroraVoiceLength = 260 };
 
 /// A note as light on the cloth.
@@ -272,13 +272,16 @@ typedef struct {
 /// An edge between two strips of cloth. It stands on the water in one place and leans to another. The third number is the way it faces.
 typedef struct {
     simd_float3 foot, top;
+    float side;                             // where on the cloth it is, from -1 at one end to 1 at the other
 } AuroraEdge;
 
-/// The cloth hangs in a few layers, one behind the other.
+/// The cloth hangs in a few layers, one behind the other. Where there are two numbers, the first is for its folds, and the second for where
+/// it faces whoever looks.
 typedef struct {
     float forward, back, up;                // where it hangs
-    float light, soft;                      // how bright, and how much the notes on it melt into each other
     float late;                             // how far behind the music it is, as a part of its length
+    simd_float2 light, soft;                // how bright, and how much the notes on it melt into each other
+    simd_float2 own;                        // how much light there is that no note has brought
     float lines, agent;                     // how much there is of melodies, and of the light of the agent
 } AuroraSheet;
 

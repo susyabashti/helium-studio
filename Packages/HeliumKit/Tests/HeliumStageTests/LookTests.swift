@@ -296,6 +296,24 @@ struct LookDirectorTests {
         #expect(try rings(pressing: [0.5, 0.9]) == none + 1 && rings(pressing: [.infinity, .nan]) == none)
     }
 
+    /// The cloth is made of flat strips. They are narrow where it bends, so its folds are round however far a kick or somebody's words push it.
+    @Test func theFoldsOfTheClothAreRound() {
+        var director = StageDirector(), input = input, turn: Float = 0, widths: [Float] = []
+        input.look = .aurora
+        func watch(_ director: StageDirector) {
+            guard case .aurora(let picture) = director.frame.layers[0].picture else { return }
+            for (edge, next) in zip(picture.edges, picture.edges.dropFirst()) {
+                turn = max(turn, abs(next.foot.z - edge.foot.z), abs(next.top.z - edge.top.z))
+                widths.append((next.side - edge.side) * Float(AuroraStripCount) / 2)
+            }
+        }
+        play(&director, input, from: 0, seconds: 12, each: watch)
+        input.attention = .voice
+        play(&director, input, from: 24.4, seconds: 2, each: watch)
+        let (narrowest, widest) = (widths.min() ?? 0, widths.max() ?? 0)
+        #expect(turn < 0.12 && narrowest > 0.2 && widest < 4, "\(turn), \(narrowest), \(widest)")
+    }
+
     @Test func aLookHearsEveryTrack() throws {
         let notes = [Note(beat: 0, length: 1, pitch: 60)], moment = Moment(beat: 20, isPlaying: true)
         func role(_ lane: Lane, _ track: Track) throws -> Role {
