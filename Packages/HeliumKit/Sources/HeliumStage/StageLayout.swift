@@ -39,6 +39,13 @@ public struct TimelineLayout: Equatable, Sendable {
         floors = shares.reduce(into: [0]) { $0.append($0.last! + $1) }
     }
 
+    /// The song from start to end, and below that the bars of the section that plays. Both are over the lanes.
+    public var strip: CGRect {
+        let isLow = size.height < 560
+        return CGRect(x: frame.minX, y: frame.minY - (isLow ? 84 : 92), width: frame.width, height: isLow ? 30 : 38)
+    }
+    public var ruler: CGRect { CGRect(x: frame.minX, y: frame.minY - 46, width: frame.width, height: 30) }
+
     /// The lanes there is room for. Without any tracks these are the usual ones, without a voice.
     public static func lanes(for tracks: some Collection<Lane>) -> [Lane] { Lane.needed(for: tracks, usual: Lane.band) }
 

@@ -47,12 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The agent and the music each get a moment to come to an end.
+    /// The agent, the music and what is still being written each get a moment to come to an end.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         plugIns.keepAll()
         Task {
             async let goodbye: Void = conversation.close()
             await studio.fallSilent()
+            await studio.finishSaving()
             await goodbye
             app.reply(toApplicationShouldTerminate: true)
         }
@@ -87,21 +88,41 @@ struct StudioCommands: Commands {
         CommandMenu("Song") {
             Button(studio.isPlaying ? "Pause" : "Play") { studio.togglePlaying() }
                 .keyboardShortcut(.space, modifiers: [])
-            Button("Skip to the Full Song") { studio.skipToFullSong() }
-                .keyboardShortcut(.rightArrow)
-                .disabled(studio.isComplete)
             Button("Start Over") { studio.startOver() }
                 .keyboardShortcut("r")
+            if studio.isTelling {
+                Button("Skip to the Full Song") { studio.skipToFullSong() }
+                    .keyboardShortcut(.rightArrow)
+            } else {
+                Button("Next Section") { move(#selector(NSResponder.moveToRightEndOfLine(_:))) { studio.go(to: studio.turn + 1) } }
+                    .keyboardShortcut(.rightArrow)
+                    .disabled(studio.turn + 1 >= studio.form.order.count)
+            }
+            Button("Previous Section") { move(#selector(NSResponder.moveToLeftEndOfLine(_:))) { studio.go(to: studio.turn - 1) } }
+                .keyboardShortcut(.leftArrow)
+                .disabled(studio.turn == 0)
+            Toggle("Loop Section", isOn: Binding { studio.isLooping } set: { studio.setLooping($0) })
+                .keyboardShortcut("l")
+                .disabled(studio.form.isLoop)
+            Divider()
+            Menu("Add Section") {
+                ForEach(SongForm.names, id: \.self) { name in Button(studio.form.freeName(like: name)) { studio.addSection(name) } }
+            }
+            if !studio.form.isLoop {
+                ForEach(Array(studio.form.order.enumerated()), id: \.offset) { turn, place in
+                    let name = studio.form.section(in: turn).name
+                    Toggle(place.times == 1 ? name : "\(name) ×\(place.times)", isOn: Binding { studio.turn == turn } set: { _ in studio.go(to: turn) })
+                }
+            }
             Divider()
             Toggle("Sound", isOn: $studio.isSoundOn)
                 .keyboardShortcut("s", modifiers: [.command, .shift])
         }
         CommandMenu("Tracks") {
-            ForEach(Lane.allCases, id: \.self) { lane in
-                let name = studio.song.tracks[lane]?.name
-                Toggle(name ?? "Empty", isOn: Binding { studio.isHeard(lane) } set: { studio.setHeard($0, lane) })
-                    .keyboardShortcut(KeyEquivalent(Character("\(lane.rawValue + 1)")))
-                    .disabled(name == nil)
+            let lanes = Lane.allCases.filter { studio.song.tracks[$0] != nil }
+            ForEach(Array(lanes.enumerated()), id: \.element) { index, lane in
+                Toggle(studio.song.tracks[lane]?.name ?? "", isOn: Binding { studio.isHeard(lane) } set: { studio.setHeard($0, lane) })
+                    .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)"))) : nil)
             }
             Divider()
             Button("Hear All Tracks") { studio.hearAll() }
@@ -132,5 +153,9 @@ struct StudioCommands: Commands {
     /// While somebody types, these are about the text.
     private func undo(_ step: (UndoManager) -> () -> Void, _ song: () -> Void) {
         if let text = NSApp.keyWindow?.firstResponder as? NSText { text.undoManager.map(step)?() } else { song() }
+    }
+
+    private func move(_ way: Selector, _ song: () -> Void) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSText { text.doCommand(by: way) } else { song() }
     }
 }

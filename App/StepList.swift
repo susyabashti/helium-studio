@@ -13,7 +13,7 @@ struct StepList: View {
             HStack {
                 Text("Steps").font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button("Replay", action: studio.startOver)
+                Button("Replay", action: studio.replay)
                     .buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 12)

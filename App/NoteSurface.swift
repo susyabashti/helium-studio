@@ -3,7 +3,7 @@ import HeliumSong
 import HeliumStage
 import SwiftUI
 
-/// Where the hand meets the notes. It lies over all of the lanes, and draws nothing.
+/// Where the hand meets the notes, and the sound files. It lies over all of the lanes, and draws nothing.
 struct NoteSurface: NSViewRepresentable {
     let editor: NoteEditor
     let layout: TimelineLayout
@@ -25,6 +25,8 @@ struct NoteSurface: NSViewRepresentable {
 
         private enum Hand {
             case dragging(from: CGPoint)
+            /// Moves what plays of a sound file.
+            case sliding(from: CGPoint)
             /// Selects everything between two corners, and what was selected before.
             case framing(from: CGPoint, with: Set<Int>)
         }
@@ -87,6 +89,10 @@ struct NoteSurface: NSViewRepresentable {
             if event.clickCount == 1 { hasOpened = false }
             guard !hasOpened, let lane = lane(at: point) else { return }
             guard lane == editor.lane, let rows = editor.rows else {
+                if lane == editor.lane, editor.clip != nil {
+                    hand = .sliding(from: point)
+                    return NSCursor.closedHand.set()
+                }
                 hasOpened = true
                 return editor.open(lane)
             }
@@ -108,8 +114,9 @@ struct NoteSurface: NSViewRepresentable {
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard let lane = editor.lane, let rows = editor.rows else { return }
             let point = place(event)
+            if case .sliding(let start) = hand { return editor.slide(beats: (point.x - start.x) / layout.frame.width * Song.beats, isFree: event.modifierFlags.contains(.command)) }
+            guard let lane = editor.lane, let rows = editor.rows else { return }
             switch hand {
             case .dragging(let start):
                 editor.pull(
@@ -119,13 +126,18 @@ struct NoteSurface: NSViewRepresentable {
             case .framing(let start, let before):
                 editor.frame = CGRect(x: min(start.x, point.x), y: min(start.y, point.y), width: abs(start.x - point.x), height: abs(start.y - point.y))
                 editor.select(before.union(notes(from: start, to: point)))
-            case nil: break
+            case .sliding, nil: break
             }
         }
 
         override func mouseUp(with event: NSEvent) {
-            if case .dragging = hand { editor.letGo(adding: event.modifierFlags.contains(.shift)) }
+            switch hand {
+            case .dragging: editor.letGo(adding: event.modifierFlags.contains(.shift))
+            case .sliding: editor.letGoOfClip()
+            case .framing, nil: break
+            }
             (hand, editor.frame) = (nil, nil)
+            point(event)
         }
 
         // MARK: - The pointer
@@ -134,8 +146,8 @@ struct NoteSurface: NSViewRepresentable {
         override func cursorUpdate(with event: NSEvent) { point(event) }
 
         private func point(_ event: NSEvent) {
-            let isEnd = note(at: place(event))?.grip == .stretch
-            (isEnd ? NSCursor.resizeLeftRight : .arrow).set()
+            let point = place(event), isEnd = note(at: point)?.grip == .stretch, isClip = editor.clip != nil && lane(at: point) == editor.lane
+            (isEnd ? NSCursor.resizeLeftRight : isClip ? .openHand : .arrow).set()
         }
     }
 }

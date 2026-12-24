@@ -3,7 +3,7 @@ import HeliumSong
 import HeliumStage
 import Observation
 
-/// The track that is open in the timeline, and what the hand does with its notes.
+/// The track that is open in the timeline, and what the hand does with its notes, or with the part of a sound file that it plays.
 @MainActor @Observable
 final class NoteEditor {
     private let studio: Studio
@@ -27,7 +27,7 @@ final class NoteEditor {
     private var length = 0.5
     private var instrument: Instrument?
     private var drag: Drag?
-    var isDragging: Bool { drag != nil }
+    var isDragging: Bool { drag != nil || held != nil }
 
     init(in studio: Studio) {
         self.studio = studio
@@ -44,7 +44,7 @@ final class NoteEditor {
         let track = lane.flatMap { studio.song.tracks[$0] }
         // The rows stay where they are while the song goes on to another section.
         let same = lane == self.lane && track?.instrument == instrument ? rows : nil
-        (self.lane, section, instrument, selection, drag) = (track == nil ? nil : lane, studio.section.id, track?.instrument, [], nil)
+        (self.lane, section, instrument, selection, drag, held) = (track == nil ? nil : lane, studio.section.id, track?.instrument, [], nil, nil)
         notes = track?.notes ?? []
         if let track, let lane { rows = hasNotes(track) ? same?.holding(notes) ?? NoteRows(for: track, on: lane) : nil }
     }
@@ -54,7 +54,7 @@ final class NoteEditor {
 
     /// Somebody else may have changed the song, or it has gone on to another section.
     func catchUp() {
-        guard let lane else { return }
+        guard let lane, held == nil else { return }
         if studio.section.id != section, drag?.hasMoved == true { keep(notes) }                               // the hand is a little late
         guard studio.section.id == section, let track = studio.song.tracks[lane], track.instrument == instrument, hasNotes(track) == (rows != nil) else { return open(lane) }
         guard track.notes != notes, drag == nil else { return }
@@ -142,6 +142,10 @@ final class NoteEditor {
     }
 
     func cancel() {
+        if held != nil {
+            held = nil
+            studio.stopRehearsing()
+        }
         guard let now = drag else { return }
         (drag, notes, selection) = (nil, now.notes, now.selection)
         studio.stopRehearsing()
@@ -178,4 +182,43 @@ final class NoteEditor {
     }
 
     private func writing(_ notes: [Note]) -> Change { Change.write(lane ?? .lead, notes, from: 0, to: Song.beats).within(section) }
+
+    // MARK: - Sound files
+
+    /// What is heard of a file in this section, or what the hand is turning it into.
+    var clip: Clip? { held?.new ?? heard?.clip }
+    var file: Audio? { clip.flatMap { clip in studio.session.audio.first { $0.id == clip.audio } } }
+
+    /// It may have begun in an earlier section.
+    private var heard: (clip: Clip, section: SongForm.Section.ID)? { lane.flatMap { studio.form.clip(on: $0, in: studio.turn) }.map { ($0.clip, $0.section) } }
+    /// The one that the hand has taken hold of, and what has become of it. The song may go on to another section meanwhile.
+    private var held: (old: Clip, new: Clip, section: SongForm.Section.ID)?
+
+    /// Lets it begin on another beat of its section. The hand is this far from where it took hold.
+    func slide(beats: Double, isFree: Bool = false) {
+        guard let lane, let old = held?.old ?? heard?.clip else { return }
+        var new = old
+        new.beat = min(max(old.beat + snapped(beats, from: old.beat, isFree: isFree), 0), max(old.beat, Song.beats - Self.grid))
+        guard new != clip else { return }
+        show(new)
+        if let held { studio.rehearse(studio.form.changes(on: lane, to: new, in: held.section)) }
+    }
+
+    /// Shows another part of the file. It is only heard once the hand lets go, because it takes a moment to get it ready.
+    func show(_ clip: Clip) {
+        guard let (old, section) = held.map({ ($0.old, $0.section) }) ?? heard else { return }
+        held = (old, clip, section)
+    }
+
+    /// The hand lets go of the clip.
+    func letGoOfClip() {
+        guard let lane, let (old, new, section) = held else { return }
+        held = nil
+        if new == old { studio.stopRehearsing() } else { studio.edit(studio.form.changes(on: lane, to: new, in: section)) }
+    }
+
+    func change(to new: Clip) {
+        show(new)
+        letGoOfClip()
+    }
 }

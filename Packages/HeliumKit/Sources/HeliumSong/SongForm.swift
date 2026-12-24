@@ -87,6 +87,12 @@ public struct SongForm: Hashable, Sendable {
         return running.compactMapValues { $0.start < start ? ($0.clip, start - $0.start) : nil }
     }
 
+    /// The tracks with something to hear in a turn, also if that began earlier in the song.
+    public func lanes(in turn: Int) -> Set<Lane> {
+        let tracks = section(in: turn).loop.tracks, running = running(into: turn)
+        return Set(tracks.filter { $1.isPlaying || running[$0] != nil && !$1.isResting }.keys)
+    }
+
     // MARK: - Changes
 
     /// Changes to a section that isn't there do nothing, so any step can be left out.
@@ -174,6 +180,13 @@ extension SongForm {
         guard let lane = song.freeLane(for: .audio) else { return nil }
         let free = ([name] + (2...Lane.count).map { "\(name) \($0)" }).first { !names.contains($0.lowercased()) } ?? name
         return (tempo == self.tempo ? [] : [.tempo(tempo)]) + [Change.add(lane, Track(name: free, clip)).within(id)]
+    }
+
+    /// Gives a track the same to play as in another section. Nil if it has nothing there.
+    public func copying(_ lane: Lane, from other: Section.ID, to id: Section.ID) -> Change? {
+        guard let track = self[other]?.loop.tracks[lane], track.hasContent else { return nil }
+        let change: Change = if let vocal = track.vocal { .vocal(lane, vocal) } else if let clip = track.clip { .clip(lane, clip) } else { .write(lane, track.notes, from: 0, to: Song.beats) }
+        return change.within(id)
     }
 
     /// Another voice for a recording. Whoever sings on a track is the same in all sections, but what they sing isn't.

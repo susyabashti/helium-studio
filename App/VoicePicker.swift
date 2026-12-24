@@ -61,7 +61,7 @@ struct VoicePicker: View {
     private func change(_ vocal: Vocal, _ change: (inout Vocal) -> Void) {
         var vocal = vocal
         change(&vocal)
-        studio.edit(.vocal(lane, vocal))
+        studio.edit(studio.form.changes(on: lane, to: vocal, in: studio.section.id))
     }
 }
 

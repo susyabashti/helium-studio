@@ -432,23 +432,25 @@ final class Studio: Desk {
         if let place, isLooping { go(to: place) }
     }
 
-    /// One more section, right after the one that plays. It starts as a copy of it, because the verses and the choruses of a
-    /// song have a lot in common.
-    func addSection(_ name: String) {
-        let name = form.freeName(like: name)
-        arrange("Added “\(name)”", form.adding(name, as: session.nextSection, like: section.id, after: turn))
+    /// One more section, right after the one that plays, or after another one. It starts as a copy of it, because the verses and
+    /// the choruses of a song have a lot in common.
+    func addSection(_ name: String, after turn: Int? = nil) {
+        let name = form.freeName(like: name), turn = turn ?? self.turn
+        arrange("Added “\(name)”", form.adding(name, as: session.nextSection, like: form.section(in: turn).id, after: turn))
     }
 
-    /// Plays a section once more, right after the one that plays now.
-    func playAgain(_ id: SongForm.Section.ID) {
+    /// Plays a section once more, right after the one that plays now, or after another one.
+    func playAgain(_ id: SongForm.Section.ID, after turn: Int? = nil) {
         guard let section = form[id] else { return }
         var order = form.order
-        order.insert(SongForm.Turn(id), at: turn + 1)
-        arrange("“\(section.name)” once more", [.order(order)], goingTo: turn + 1)
+        let place = (turn ?? self.turn) + 1
+        order.insert(SongForm.Turn(id), at: place)
+        arrange("“\(section.name)” once more", [.order(order)], goingTo: place)
     }
 
     func setTimes(_ times: Int, of turn: Int) {
         var order = form.order
+        guard order.indices.contains(turn) else { return }
         order[turn].times = times
         arrange("“\(form.section(in: turn).name)” \(times == 1 ? "once" : "\(times) times")", [.order(order)])
     }
@@ -456,6 +458,7 @@ final class Studio: Desk {
     /// Takes a turn out of the order, and puts it in at another place.
     func move(_ turn: Int, to place: Int) {
         var order = form.order
+        guard order.indices.contains(turn), order.indices.contains(place) else { return }
         order.insert(order.remove(at: turn), at: place)
         guard order != form.order else { return }
         arrange("“\(form.section(in: turn).name)” moved", [.order(order)])
@@ -477,6 +480,12 @@ final class Studio: Desk {
         guard let section = form[id], let track = section.loop.tracks[lane] else { return }
         let place = form.sections.count > 1 ? " in “\(section.name)”" : ""
         arrange("\(track.name) \(isResting ? "rests" : "plays")\(place)", [Change.rest(lane, isResting).within(id)])
+    }
+
+    /// Gives a track the same to play in the section that plays as it has in another one.
+    func copy(_ lane: Lane, from id: SongForm.Section.ID) {
+        guard let change = form.copying(lane, from: id, to: section.id), let track = song.tracks[lane], let other = form[id] else { return }
+        arrange("\(track.name) as in “\(other.name)”", [change])
     }
 
     func removeTrack(_ lane: Lane) {

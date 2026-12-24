@@ -2,7 +2,7 @@ import HeliumSong
 import HeliumStage
 import SwiftUI
 
-/// Everything that lies on top of the timeline: the names of the tracks, the ruler, and the lines and rows to edit on.
+/// Everything that lies on top of the timeline: the sections, the names of the tracks, the ruler, and the lines and rows to edit on.
 /// The glass and the notes under it are drawn by the stage, which uses the same layout.
 struct TimelineOverlay: View {
     let studio: Studio
@@ -17,11 +17,17 @@ struct TimelineOverlay: View {
 
     var body: some View {
         GeometryReader { window in
-            let layout = TimelineLayout(in: window.size, shares: TimelineLayout.shares(open: open, hasVocals: studio.hasVocals))
+            let layout = TimelineLayout(in: window.size, shares: TimelineLayout.shares(of: studio.lanes, open: open))
             ZStack(alignment: .topLeading) {
+                SectionStrip(studio: studio, size: layout.strip.size).place(layout.strip)
+                if !studio.form.isLoop {
+                    LoopButton(studio: studio)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .place(CGRect(x: 20, y: layout.strip.minY, width: layout.frame.minX - 40, height: layout.strip.height))
+                        .transition(.opacity)
+                }
                 BarLines().place(layout.frame.insetBy(dx: -1, dy: -6))
-                Ruler(chords: studio.song.chords) { studio.jump(to: $0) }
-                    .place(CGRect(x: layout.frame.minX, y: layout.frame.minY - 46, width: layout.frame.width, height: 30))
+                Ruler(chords: studio.song.chords) { studio.jump(to: $0) }.place(layout.ruler)
                 NoteSurface(editor: editor, layout: layout, lanes: studio.here)
                     .place(layout.frame.insetBy(dx: -NoteSurface.margin, dy: 0))
                 if let lane = editor.lane, lane == open, let rows = editor.rows {
@@ -29,11 +35,15 @@ struct TimelineOverlay: View {
                         .place(layout.lane(lane).insetBy(dx: -OpenLane.margin, dy: 0))
                         .transition(.opacity)
                 }
-                if let lane = editor.shown, lane == open, studio.song.tracks[lane]?.vocal != nil {
-                    let rect = layout.lane(lane)
-                    VoicePicker(studio: studio, lane: lane, width: rect.width, sing: sing)
-                        .place(CGRect(x: rect.minX, y: rect.maxY - TimelineLayout.foot + 6, width: rect.width, height: 40))
-                        .transition(.opacity)
+                if let lane = editor.shown, lane == open, let track = studio.song.tracks[lane], editor.rows == nil {
+                    let rect = layout.lane(lane), foot = CGRect(x: rect.minX, y: rect.maxY - TimelineLayout.foot + 6, width: rect.width, height: 40)
+                    if !track.isResting, editor.clip != nil {
+                        ClipPanel(studio: studio, editor: editor, lane: lane, width: rect.width).place(foot).transition(.opacity)
+                    } else if track.isPlaying {
+                        VoicePicker(studio: studio, lane: lane, width: rect.width, sing: sing).place(foot).transition(.opacity)
+                    } else {
+                        QuietTrack(studio: studio, lane: lane, track: track, sing: sing).place(rect).transition(.opacity)
+                    }
                 }
                 if let frame = editor.frame {
                     RoundedRectangle(cornerRadius: 3)
@@ -53,10 +63,12 @@ struct TimelineOverlay: View {
                 }
             }
             .animation(reduceMotion ? nil : Self.opening, value: open)
-            .animation(reduceMotion ? nil : Self.opening, value: studio.hasVocals)
+            .animation(reduceMotion ? nil : Self.opening, value: studio.lanes)
             .animation(.smooth, value: studio.here)
+            .animation(.smooth, value: studio.form.isLoop)
         }
         .onChange(of: studio.song) { editor.catchUp() }
+        .onChange(of: studio.section.id) { editor.catchUp() }
     }
 
     /// The stage opens its lanes with the very same spring.
@@ -149,23 +161,23 @@ private struct TrackHead: View {
 
     var body: some View {
         let isSmall = size.height < 44, isAlone = studio.alone.contains(lane)
-        // In a small window, a closed lane only has room for its name.
-        let hasButtons = isOpen || size.height >= 28 && size.width >= 120
+        // In a small window, a closed lane only has room for its name. With many tracks there may not even be room for that.
+        let hasButtons = isOpen || size.height >= 28 && size.width >= 120, letters = min(size.height * 0.72, 15)
         let row = isOpen ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         VStack(alignment: .leading, spacing: isOpen ? 12 : 5) {
             row {
                 Button { editor.toggle(lane) } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).font(.system(size: 15, weight: .semibold))
+                        Text(name).font(.system(size: max(letters, 9.5), weight: .semibold))
                         if !isSmall { Text(about).font(.system(size: 13)).foregroundStyle(.secondary).contentTransition(.numericText()) }
                     }
                     .lineLimit(1)
-                    .opacity(isSilent ? 0.4 : 1)
+                    .opacity(letters < 8.5 ? 0 : isSilent || isQuiet ? 0.4 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(isOpen ? "Close the track" : track?.vocal == nil ? "Open the track to edit its notes" : "Open the track to change the voice")
+                .help(isOpen ? "Close the track" : track?.instrument == .vocals ? "Open the track to change the voice" : track?.instrument == .audio ? "Open the track to change the sound file" : "Open the track to edit its notes")
                 .accessibilityLabel("\(name), \(kind)")
                 .accessibilityHint(isOpen ? "Closes the track" : "Opens the track")
 
@@ -191,17 +203,36 @@ private struct TrackHead: View {
         }
         .frame(maxWidth: isOpen ? 124 : .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .contextMenu { if let track { menu(track, isAlone: isAlone) } }
     }
 
-    private var name: String { track?.name ?? (lane == .vocals ? "Vocals" : "Lead") }
+    /// Everything that there may be no room for.
+    @ViewBuilder
+    private func menu(_ track: Track, isAlone: Bool) -> some View {
+        Toggle("Mute", isOn: Binding { isMuted } set: { _ in toggleMute(track) })
+        Toggle("Play Only This", isOn: Binding { isAlone } set: { studio.setAlone($0, lane) })
+        let section = studio.section, others = studio.form.sections.filter { $0.id != section.id && $0.loop.tracks[lane]?.hasContent == true }
+        if studio.form.sections.count > 1 {
+            Divider()
+            Button(track.isResting ? "Let It Play in “\(section.name)”" : "Rest in “\(section.name)”") { studio.setResting(!track.isResting, lane, in: section.id) }
+            if !others.isEmpty { Menu("Play the Same as in") { ForEach(others) { other in Button(other.name) { studio.copy(lane, from: other.id) } } } }
+        }
+        Divider()
+        Button("Remove Track", role: .destructive) { studio.removeTrack(lane) }
+    }
+
+    private var name: String { track?.name ?? (lane.family == .vocals ? "Vocals" : "Lead") }
     /// The instrument, or the voice that a recording has.
     private var kind: String { (track?.vocal?.voice.rawValue ?? track?.instrument.name ?? "").firstUppercased }
     private var isMuted: Bool { !studio.isHeard(lane) || track?.mix.isMuted == true }
     private var isSilent: Bool { studio.silenced.contains(lane) || track?.mix.isMuted == true }
+    /// It has nothing to play in this section.
+    private var isQuiet: Bool { track != nil && !studio.form.lanes(in: studio.turn).contains(lane) }
 
     private var about: String {
         if track == nil { return "Listening" }
-        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? kind
+        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? (track?.isResting == true ? "Rests here" : isQuiet ? "Silent here" : kind)
     }
 
     /// A track that is muted in the song itself is brought back there.

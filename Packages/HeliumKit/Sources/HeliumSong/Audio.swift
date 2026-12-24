@@ -202,6 +202,17 @@ public struct Clip: Hashable, Codable, Sendable {
         if runsOn { try values.encode(runsOn, forKey: .runsOn) }
     }
 
+    /// How far up or down it can go. Beyond that, nothing sounds like itself any more.
+    public static let shifts = -12.0...12
+
+    /// The same part, for somebody who knows better how fast the file is. If it goes round, just as much of it is heard as before.
+    public func counted(at tempo: Double?) -> Clip {
+        var clip = self
+        clip.tempo = tempo
+        if let tempo, let old = self.tempo { clip.every = every.map { max($0 * tempo / old, 1) } }
+        return clip
+    }
+
     /// How much faster than in the file it plays.
     public func speed(at songTempo: Double) -> Double { tempo.map { songTempo / $0 } ?? 1 }
 

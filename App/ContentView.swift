@@ -22,6 +22,8 @@ struct ContentView: View {
     @State private var title = ""
     /// Somebody has just sung, and may want to be somebody else.
     @State private var newVoice: Lane?
+    /// Somebody holds a file over the window.
+    @State private var isOffered = false
 
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
@@ -39,6 +41,11 @@ struct ContentView: View {
                 if isTimeline, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
             }
             .animation(.smooth(duration: 0.3), value: conversation.isListening)
+            .overlay {
+                if isOffered { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(8).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
+            }
+            .animation(.smooth(duration: 0.2), value: isOffered)
+            .dropDestination(for: URL.self) { files, _ in take(files) } isTargeted: { isOffered = $0 }
             .background(.black)
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -61,10 +68,16 @@ struct ContentView: View {
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, !isTimeline, !isShowingPanel, newVoice == nil, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, !isTimeline, !isShowingPanel, newVoice == nil, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
+    }
+
+    /// A song is opened, and anything else becomes a track, if there is something to hear in it.
+    private func take(_ files: [URL]) -> Bool {
+        if let song = files.first(where: { $0.pathExtension == "helium" }) { studio.openSong(song) } else { studio.addAudio(files) }
+        return !files.isEmpty
     }
 
     /// Whoever sang can turn into somebody else right away. In the timeline, that is a part of the open track.
@@ -77,7 +90,7 @@ struct ContentView: View {
     /// What brings the controls back when it changes.
     private var happening: Happening {
         Happening(
-            caption: studio.caption, isPlaying: studio.isPlaying, view: studio.view, isQuiet: conversation.isQuiet,
+            caption: studio.isNews ? studio.caption : "", isPlaying: studio.isPlaying, view: studio.view, isQuiet: conversation.isQuiet && studio.errand == nil,
             isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held
         )
     }
@@ -206,7 +219,7 @@ struct ContentView: View {
     private var input: StageInput {
         var input = projector.input(studio, conversation)
         input.view = studio.stage.view
-        (input.open, input.hasVocals) = (open, studio.hasVocals)
+        (input.open, input.lanes) = (open, studio.lanes)
         input.isCalm = reduceMotion
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
@@ -323,11 +336,11 @@ private struct Pill: View {
                     .contentTransition(.opacity)
                     .lineLimit(2)
                     .padding(.leading, 6)
-                    .padding(.trailing, conversation.isWorking ? 4 : 16)
+                    .padding(.trailing, isBusy ? 4 : 16)
             }
 
-            if conversation.isWorking {
-                Button(action: conversation.stopWorking) { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)) }
+            if isBusy {
+                Button { conversation.isWorking ? conversation.stopWorking() : studio.stopErrands() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)) }
                     .help("Never mind")
                     .accessibilityLabel("Never mind")
             }
@@ -343,7 +356,8 @@ private struct Pill: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var line: String { conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.caption }
+    private var isBusy: Bool { conversation.isWorking || studio.errand != nil }
+    private var line: String { conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.errand ?? studio.caption }
 
     private func talk() {
         conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)

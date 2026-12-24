@@ -272,6 +272,18 @@ struct ClipTests {
         #expect(form[3]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2) && form[1]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", to: 8, tempo: 60, shift: -2))
     }
 
+    @Test func aTurnKnowsWhatIsHeardInIt() {
+        var form = form(Clip(audio: "abc", to: 20, tempo: 120, runsOn: true), order: [.init(1), .init(2, times: 2), .init(1)])
+        form.apply(.add(.bass, Track(name: "Bass", instrument: .subBass, notes: [Note(beat: 1, length: 1, pitch: 40)])))
+        #expect(form.lanes(in: 0) == [.vocals, .bass] && form.lanes(in: 1) == [.vocals], "The file runs on")
+        form.apply(.within(2, .rest(.vocals, true)))
+        #expect(form.lanes(in: 1).isEmpty && form.lanes(in: 2) == [.vocals, .bass])
+        // Anything that plays in one section can play in another.
+        for change in [Lane.vocals, .bass].map({ form.copying($0, from: 1, to: 2)! }) { form.apply(change) }
+        #expect(form[2]?.loop.tracks == form[1]?.loop.tracks && form.lanes(in: 1) == [.vocals, .bass])
+        #expect(form.copying(.drums, from: 1, to: 2) == nil)
+    }
+
     /// People keep these files, so what is in them can't change by accident.
     @Test func sectionsAndSoundFilesAreKeptWithTheirSong() throws {
         let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

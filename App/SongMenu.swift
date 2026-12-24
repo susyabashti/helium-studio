@@ -7,7 +7,7 @@ extension UTType {
     static let heliumSong = UTType(exportedAs: "io.github.susyabashti.helium-song")
 }
 
-/// Songs save themselves. This is for finding them, naming them and taking them elsewhere.
+/// Songs save themselves. This is for finding them, naming them, and for bringing sound in and taking it elsewhere.
 struct SongMenu: View {
     let studio: Studio
     /// Only the menu bar has keyboard shortcuts.
@@ -26,6 +26,12 @@ struct SongMenu: View {
             Toggle("Disco Demo", isOn: Binding { studio.file == nil } set: { _ in studio.openDemo() })
         }
         Divider()
+        Button("Add Audio File…", action: addAudio)
+            .keyboardShortcut(shortcut("i"))
+        Button("Export Audio…", action: export)
+            .keyboardShortcut(shortcut("e"))
+            .disabled(studio.song.tracks.isEmpty)
+        Divider()
         Button("Rename…") { studio.isRenaming = true }
         Button("Save a Copy…", action: saveCopy)
             .keyboardShortcut(shortcut("s"))
@@ -42,10 +48,29 @@ struct SongMenu: View {
         if panel.runModal() == .OK, let file = panel.url { studio.openSong(file) }
     }
 
+    private func addAudio() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = true
+        panel.message = "Each file becomes a track of the song."
+        if panel.runModal() == .OK { studio.addAudio(panel.urls) }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.wav, .mpeg4Audio]
+        panel.showsContentTypes = true
+        panel.nameFieldStringValue = studio.session.title
+        panel.directoryURL = .musicDirectory
+        panel.message = studio.form.isLoop ? "This song is one loop. It is exported so that it can go round without a gap." : "All of the song, as you hear it now."
+        if panel.runModal() == .OK, let file = panel.url { studio.export(to: file) }
+    }
+
     private func saveCopy() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.heliumSong]
         panel.nameFieldStringValue = studio.session.title
+        if !studio.session.tidy.audio.isEmpty { panel.message = "The copy has its sound files with it, so it can be a lot larger." }
         if panel.runModal() == .OK, let file = panel.url { studio.saveCopy(to: file) }
     }
 }
