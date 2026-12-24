@@ -6,16 +6,34 @@ Any AI agent that supports MCP can play it, including Claude Code, Codex, Gemini
 
 ## Where it stands
 
-The app has not been written yet. This repository holds the design, which you can try in a browser, and the proposed technology stack. Both are waiting for review.
+The first step is here: a Mac app with the ring and the sound. It plays a disco session step by step, and you can watch, mute tracks and turn the ring. It can't listen yet, and no agent can reach it yet. Those are the next steps in the [build order](docs/stack.md).
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
-- [Technology stack](docs/stack.md): what the app will be built with, what was ruled out, and the build order
+- [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
 - [MCP tools](docs/mcp-tools.md): what an agent will be able to do
 - [Design preview](design/prototype): the working preview
 
+## Build the app
+
+You need a Mac with Apple silicon, macOS 26 or later, and Xcode 26 or later. If Xcode has no Metal compiler yet, `xcodebuild -downloadComponent MetalToolchain` gets it.
+
+Open `HeliumStudio.xcodeproj` and press Run.
+
+| Key | What it does |
+| --- | --- |
+| Space | Play or pause |
+| ⌘→ | Bring in all the tracks on the next bar |
+| ⌘R | Start over |
+| ⌘1 to ⌘7 | Mute a track, or bring it back |
+| ⌘0 | Hear all tracks |
+
+Drag the ring to turn it.
+
+The app itself is small. The song, the sound and the 3D stage live in `Packages/HeliumKit`, and `helium-lab` in there draws pictures and renders sound to files without opening a window.
+
 ## Try the design preview
 
-The preview is a web page only so that it is quick to review. The app itself will be native, with no web view in it.
+The preview is a web page only so that it was quick to review. It shows more than the app does so far: talking, humming, the timeline and the projector.
 
 ```sh
 cd design/prototype

@@ -1,21 +1,21 @@
 # Technology stack
 
-Status: proposed, waiting for review. Nothing here has been built or measured on a Mac yet.
+Status: approved on 24 December 2026, with the recommended answers below. Step 1 of the build order is under way.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
 macOS already has on-device speech recognition, echo cancellation, glass controls and HDR output, so Helium uses Apple's versions of those. That leaves two outside pieces: the official MCP library for Swift and a small open pitch model for humming.
 
-## Open decisions
+## Decisions
 
-| Decision | Recommended | What the other way means |
+| Decision | Chosen | What the other way means |
 | --- | --- | --- |
 | Oldest macOS it runs on | macOS 26 Tahoe. Anything that needs macOS 27 switches on when it is there. | Going lower means replacing Apple's speech recognition and drawing the glass controls by hand. |
 | How people get the app | A direct download that Apple has checked and signed off (notarised). This needs an Apple Developer account. | The Mac App Store requires a sandbox, and [Apple gives sandboxed apps no way to run tools the user installed](https://developer.apple.com/forums/thread/746478). Helium could then not start an agent. |
 | How people usually reach their agent | Helium starts it. You pick Claude, Codex or Gemini CLI once, then only speak. | You keep the agent open in its own window and ask it there. Both ways will work, so this only sets what the app opens with. |
 | Where it gets built and tested | GitHub's Mac machines on every push, and a real Mac for looking and listening. | GitHub alone can't show the stage on a real display or test a microphone. One Mac alone has to be awake for every build. |
 
-GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/). They cost [$0.062 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) for a private repository once the monthly allowance is used, and are [free for a public one](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/). They are [free for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions), which this one is.
 
 ## The parts
 
