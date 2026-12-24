@@ -21,6 +21,8 @@ public struct StageFrame {
     var bloom: Float = 0.16
     var bloomSpread: Float = 0.80
     var exposure: Float = 1
+    /// How much brighter than white the brightest light may get.
+    var headroom: Float = 1
 
     public init() {}
 

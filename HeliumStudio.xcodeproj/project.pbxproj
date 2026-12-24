@@ -1,0 +1,247 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4E1000000000000000000010 /* HeliumKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4E1000000000000000000011 /* HeliumKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		4E1000000000000000000020 /* Helium Studio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Helium Studio.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		4E1000000000000000000021 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4E1000000000000000000030 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4E1000000000000000000010 /* HeliumKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4E1000000000000000000040 = {
+			isa = PBXGroup;
+			children = (
+				4E1000000000000000000021 /* App */,
+				4E1000000000000000000041 /* Products */,
+			);
+			sourceTree = "<group>";
+			usesTabs = 0;
+			indentWidth = 4;
+			tabWidth = 4;
+		};
+		4E1000000000000000000041 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4E1000000000000000000020 /* Helium Studio.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4E1000000000000000000050 /* HeliumStudio */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E1000000000000000000072 /* Build configuration list for PBXNativeTarget "HeliumStudio" */;
+			buildPhases = (
+				4E1000000000000000000051 /* Sources */,
+				4E1000000000000000000030 /* Frameworks */,
+				4E1000000000000000000052 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4E1000000000000000000021 /* App */,
+			);
+			name = HeliumStudio;
+			packageProductDependencies = (
+				4E1000000000000000000011 /* HeliumKit */,
+			);
+			productName = HeliumStudio;
+			productReference = 4E1000000000000000000020 /* Helium Studio.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4E1000000000000000000060 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2620;
+				LastUpgradeCheck = 2620;
+				TargetAttributes = {
+					4E1000000000000000000050 = {
+						CreatedOnToolsVersion = 26.2;
+					};
+				};
+			};
+			buildConfigurationList = 4E1000000000000000000071 /* Build configuration list for PBXProject "HeliumStudio" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4E1000000000000000000040;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4E1000000000000000000061 /* XCLocalSwiftPackageReference "Packages/HeliumKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4E1000000000000000000041 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4E1000000000000000000050 /* HeliumStudio */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4E1000000000000000000052 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4E1000000000000000000051 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4E1000000000000000000081 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4E1000000000000000000082 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		4E1000000000000000000083 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Helium Studio";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.susyabashti.HeliumStudio;
+				PRODUCT_MODULE_NAME = HeliumStudio;
+				PRODUCT_NAME = "Helium Studio";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Debug;
+		};
+		4E1000000000000000000084 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Helium Studio";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.susyabashti.HeliumStudio;
+				PRODUCT_MODULE_NAME = HeliumStudio;
+				PRODUCT_NAME = "Helium Studio";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4E1000000000000000000071 /* Build configuration list for PBXProject "HeliumStudio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E1000000000000000000081 /* Debug */,
+				4E1000000000000000000082 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4E1000000000000000000072 /* Build configuration list for PBXNativeTarget "HeliumStudio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E1000000000000000000083 /* Debug */,
+				4E1000000000000000000084 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		4E1000000000000000000061 /* XCLocalSwiftPackageReference "Packages/HeliumKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/HeliumKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4E1000000000000000000011 /* HeliumKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HeliumKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4E1000000000000000000060 /* Project object */;
+}

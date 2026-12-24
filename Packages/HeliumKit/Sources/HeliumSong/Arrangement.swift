@@ -19,7 +19,7 @@ public struct Arrangement: Hashable, Sendable {
 
     /// Steps that arrive one after another, `spacing` beats apart.
     public init(steps: [Step], from start: Double, spacing: Double) {
-        for (index, step) in steps.enumerated() {
+        for index in steps.indices {
             change(to: Song.fold(steps.prefix(index + 1)), at: start + Double(index) * spacing)
         }
     }

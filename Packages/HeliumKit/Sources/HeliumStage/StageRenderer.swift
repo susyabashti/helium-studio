@@ -42,9 +42,14 @@ public final class StageRenderer {
     private var frameNumber: UInt64 = 0
     private var targets: Targets?
 
-    private let gpuSeconds = Mutex(0.0)
-    /// How long the graphics chip worked on the last finished frame.
-    public var lastGPUTime: Double { gpuSeconds.withLock { $0 } }
+    private let effort = Effort()
+    /// How long the graphics chip worked on the last finished frame, in seconds.
+    public var lastGPUTime: Double { effort.seconds.withLock { $0 } }
+
+    /// Metal reports on a frame from a thread of its own.
+    private final class Effort: Sendable {
+        let seconds = Mutex(0.0)
+    }
 
     public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
         guard let device, device.supportsFamily(.metal4) else { throw StageError.needsMetal4 }
@@ -77,8 +82,8 @@ public final class StageRenderer {
 
     // MARK: - One frame
 
-    /// `headroom` is how much brighter than white the display can go. With a drawable, the frame is shown when it is done.
-    public func draw(_ frame: borrowing StageFrame, to picture: any MTLTexture, headroom: Float = 1, presenting drawable: (any CAMetalDrawable)? = nil) {
+    /// With a drawable, the frame is shown when it is done.
+    public func draw(_ frame: borrowing StageFrame, to picture: any MTLTexture, presenting drawable: (any CAMetalDrawable)? = nil) {
         guard let targets = prepareTargets(width: picture.width, height: picture.height) else { return }
         frameNumber += 1
         let slot = Int(frameNumber % UInt64(Self.framesInFlight)), arena = arenas[slot]
@@ -91,14 +96,14 @@ public final class StageRenderer {
         drawReflection(frame, scene, targets, arena)
         drawStage(scene, frame, targets, arena)
         bloom(targets.half, from: targets.scene, spread: frame.bloomSpread, arena)
-        finish(frame, targets, headroom: headroom, into: picture, arena)
+        finish(frame, targets, into: picture, arena)
         commands.endCommandBuffer()
 
         if let drawable { queue.waitForDrawable(drawable) }
         let options = MTL4CommitOptions()
-        options.addFeedbackHandler { [weak self] feedback in
+        options.addFeedbackHandler { [effort] feedback in
             if let error = feedback.error { Self.log.error("A frame failed: \(error.localizedDescription)") }
-            self?.gpuSeconds.withLock { $0 = feedback.gpuEndTime - feedback.gpuStartTime }
+            effort.seconds.withLock { $0 = feedback.gpuEndTime - feedback.gpuStartTime }
         }
         queue.commit([commands], options: options)
         if let drawable {
@@ -181,11 +186,11 @@ public final class StageRenderer {
         }
     }
 
-    private func finish(_ frame: borrowing StageFrame, _ targets: Targets, headroom: Float, into picture: any MTLTexture, _ arena: Arena) {
+    private func finish(_ frame: borrowing StageFrame, _ targets: Targets, into picture: any MTLTexture, _ arena: Arena) {
         var values = StagePost()
         values.weights = [frame.bloom, 0]
         values.exposure = frame.exposure
-        values.headroom = max(headroom, 1)
+        values.headroom = max(frame.headroom, 1)
         values.seed = (frame.uniforms.time * 7.13).truncatingRemainder(dividingBy: 61)
         let address = arena.push(values)
         pass(into: picture, load: .dontCare) { encoder in

@@ -123,6 +123,8 @@ public struct SongClock: Sendable {
         return Double(info.numer) / Double(info.denom) * 1e-9
     }()
 
+    public var now: Moment { read(at: Double(mach_absolute_time()) * Self.secondsPerTick) }
+
     /// `time` is in seconds on the clock that `CACurrentMediaTime` reads. For a picture, use the moment it appears on screen.
     public func read(at time: Double) -> Moment {
         let clock = synth.clock

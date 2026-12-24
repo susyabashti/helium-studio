@@ -38,7 +38,12 @@ jobs:
           "$lab" idle "$RUNNER_TEMP/out" 1280 800 4 || echo "This machine can't draw with Metal 4."
           "$lab" frames "$RUNNER_TEMP/out" 1280 800 0.1 8 24 50 70 100 140 || true
 
+      - name: App
+        run: |
+          xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/app" -quiet
+          ditto -c -k --keepParent "$RUNNER_TEMP/app/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/out/Helium Studio.zip"
+
       - uses: actions/upload-artifact@v6
         with:
-          name: pictures-and-sound
+          name: helium-studio
           path: ${{ runner.temp }}/out

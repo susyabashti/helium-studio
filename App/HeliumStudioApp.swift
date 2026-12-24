@@ -1,0 +1,43 @@
+import HeliumSong
+import SwiftUI
+
+@main
+struct HeliumStudioApp: App {
+    @State private var studio = Studio()
+
+    var body: some Scene {
+        Window("Helium Studio", id: "stage") {
+            ContentView(studio: studio)
+                .frame(minWidth: 560, minHeight: 360)
+                .preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 800)
+        .commands { StudioCommands(studio: studio) }
+    }
+}
+
+struct StudioCommands: Commands {
+    let studio: Studio
+
+    var body: some Commands {
+        CommandMenu("Song") {
+            Button(studio.isPlaying ? "Pause" : "Play") { studio.togglePlaying() }
+                .keyboardShortcut(.space, modifiers: [])
+            Button("Skip to the Full Song") { studio.skipToFullSong() }
+                .keyboardShortcut(.rightArrow)
+                .disabled(studio.isComplete)
+            Button("Start Over") { studio.startOver() }
+                .keyboardShortcut("r")
+        }
+        CommandMenu("Tracks") {
+            ForEach(Lane.allCases, id: \.self) { lane in
+                Toggle(lane.name, isOn: Binding { studio.isHeard(lane) } set: { studio.setHeard($0, lane) })
+                    .keyboardShortcut(KeyEquivalent(Character("\(lane.rawValue + 1)")))
+            }
+            Divider()
+            Button("Hear All Tracks") { Lane.allCases.forEach { studio.setHeard(true, $0) } }
+                .keyboardShortcut("0")
+        }
+    }
+}

@@ -16,7 +16,7 @@ public struct StageDirector {
     private var fading: (arrangement: Arrangement, moment: Moment, seconds: Double)?
 
     private var pitch = Spring(38), yaw = Spring(-50)
-    private var live = Spring(0), exposure = Spring(0)
+    private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
     private var turned = SIMD2<Double>.zero, rest = 0.0
     private var dim = [Double](repeating: 1, count: Lane.allCases.count)
     private var sparks: [Spark] = []
@@ -50,6 +50,7 @@ public struct StageDirector {
             live.move(to: moment.isPlaying ? 1 : 0, speed: 6, over: seconds)
             exposure.move(to: 1, speed: 2.2, over: seconds)
         }
+        headroom.move(to: Double(input.headroom), speed: 3, over: seconds)     // the display changes its mind in jumps
         for lane in Lane.allCases {
             dim[lane.rawValue] += ((input.muted.contains(lane) ? 0.07 : 1) - dim[lane.rawValue]) * (1 - exp(-9 * seconds))
         }
@@ -61,6 +62,7 @@ public struct StageDirector {
         frame.clear()
         aim(input, seconds: seconds, motion: motion, size: size)
         frame.exposure = Float(exposure.value)
+        frame.headroom = Float(headroom.value)
         frame.uniforms.time = Float(time)
         frame.uniforms.loop = Float(Song.beats / moment.beatsPerSecond)
         frame.uniforms.live = Float(live.value)

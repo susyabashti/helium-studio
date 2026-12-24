@@ -1,0 +1,209 @@
+import AppKit
+import HeliumSong
+import QuartzCore
+import Synchronization
+import os
+
+/// The stage in a window. It draws on a thread of its own, so a busy app never costs it a picture.
+public final class StageView: NSView {
+    /// What to show. Drags and the display's brightness are filled in here.
+    public var input: StageInput {
+        get { loop.input.withLock { $0 } }
+        set {
+            loop.input.withLock {
+                let mine = $0
+                $0 = newValue
+                ($0.drag, $0.isDragging, $0.headroom) = (mine.drag, mine.isDragging, mine.headroom)
+            }
+        }
+    }
+
+    private let metal: CAMetalLayer
+    private let loop: StageLoop
+    private var observers: [any NSObjectProtocol] = []
+
+    /// `clock` answers where the song is at a moment in the near future. It is called from the drawing thread.
+    public init(clock: @escaping @Sendable (Double) -> Moment) throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
+        metal = CAMetalLayer()
+        metal.device = device
+        metal.pixelFormat = StageRenderer.pixelFormat
+        metal.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+        metal.preferredDynamicRange = .high
+        metal.isOpaque = true
+        metal.backgroundColor = .black
+        loop = StageLoop(renderer: try StageRenderer(device: device), layer: metal, clock: clock)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    isolated deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        loop.stop()
+    }
+
+    public override func makeBackingLayer() -> CALayer { metal }
+
+    // MARK: - Window and display
+
+    public override func viewDidMoveToWindow() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        guard let window else { return loop.stop() }
+        observe(NSWindow.didChangeOcclusionStateNotification, of: window) { $0.matchWindow() }
+        observe(NSWindow.didChangeScreenNotification, of: window) { $0.matchDisplay() }
+        observe(NSApplication.didChangeScreenParametersNotification, of: nil) { $0.matchDisplay() }
+        matchSize()
+        matchDisplay()
+        loop.start()
+        matchWindow()
+    }
+
+    private func observe(_ name: Notification.Name, of object: Any?, _ action: @escaping @MainActor (StageView) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        })
+    }
+
+    public override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        matchSize()
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        matchSize()
+    }
+
+    private func matchSize() {
+        let size = convertToBacking(bounds.size)
+        guard size.width >= 16, size.height >= 16 else { return }
+        metal.contentsScale = window?.backingScaleFactor ?? 2
+        metal.drawableSize = size
+    }
+
+    /// Light can go past white where the display has room for it. Beyond three times it only dazzles.
+    private func matchDisplay() {
+        let headroom = window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
+        loop.input.withLock { $0.headroom = Float(min(max(headroom, 1), 3)) }
+    }
+
+    /// Nobody is looking at a covered window, so it doesn't draw.
+    private func matchWindow() {
+        loop.setPaused(window?.occlusionState.contains(.visible) != true)
+    }
+
+    // MARK: - Dragging
+
+    public override var mouseDownCanMoveWindow: Bool { false }
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public override func mouseDown(with event: NSEvent) {
+        loop.input.withLock { $0.isDragging = true }
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        loop.input.withLock { $0.drag += SIMD2(-event.deltaX * 0.28, event.deltaY * 0.22) }
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        loop.input.withLock { $0.isDragging = false }
+    }
+}
+
+/// Draws a picture every time the display is ready for one.
+///
+/// Everything except `input` belongs to the drawing thread.
+private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+    let input = Mutex(StageInput())
+
+    private let renderer: StageRenderer
+    private let layer: CAMetalLayer
+    private let clock: @Sendable (Double) -> Moment
+    private var director = StageDirector()
+    private var link: CAMetalDisplayLink?
+    private var last: Double?
+    private var pace = Pace()
+
+    private let runLoop = Mutex<CFRunLoop?>(nil)
+
+    init(renderer: StageRenderer, layer: CAMetalLayer, clock: @escaping @Sendable (Double) -> Moment) {
+        self.renderer = renderer
+        self.layer = layer
+        self.clock = clock
+        super.init()
+        renderer.use(layer.residencySet)
+    }
+
+    func start() {
+        guard runLoop.withLock({ $0 }) == nil else { return }
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread { [self] in
+            runLoop.withLock { $0 = CFRunLoopGetCurrent() }
+            let link = CAMetalDisplayLink(metalLayer: layer)
+            link.delegate = self
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .current, forMode: .default)
+            self.link = link
+            ready.signal()
+            CFRunLoopRun()
+            link.invalidate()
+            self.link = nil
+        }
+        thread.name = "Helium stage"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+    }
+
+    func stop() {
+        runLoop.withLock {
+            if let loop = $0 { CFRunLoopStop(loop) }
+            $0 = nil
+        }
+    }
+
+    func setPaused(_ isPaused: Bool) {
+        guard let loop = runLoop.withLock({ $0 }) else { return }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [self] in
+            link?.isPaused = isPaused
+            last = nil
+        }
+        CFRunLoopWakeUp(loop)
+    }
+
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
+        let input = input.withLock { $0 }, seconds = last.map { shown - $0 } ?? 0
+        last = shown
+        director.update(input, clock: clock(shown), seconds: seconds, size: [Double(texture.width), Double(texture.height)])
+        renderer.draw(director.frame, to: texture, presenting: update.drawable)
+        pace.add(interval: seconds, processor: CACurrentMediaTime() - start, graphics: renderer.lastGPUTime)
+    }
+}
+
+/// Notes once a second how smoothly the stage runs. See it with
+/// `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`.
+private struct Pace {
+    private static let log = Logger(subsystem: "HeliumStudio", category: "pace")
+    private var frames = 0, elapsed = 0.0, longest = 0.0, processor = 0.0, graphics = 0.0
+
+    mutating func add(interval: Double, processor: Double, graphics: Double) {
+        frames += 1
+        elapsed += interval
+        longest = max(longest, interval)
+        self.processor = max(self.processor, processor)
+        self.graphics = max(self.graphics, graphics)
+        guard elapsed >= 1 else { return }
+        let line = String(
+            format: "%.1f pictures a second, longest gap %.1f ms, processor up to %.2f ms, graphics up to %.2f ms",
+            Double(frames) / elapsed, longest * 1000, self.processor * 1000, self.graphics * 1000
+        )
+        Self.log.debug("\(line, privacy: .public)")
+        self = Pace()
+    }
+}
