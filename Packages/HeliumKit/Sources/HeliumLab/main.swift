@@ -15,11 +15,15 @@ import Metal
 let given = Array(CommandLine.arguments.dropFirst())
 let hasSong = given.count > 1 && given[0] == "--song"
 let arguments = hasSong ? Array(given.dropFirst(2)) : given
-let played = try hasSong ? Songbook().open(URL(filePath: given[1])) : DiscoSession.session
+let played = hasSong ? song(at: given[1]) : DiscoSession.session
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
+}
+
+func song(at path: String) -> Session {
+    do { return try Songbook().open(URL(filePath: path)) } catch { fail("\(path) can't be opened. \(error.localizedDescription)") }
 }
 
 func number(_ index: Int) -> Double {

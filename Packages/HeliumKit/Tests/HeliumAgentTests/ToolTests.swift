@@ -187,3 +187,12 @@ struct BridgeTests {
         server.stop()
     }
 }
+
+@Test func theClaudeAppIsToldWhatToStart() throws {
+    let files = try ClaudeExtension.files(helper: "/Users/me/Sam's Apps/Helium Studio.app/Contents/Helpers/helium-mcp", version: "1.2.3", icon: Data([1]))
+    #expect(files["helium-mcp"] == Data(#"exec '/Users/me/Sam'\''s Apps/Helium Studio.app/Contents/Helpers/helium-mcp'\#n"#.utf8))
+    let manifest = try #require(JSONSerialization.jsonObject(with: files["manifest.json"]!) as? [String: Any])
+    #expect(manifest["version"] as? String == "1.2.3")
+    #expect((manifest["tools"] as? [Any])?.count == Tools.all.count)
+    #expect(files["icon.png"] == Data([1]))
+}

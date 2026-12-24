@@ -4,7 +4,7 @@ These are the tools an agent plays Helium Studio with. The texts that agents rea
 
 ## Adding Helium to an agent
 
-Choose **Agent > Connect an Agent** in the app and copy the line for your agent. This is what it copies when the app is in Applications:
+Choose **Agent > Connect an Agent** in the app. The Claude app and Cursor are added with a click, and both ask you to confirm. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
 
 ```sh
 HELIUM="/Applications/Helium Studio.app/Contents/Helpers/helium-mcp"
@@ -13,7 +13,7 @@ codex mcp add helium -- "$HELIUM"
 gemini mcp add --scope user helium "$HELIUM"
 ```
 
-Cursor is added with a link instead of a line. Any other agent needs only the path of the helper.
+Any other agent needs only the path of the helper. If you move the app later, add it again, because the path is then a different one.
 
 ## Rules every tool follows
 

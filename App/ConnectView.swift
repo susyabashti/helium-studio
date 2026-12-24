@@ -5,68 +5,103 @@ struct ConnectView: View {
     let studio: Studio
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var copied: Agent?
+    @State private var failure: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Play it with your agent")
-                .font(.title2.weight(.semibold))
-            Text("Add Helium once. Then ask for music in your own words.")
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-
-            VStack(spacing: 0) {
-                ForEach(Agent.allCases) { agent in
-                    if agent != Agent.allCases.first { Divider() }
-                    row(agent)
-                }
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                Text("Play Helium with your agent")
+                    .font(.title2.weight(.semibold))
+                Text("Add it once. Then ask for music in your own words.")
+                    .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 20)
+            .padding(.top, 28)
 
-            HStack {
+            if Agent.isHelperStaying {
+                agents
+            } else {
+                Text("Move Helium Studio to your Applications folder first, and open it from there. Your agent will look for it in the same place every time.")
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(36)
+            }
+
+            HStack(spacing: 12) {
                 status
                 Spacer()
-                Button("Done") { dismiss() }
+                Button { dismiss() } label: { Text("Done").frame(width: Self.buttonWidth) }
                     .keyboardShortcut(.defaultAction)
             }
+            .padding([.horizontal, .bottom], 20)
         }
-        .padding(28)
-        .frame(width: 460)
+        .frame(width: 440)
         .preferredColorScheme(.dark)
     }
 
-    private func row(_ agent: Agent) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(agent.rawValue)
-                Text(agent.hint)
-                    .font(.callout)
+    private var agents: some View {
+        Form {
+            if !Agent.apps.isEmpty {
+                Section("Apps") { ForEach(Agent.apps, content: row) }
+            }
+            Section {
+                ForEach(Agent.terminal, content: row)
+            } header: {
+                Text("Terminal")
+            } footer: {
+                Text("Copy the line for your agent, and paste it in Terminal.")
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            switch agent.way {
-            case .copy(let text):
-                Button(copied == agent ? "Copied" : "Copy") { copy(text, for: agent) }
-                    .help(text)
-                    .accessibilityLabel("Copy the line for \(agent.rawValue)")
-            case .open(let link):
-                Link("Add", destination: link)
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Add Helium to \(agent.rawValue)")
+            Section {
+                row(.other)
+            } footer: {
+                Text("Copy the settings, and paste them where your agent keeps its MCP servers.")
+                    .foregroundStyle(.secondary)
             }
         }
-        .frame(height: 52)
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func row(_ agent: Agent) -> some View {
+        LabeledContent(agent.rawValue) {
+            switch agent.way {
+            case .copy(let text):
+                button(copied == agent ? "Copied" : "Copy") { copy(text, for: agent) }
+                    .help(text)
+                    .accessibilityLabel("Copy for \(agent.rawValue)")
+            case .open(let link):
+                button("Add") { openURL(link) }
+                    .accessibilityLabel("Add to \(agent.rawValue)")
+            case .claudeApp:
+                button("Add", action: addToClaude)
+                    .accessibilityLabel("Add to \(agent.rawValue)")
+            }
+        }
+    }
+
+    /// One width for every button, so that they line up and stay in place when the word changes.
+    private static let buttonWidth: CGFloat = 46
+
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).frame(width: Self.buttonWidth) }
     }
 
     @ViewBuilder private var status: some View {
-        if let failure = studio.agentFailure {
+        if let failure = failure ?? studio.agentFailure {
             Label(failure, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         } else if let agent = studio.agent {
-            Label("\(agent) is connected", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            Label {
+                Text("\(agent) is connected")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
         } else {
-            Text("No agent has called yet")
+            Text("No agent connected yet")
                 .foregroundStyle(.secondary)
         }
     }
@@ -74,10 +109,22 @@ struct ConnectView: View {
     private func copy(_ text: String, for agent: Agent) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        AccessibilityNotification.Announcement("Copied").post()
         copied = agent
         Task {
             try? await Task.sleep(for: .seconds(2))
             if copied == agent { copied = nil }
+        }
+    }
+
+    private func addToClaude() {
+        Task {
+            do {
+                try await ClaudeApp.add(helper: Agent.helper)
+                failure = nil
+            } catch {
+                failure = "Helium could not be added to Claude. \(error.localizedDescription)"
+            }
         }
     }
 }

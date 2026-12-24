@@ -5,9 +5,10 @@ import Foundation
 import HeliumAgent
 import MCP
 
-/// The app this helper lives in, at Helium Studio.app/Contents/Helpers/helium-mcp.
+/// The app this helper lives in, at Helium Studio.app/Contents/Helpers/helium-mcp. A copy that is being tested
+/// (see `Songbook.home`) is opened by whoever is testing it.
 let app: URL? = {
-    guard let helper = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+    guard ProcessInfo.processInfo.environment["HELIUM_HOME"] == nil, let helper = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
     let app = helper.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return app.pathExtension == "app" ? app : nil
 }()
@@ -58,7 +59,7 @@ actor Studio {
 }
 
 let studio = Studio()
-let version = app.flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String } ?? "0"
+let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 let server = Server(info: Implementation(name: "helium-studio", version: version, title: "Helium Studio"), instructions: Tools.instructions)
 
 for tool in Tools.all {
