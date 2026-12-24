@@ -14,6 +14,8 @@ public struct Course: Sendable {
 
     /// The beat the song would have begun on, if it had been played up to here in its order.
     private var start = 0.0
+    /// The beat on which a turn that somebody chose takes over. Whatever else changes before that has to wait for it.
+    private var arrival = -Double.infinity
     /// While the session is told step by step, the beat on which the last step arrives.
     private var ending: Double?
 
@@ -39,18 +41,18 @@ public struct Course: Sendable {
 
     // MARK: - From the first beat on
 
-    /// The present turn begins on beat 0, or another one.
-    public mutating func begin(at other: Int? = nil) {
+    /// The present turn begins on beat 0, or another one. The needle writes its notes, unless they are there already.
+    public mutating func begin(at other: Int? = nil, isWritten: Bool = false) {
         if let other { turn = clamped(other) }
-        (isUnderWay, ending, start) = (true, nil, -form.beats(of: turn).lowerBound)
-        arrangement = Arrangement(tempo: form.tempo)
+        (isUnderWay, ending, start, arrival) = (true, nil, -form.beats(of: turn).lowerBound, -.infinity)
+        arrangement = isWritten ? Arrangement(always: section.loop) : Arrangement(tempo: form.tempo)
         layOut(at: 0)
     }
 
     /// Tells how the song came to be: its steps arrive one after another, once round the loop each. After that, it goes on
     /// with the turn that the last one was about.
     public mutating func tell(_ session: Session) {
-        (isUnderWay, isLooping) = (true, true)
+        (isUnderWay, isLooping, arrival) = (true, true, -.infinity)
         arrangement = Arrangement(session, from: 0, spacing: Song.beats)
         ending = Double(max(session.steps.count { $0.isOn } - 1, 0)) * Song.beats
         follow(to: 0)
@@ -63,6 +65,7 @@ public struct Course: Sendable {
     }
 
     private mutating func layOut(at beat: Double, isEdit: Bool = false) {
+        let isEdit = isEdit && beat >= arrival, beat = max(beat, arrival)
         if !isUnderWay {
             arrangement = Arrangement(always: section.loop)
         } else if isLooping {
@@ -83,7 +86,7 @@ public struct Course: Sendable {
             }
             if beat >= ending { self.ending = nil }
         } else if !isLooping {
-            turn = form.turn(at: beat - start)
+            turn = form.turn(at: max(beat, arrival) - start)
         }
     }
 
@@ -96,15 +99,15 @@ public struct Course: Sendable {
 
     /// Goes to another turn. Round and round, that happens on `beat`, and the ring turns on. A song that is played in its order
     /// jumps there, and so does one that is paused, for which there is no beat. Then this answers with the beat that the
-    /// needle has to be put on.
+    /// needle has to be put on. A needle that rests can't write anything, so then the notes are all there.
     public mutating func go(to other: Int, at beat: Double?) -> Double? {
         if isUnderWay, !isLooping || beat == nil {
-            begin(at: other)
+            begin(at: other, isWritten: beat == nil)
             return 0
         }
-        (turn, ending) = (clamped(other), nil)
-        start = Self.round(at: beat ?? 0) - form.beats(of: turn).lowerBound
-        layOut(at: beat ?? 0)
+        (turn, ending, arrival) = (clamped(other), nil, beat ?? 0)
+        start = Self.round(at: arrival) - form.beats(of: turn).lowerBound
+        layOut(at: arrival)
         return nil
     }
 
@@ -114,7 +117,7 @@ public struct Course: Sendable {
         follow(to: beat)
         if !isLooping {
             // The round that plays now is one of those that the turn has in the song.
-            let turns = form.beats(of: turn), round = Self.round(at: beat), passed = (round - since).truncatingRemainder(dividingBy: turns.upperBound - turns.lowerBound)
+            let turns = form.beats(of: turn), round = Self.round(at: max(beat, arrival)), passed = (round - since).truncatingRemainder(dividingBy: turns.upperBound - turns.lowerBound)
             start = round - max(passed, 0) - turns.lowerBound
         }
         (self.isLooping, ending) = (isLooping, nil)
@@ -131,7 +134,7 @@ public struct Course: Sendable {
         if new.isLoop { isLooping = true }
         turn = new.turn(like: turn, of: before)
         if isLooping, let section, self.section.id != section, let other = new.order.firstIndex(where: { $0.section == section }) {
-            (turn, start) = (other, Self.round(at: beat) - new.beats(of: other).lowerBound)
+            (turn, start, arrival) = (other, Self.round(at: beat) - new.beats(of: other).lowerBound, beat)
         } else {
             start = began - new.beats(of: turn).lowerBound
         }

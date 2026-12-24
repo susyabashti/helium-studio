@@ -187,13 +187,17 @@ final class Studio: Desk {
     /// played to its end goes on from there.
     func go(to turn: Int) {
         guard room == nil, form.order.indices.contains(turn), turn != self.turn || !isLooping else { return }
-        landing = Arrangement.nextBar(after: clock.now.beat)
-        if let beat = course.go(to: turn, at: isPlaying ? landing : nil) {
-            (captions, landing) = ([], beat)
-            stage.take += 1
-            sound.seek(to: beat)
-        }
+        head(for: turn)
         apply()
+    }
+
+    /// Without any music, there is no next bar to wait for, so it is there at once.
+    private func head(for turn: Int) {
+        landing = Arrangement.nextBar(after: clock.now.beat)
+        guard let beat = course.go(to: turn, at: isPlaying ? landing : nil) else { return }
+        (captions, landing) = ([], beat)
+        stage.take += 1
+        sound.seek(to: beat)
     }
 
     /// Stays with the section that plays, or goes on from here to the end of the song. Nobody hears a difference yet.
@@ -244,7 +248,9 @@ final class Studio: Desk {
         isPlaying = false
         sound.pause()
         follower?.cancel()
-        if !hasArrived { hasArrived = true }
+        guard !hasArrived else { return }
+        head(for: turn)
+        apply()
     }
 
     /// The song is over. The stage goes back to turning in silence.
@@ -368,19 +374,22 @@ final class Studio: Desk {
     private func songChanged(_ did: String, by changes: [Change]) {
         save()
         if !course.isUnderWay { play() }                                      // a first change starts the music
-        land(did, goingTo: Self.section(of: changes))
+        land(did, goingTo: self.section(of: changes))
     }
 
-    /// The section that changes can be heard in, if they are about one.
-    private static func section(of changes: [Change]) -> SongForm.Section.ID? {
-        changes.last { if case .renameSection = $0 { false } else { $0.section != nil } }?.section
+    /// The section that changes can be heard in, if they are about one. If they are about several, the one that plays will do.
+    private func section(of changes: [Change]) -> SongForm.Section.ID? {
+        let sections = changes.filter { if case .renameSection = $0 { false } else { true } }.compactMap(\.section)
+        return sections.contains(course.section.id) ? course.section.id : sections.last
     }
 
     /// Plays the session as it is now from the next bar on, or from another one. In the count-in that is the very first beat.
     /// If one section goes round and round, that is the one in which something has changed.
     private func land(_ did: String, at bar: Double? = nil, goingTo section: SongForm.Section.ID? = nil) {
         landing = bar ?? Arrangement.nextBar(after: clock.now.beat)
+        let before = course.section.id
         course.change(to: heard(form), at: landing, goingTo: room == nil ? section : nil)
+        if !isPlaying, course.section.id != before { head(for: course.turn) }
         tell(did, from: landing, for: Song.beats)
         apply()
     }
@@ -463,9 +472,9 @@ final class Studio: Desk {
         guard !changes.isEmpty else { return }
         note(did, changes, isMore: isMore(changes))
         if isPlaying {
-            land(did, goingTo: Self.section(of: changes))
+            land(did, goingTo: self.section(of: changes))
         } else {
-            course.change(to: heard(form), at: clock.now.beat, goingTo: room == nil ? Self.section(of: changes) : nil, isEdit: true)
+            course.change(to: heard(form), at: clock.now.beat, goingTo: room == nil ? self.section(of: changes) : nil, isEdit: true)
             tell(did)
             apply()
         }

@@ -92,6 +92,29 @@ struct CourseTests {
         #expect(heard(course, 100, 111, 112) == [1, 1, 3])
     }
 
+    /// Whatever else happens on the way to a section that somebody chose, it begins on its bar.
+    @Test func nothingBringsTheNextSectionForward() {
+        var course = begun(isLooping: true)
+        _ = course.go(to: 1, at: 20)
+        course.change(to: form, at: 17, isEdit: true)
+        #expect(course.turn == 1 && heard(course, 17, 19.9, 20, 500) == [1, 1, 2, 2])
+        course.setLooping(false, at: 18)
+        course.follow(to: 18)
+        #expect(course.turn == 1 && heard(course, 18, 19.9, 20, 31, 32, 48, 64) == [1, 1, 2, 2, 1, 3, 2])
+        course.follow(to: 33)
+        #expect(course.turn == 2)
+        // It also has all of its rounds.
+        course = begun(isLooping: true)
+        _ = course.go(to: 1, at: 16)
+        course.setLooping(false, at: 14)
+        #expect(heard(course, 14, 15.9, 16, 31, 32) == [1, 1, 2, 2, 1])
+        // It may be on its way because something has changed in it.
+        course = begun(isLooping: true)
+        course.change(to: form, at: 24, goingTo: chorus)
+        course.change(to: form, at: 22, isEdit: true)
+        #expect(heard(course, 23.9, 24) == [1, 2])
+    }
+
     @Test func aLoopHasNoEnd() {
         var course = Course(SongForm(tempo: 120), isLooping: false)
         #expect(course.isLooping && course.form.isLoop && !form.isLoop)
@@ -117,7 +140,9 @@ struct CourseTests {
         // One that is paused doesn't wait for the next bar to be somewhere else.
         course = Course(form)
         course.begin()
+        #expect(course.arrangement.parts.allSatisfy { $0.from == 0 }, "The needle writes its notes")
         #expect(course.go(to: 3, at: nil) == 0 && course.turn == 3 && heard(course, 0, 100) == [3, 3])
+        #expect(course.arrangement.parts.allSatisfy { $0.from == -.infinity }, "Without any music, it can't write them, so they are all there")
     }
 
     /// Whatever happens to the order, the music goes on with what is playing.

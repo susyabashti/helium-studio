@@ -41,8 +41,11 @@ struct SectionStrip: View {
                     .scrollClipDisabled(fits)
                     .onScrollGeometryChange(for: [Bool].self) { [$0.visibleRect.minX > 1, $0.visibleRect.maxX < $0.contentSize.width - 1] } action: { hidden = $1 }
                     .mask { SoftEdges(isSoft: fits ? [false, false] : hidden).padding(.horizontal, fits ? -size.width : 0) }
-                    // In the middle, its neighbours can be seen as well, and it is never where the strip fades out.
-                    .onChange(of: studio.turn) { withAnimation(.smooth) { strip.scrollTo(studio.turn, anchor: .center) } }
+                    // In the middle, its neighbours can be seen as well, and it is never where the strip fades out. A section that is
+                    // added or repeated could push it away from there, and so could a smaller window, which it follows at once.
+                    .onChange(of: [room, length, CGFloat(studio.turn)]) { old, new in
+                        withAnimation(old[0] == new[0] ? .smooth : nil) { strip.scrollTo(studio.turn, anchor: .center) }
+                    }
                 }
                 .frame(width: max(min(length, room), 0))
             }
