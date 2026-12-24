@@ -25,6 +25,12 @@ public struct StageFrame {
     var headroom: Float = 1
     /// The needle of the timeline, in pixels. It is drawn on top of the picture, because light would blur it.
     var needle = StageNeedle()
+    /// Finds the point of the picture that belongs to a point of the view.
+    var toPicture = matrix_identity_float3x3
+    /// How much of the picture fades out toward its edges, so that none can be seen on a wall.
+    var feather: Float = 0
+    /// How much of the room around the picture is to be seen.
+    var room: Float = 0
 
     public init() {}
 

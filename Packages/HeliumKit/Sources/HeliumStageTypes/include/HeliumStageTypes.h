@@ -93,11 +93,15 @@ typedef struct {
 } StageNeedle;
 
 typedef struct {
+    simd_float3x3 toPicture;                // from a point of the view to a point of the picture, both from 0 to 1
     simd_float2 texel;
     simd_float2 weights;
     float exposure;
     float headroom;                         // how much brighter than white the display can go
     float seed;
+    float feather;                          // how much of the picture fades out toward its edges
+    float room;                             // how much of the room around it there is to see
+    float aspect;                           // how wide the view is for its height
     StageNeedle needle;
 } StagePost;
 

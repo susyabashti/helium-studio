@@ -31,6 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editor = NoteEditor(in: studio)
         keys = Keys(studio: studio, conversation: conversation, editor: editor)
         super.init()
+        let (studio, conversation) = (studio, conversation)
+        studio.projector.content = { AnyView(WallView(studio: studio, conversation: conversation, projector: studio.projector)) }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if UserDefaults.standard.bool(forKey: "projectOnLaunch") { _ = studio.project(true) }
     }
 
     /// The agent and the music each get a moment to come to an end.
@@ -60,10 +66,13 @@ struct StudioCommands: Commands {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(before: .toolbar) {
-            Toggle("Stage", isOn: Binding { studio.view == .ring } set: { _ in studio.view = .ring })
-                .keyboardShortcut("1", modifiers: [])
-            Toggle("Studio", isOn: Binding { studio.view == .timeline } set: { _ in studio.view = .timeline })
-                .keyboardShortcut("2", modifiers: [])
+            ForEach(Array(Studio.View.allCases.enumerated()), id: \.element) { index, view in
+                Toggle(view.title, isOn: Binding { studio.view == view } set: { _ in studio.view = view })
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [])
+            }
+            Divider()
+            Button(studio.projector.isOn ? "Stop Projecting" : studio.projector.screen?.isStudio == false ? "Project" : "Fill This Display", action: studio.projector.toggle)
+                .keyboardShortcut("p", modifiers: [.command, .shift])
             Divider()
         }
         CommandMenu("Song") {

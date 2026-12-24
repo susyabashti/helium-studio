@@ -5,10 +5,12 @@ import HeliumSong
 /// Everything is in points from the top left corner.
 public enum StageLayout {
     /// The room inside the standing ring, for the words somebody says.
-    public static func words(in size: CGSize) -> CGRect {
-        let pose = Pose.standing, seen = max(pose.height, pose.width * size.height / size.width)
-        let radius = 0.635 * size.height / seen
-        let middle = CGPoint(x: size.width / 2, y: size.height * (0.5 - (pose.lift - pose.aim) / seen - pose.camera.rise))
+    public static func words(in size: CGSize, onWall isOnWall: Bool = false) -> CGRect {
+        let pose = Pose.standing
+        var camera = pose.camera
+        if isOnWall { camera.hang(by: 1) }
+        let seen = max(camera.height, camera.width * size.height / size.width), radius = 0.635 * size.height / seen
+        let middle = CGPoint(x: size.width / 2, y: size.height * (0.5 - (pose.lift - pose.aim) / seen - camera.rise))
         return CGRect(x: middle.x - radius * 0.84, y: middle.y - radius * 0.75, width: radius * 1.68, height: radius * 1.5)
     }
 

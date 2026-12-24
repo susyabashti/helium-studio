@@ -23,6 +23,10 @@ public struct StageDirector {
     /// Where the needle is, in turns from the middle of the picture.
     private var needle = 0.0, needleLight = Spring(0)
     private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
+    /// Where the picture hangs or last hung, how far it is on its way there, and whether there is a room around it.
+    private var place = Corners.full, wall = Spring(0), hasRoom = false
+    /// What the person set for the wall.
+    private var brightness = Spring(1), motion = Spring(1)
     private var voice = VoiceSprings()
     private var workedOn: Lane?
     private var singing: Singing?
@@ -39,8 +43,9 @@ public struct StageDirector {
 
     /// `seconds` is the time since the picture before this one, and `size` is in pixels.
     public mutating func update(_ input: StageInput, clock: Moment, seconds: Double, size: SIMD2<Double>) {
-        let seconds = min(max(seconds, 0), 0.1), motion = input.isCalm ? 0.0 : 1.0
+        let seconds = min(max(seconds, 0), 0.1)
         time += seconds
+        let corners = hang(input, seconds: seconds), motion = input.isCalm ? 0 : motion.value
 
         var moment = clock
         if input.isIdle {
@@ -69,14 +74,14 @@ public struct StageDirector {
         let thump = moment.isPlaying ? exp(-9 * (kicks.first ?? 9)) * motion : 0
 
         frame.clear()
-        aim(input, seconds: seconds, motion: motion, size: size)
+        aim(input, seconds: seconds, motion: motion, size: size, aspect: { $0.width / $0.height }(corners.size(on: CGSize(width: size.x, height: size.y))))
         unroll(input, at: moment, seconds: seconds, size: size)
-        frame.exposure = Float(exposure.value)
+        frame.exposure = Float(exposure.value * brightness.value)
         frame.headroom = Float(headroom.value)
         frame.uniforms.time = Float(time)
         frame.uniforms.loop = Float(Song.beats / moment.beatsPerSecond)
         frame.uniforms.live = Float(live.value)
-        ripple(kicks, strength: 0.26 * (input.isCalm ? 0.4 : 1) * dim[Lane.drums.rawValue])
+        ripple(kicks, strength: 0.26 * (0.4 + 0.6 * min(motion, 1)) * dim[Lane.drums.rawValue])
 
         for track in tracks { add(track, at: moment, thump: thump, fade: 1) }
         fadeOut(seconds: seconds)
@@ -94,9 +99,29 @@ public struct StageDirector {
     /// A quieter track shines less.
     private static func light(of mix: Mix) -> Double { min(max(pow(10, mix.level / 40), 0.2), 1.2) }
 
+    // MARK: - The wall
+
+    /// The picture moves to its place on the wall, or back to fill the view. Answers where its corners are now.
+    private mutating func hang(_ input: StageInput, seconds: Double) -> Corners {
+        if let corners = input.wall { (place, hasRoom) = (corners, input.hasRoom) }
+        let goal = input.wall == nil ? 0.0 : 1, isThere = last == nil || input.isCalm
+        if isThere { (wall, brightness, motion) = (Spring(goal), Spring(input.brightness), Spring(input.motion)) }
+        wall.move(to: goal, speed: 5, over: seconds)
+        brightness.move(to: input.brightness, speed: 9, over: seconds)
+        motion.move(to: input.motion, speed: 9, over: seconds)
+        if abs(wall.value - goal) < 0.0005 { wall = Spring(goal) }
+
+        let way = wall.value, corners = Corners.full.moved(toward: place, by: way), soft = min(max(way * 2 - 1, 0), 1), back = corners.toView.inverse
+        frame.toPicture = simd_float3x3(SIMD3<Float>(back.columns.0), SIMD3<Float>(back.columns.1), SIMD3<Float>(back.columns.2))
+        frame.feather = Float(0.16 * soft * soft * (3 - 2 * soft))
+        frame.room = hasRoom ? Float(way) : 0
+        return corners
+    }
+
     // MARK: - Camera and floor
 
-    private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>) {
+    /// `aspect` is how wide the picture is for its height. On a wall that is not the shape of the view.
+    private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>, aspect: Double) {
         if let last { turned += input.drag - last.input.drag }
         if input.isDragging { rest = 1.4 } else { rest -= seconds }
         if rest < 0 || input.view == .timeline { turned = .zero }
@@ -110,11 +135,12 @@ public struct StageDirector {
         let now = pose.value, sway = motion * (1 - now.flat) * .pi / 180, points = CGSize(width: size.x / input.scale, height: size.y / input.scale)
         timeline.move(to: input.open, flat: now.flat, in: points, over: input.isCalm || now.flat == 0 ? nil : seconds)
         var camera = now.camera
+        camera.hang(by: wall.value)
         camera.pitch += sin(time * 0.16 + 1) * 1.1 * sway
         camera.yaw += sin(time * 0.21) * 3.2 * sway
         camera.slide = (timeline.layout.frame.midX / points.width - 0.5) * now.flat
         // Half unrolled, the strips need more room than the ring or the timeline does. The camera steps back for them on the way.
-        let aspect = size.x / size.y, near = max(camera.height, camera.width / aspect)
+        let near = max(camera.height, camera.width / aspect)
         let widest = timeline.widest * 1.04 / (1 - 2 * abs(camera.slide))
         camera.height = near + max(widest / aspect - Pose.timeline.height, 0) * 4 * now.flat * (1 - now.flat)
         let view = camera.view(aspect: aspect)

@@ -58,20 +58,37 @@ final class Keys {
         }
     }
 
-    /// From a drag to the notes, from the notes to the track, and from the track to the timeline.
+    /// The arrows move the corner that was last taken hold of, by single points of the projector.
+    private func nudges(_ event: NSEvent, isFar: Bool) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]), let way = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)][Int(event.keyCode)] else { return false }
+        studio.projector.nudge(x: Double(way.0) * (isFar ? 10 : 1), y: Double(way.1) * (isFar ? 10 : 1))
+        return true
+    }
+
+    /// From a drag to the notes, from the notes to the track, and from the track to the timeline. Lets go of a corner, and
+    /// uncovers a display that the picture fills.
     private func stepOut() -> Bool {
-        guard studio.view == .timeline, editor.lane != nil else { return false }
+        if studio.projector.held != nil {
+            studio.projector.held = nil
+            return true
+        }
+        if studio.projector.isOn, studio.projector.screen?.isStudio == true {
+            studio.projector.stop()
+            return true
+        }
+        guard studio.view == .studio, editor.lane != nil else { return false }
         if editor.isDragging { editor.cancel() } else if !editor.selection.isEmpty { editor.select([]) } else { editor.open(nil) }
         return true
     }
 
     private func edits(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift]), isFar = modifiers == .shift
-        if modifiers.isEmpty, let key = event.charactersIgnoringModifiers, let view: StageInput.View = ["1": .ring, "2": .timeline][key] {
+        if modifiers.isEmpty, let key = event.charactersIgnoringModifiers, let view: Studio.View = ["1": .stage, "2": .studio, "3": .projector][key] {
             studio.view = view
             return true
         }
-        guard studio.view == .timeline, let rows = editor.rows, editor.shown != nil else { return false }
+        if studio.projector.held != nil, studio.view == .projector || studio.projector.showsCorners { return nudges(event, isFar: isFar) }
+        guard studio.view == .studio, let rows = editor.rows, editor.shown != nil else { return false }
         if modifiers == .command, event.charactersIgnoringModifiers == "a" {
             editor.selectAll()
             return true

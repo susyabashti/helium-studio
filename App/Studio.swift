@@ -20,18 +20,41 @@ final class Studio: Desk {
     private(set) var caption = ""
     /// What the stage should show.
     private(set) var stage = StageInput()
-    var view: StageInput.View {
-        get { stage.view }
-        set { stage.view = newValue }
-    }
+    /// Turns the ring by hand, in the window and on the wall.
+    let hand = StageHand()
+
+    /// What the window shows: the ring, the timeline, or the picture on a wall to fit it there.
+    enum View: String, CaseIterable { case stage, studio, projector }
+    var view = View.stage { didSet { stage.view = view == .studio ? .timeline : .ring } }
+
+    let projector = Projector()
+
     /// Opens a track in the timeline, or closes the one that is open.
     @ObservationIgnored var open: (Lane?) -> Void = { _ in }
 
-    func showStage() { view = .ring }
+    func showStage() { view = .stage }
 
     func showStudio(opening lane: Lane?) {
-        view = .timeline
+        view = .studio
         open(lane)
+    }
+
+    func showProjector() { view = .projector }
+
+    func project(_ isOn: Bool) -> String? {
+        guard isOn else {
+            projector.stop()
+            return projector.screen?.name
+        }
+        guard let other = projector.other else { return nil }
+        if projector.screen != other { projector.pick(other) }
+        projector.start()
+        return other.name
+    }
+
+    func setWall(brightness: Double?, motion: Double?) {
+        if let brightness { projector.brightness = brightness }
+        if let motion { projector.motion = motion }
     }
 
     /// The lanes that have a track right now. While the demo tells its story, that isn't all of them.
@@ -69,8 +92,10 @@ final class Studio: Desk {
             show(DiscoSession.session, from: nil)
         }
         if UserDefaults.standard.bool(forKey: "playOnLaunch") { startOver() }
-        if UserDefaults.standard.string(forKey: "viewOnLaunch") == "studio" { view = .timeline }
+        if let first = UserDefaults.standard.string(forKey: "viewOnLaunch").flatMap(View.init(rawValue:)) { show(first) }
     }
+
+    private func show(_ view: View) { self.view = view }
 
     // MARK: - Playing
 

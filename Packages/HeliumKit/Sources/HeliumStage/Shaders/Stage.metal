@@ -357,9 +357,24 @@ static float noise(float2 p) {
     return fract(p.x * p.y);
 }
 
+/// A dark wall, lit by the picture that hangs on it. `at` is a point of the picture, or one next to it.
+static float3 room(float2 at, bool isInFront, constant StagePost &post, texture2d<half> haze) {
+    float3 paint = mix(float3(.0061, .0050, .0075), float3(.0092, .0075, .0111), saturate(at.y * .5 + .25));
+    float2 inside = saturate(at);
+    float away = isInFront ? length((at - inside) * float2(post.aspect, 1)) : 8;
+    // The further away, the more it is the light of the whole picture and not that of its nearest edge.
+    float3 light = float3(soften(haze, mix(inside, .5, .3 + .5 * saturate(away)), 1 / float2(haze.get_width(), haze.get_height())));
+    return paint + light * post.exposure * .22 * exp(-away * 2.4);
+}
+
 fragment float4 finishFragment(ScreenVertex v [[stage_in]], constant StagePost &post [[buffer(StageBufferPost)]],
-                               texture2d<half> picture [[texture(0)]], texture2d<half> bloom [[texture(1)]]) {
-    float3 c = float3(picture.sample(smooth, v.uv).rgb + bloom.sample(smooth, v.uv).rgb * half(post.weights.x)) * post.exposure;
+                               texture2d<half> picture [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture2d<half> haze [[texture(2)]]) {
+    // On a wall the picture hangs by its corners, and has no edge.
+    float3 at = post.toPicture * float3(v.uv, 1);
+    bool isInFront = at.z > 1e-3;
+    float2 uv = at.xy / max(at.z, 1e-3), edge = smoothstep(0, post.feather + 1e-5, uv) * smoothstep(0, post.feather + 1e-5, 1 - uv);
+    float3 c = float3(picture.sample(smooth, uv).rgb + bloom.sample(smooth, uv).rgb * half(post.weights.x)) * post.exposure * (isInFront ? edge.x * edge.y : 0);
+    if (post.room > 0) c += room(uv, isInFront, post, haze) * post.room;
     float peak = max3(c.r, c.g, c.b);
     c = mix(c, float3(peak), smoothstep(1.4, 10.0, peak) * .6);     // very hot light bleaches toward white, as film does
     c = post.headroom * (1 - exp(-c / post.headroom));              // rolls off at the brightest the display can show

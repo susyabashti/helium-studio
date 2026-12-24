@@ -129,12 +129,15 @@ public enum Tools {
             schema: object([("action", #"{"type":"string","enum":["play","pause","start_over"],"description":"start_over plays the session from its first step, adding one step each time round the loop."}"#)], required: ["action"])
         ),
         Tool(
-            name: "stage_set", title: "Show the stage or the studio",
-            about: "Chooses what the person sees. The stage is the song as a ring of light. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. Use it when they ask to see something, and leave the view alone otherwise. It changes nothing in the song.",
+            name: "stage_set", title: "Show the stage, the studio or the projector",
+            about: "Chooses what the person sees, in the window and on the wall. The stage is the song as a ring of light. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. A projector or any second screen can show the ring at the same time, over the whole screen and without controls. Use this when they ask to see something, and leave it alone otherwise. It changes nothing in the song.",
             schema: object([
-                ("view", #"{"type":"string","enum":["stage","studio"]}"#),
+                ("view", #"{"type":"string","enum":["stage","studio","projector"],"description":"What the window on the Mac shows. projector is where they fit the picture to their wall by dragging its corners."}"#),
                 ("track", #"{"type":"string","description":"The name of a track to open in the studio, so that they can read and edit its notes. Without it, no track is open."}"#),
-            ], required: ["view"])
+                ("project", #"{"type":"boolean","description":"true puts the ring on the projector, and false takes it off."}"#),
+                ("brightness", #"{"type":"number","description":"How bright the picture on the wall is, 0.4 to 1.8. 1 is as designed."}"#),
+                ("motion", #"{"type":"number","description":"How much the picture on the wall moves with the music, 0 to 1.5. 1 is as designed, and 0 is calm."}"#),
+            ])
         ),
         Tool(
             name: "undo", title: "Undo a step",

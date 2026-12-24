@@ -53,6 +53,14 @@ public enum Phrases {
         (redo, ["redo it|that?", "put|bring it|that back"]),
         (showStudio, ["show|open me? timeline|studio|tracks|notes", "go|switch|take me? back? to timeline|studio|tracks", "timeline|studio view?"]),
         (showStage, ["show|open me? ring|stage|visualizer", "go|switch|take me? back? to ring|stage|visualizer", "close timeline|studio", "ring|stage view?"]),
+        (showProjector, ["show|open me? projector", "go|switch|take me? back? to projector", "projector view?"]),
+        (project, [
+            "project it|this|song|ring|stage?", "start projecting|projector", "turn|switch on projector", "turn|switch projector on", "projector on",
+            "put|throw|show|play|beam|project it|this|song|ring|stage on|onto|to my? wall|projector|tv|television",
+        ]),
+        (stopProjecting, [
+            "stop projecting|projector", "turn|switch off projector", "turn|switch projector off", "projector off", "take it|this|song|ring|stage off my? wall|projector|tv|television",
+        ]),
         (openTrack, ["show|open|edit me?", "let me see|edit"].flatMap { ["\($0) TRACK track|notes?", "\($0) notes of|in|for TRACK"] }),
         (faster, ["SOME faster|quicker", "make|play|take it|song? SOME faster|quicker SOME", "speed it|song? up SOME"]),
         (slower, ["SOME slower", "make|play|take it|song? SOME slower SOME", "slow it|song? down SOME"]),
@@ -81,7 +89,9 @@ public enum Phrases {
         { _, _ in .use(tool: "playback_set", ["action": .text(action)]) }
     }
 
-    private static let showStudio = view("studio"), showStage = view("stage")
+    private static let showStudio = view("studio"), showStage = view("stage"), showProjector = view("projector")
+    private static let project: Meaning = { _, _ in .use(tool: "stage_set", ["project": true]) }
+    private static let stopProjecting: Meaning = { _, _ in .use(tool: "stage_set", ["project": false]) }
 
     private static func view(_ name: String) -> Meaning {
         { _, _ in .use(tool: "stage_set", ["view": .text(name)]) }
@@ -201,7 +211,7 @@ public enum Phrases {
 
     /// Words worth listening for: the names of the tracks, and what people say in a studio and nowhere else.
     public static func expected(in song: Song) -> [String] {
-        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier"]
+        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector"]
         return words + Instrument.allCases.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
     }
 

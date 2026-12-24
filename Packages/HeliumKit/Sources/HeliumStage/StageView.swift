@@ -4,26 +4,35 @@ import QuartzCore
 import Synchronization
 import os
 
+/// How far the ring has been dragged. Views that share a hand turn together.
+public final class StageHand: Sendable {
+    fileprivate let state = Mutex((drag: SIMD2<Double>.zero, isDragging: false))
+
+    public init() {}
+}
+
 /// The stage in a window. It draws on a thread of its own, so a busy app never costs it a picture.
 public final class StageView: NSView {
-    /// What to show. Drags and what depends on the display are filled in here.
+    /// What to show. What depends on the display is filled in here.
     public var input: StageInput {
         get { loop.input.withLock { $0 } }
         set {
             loop.input.withLock {
                 let mine = $0
                 $0 = newValue
-                ($0.drag, $0.isDragging, $0.headroom, $0.scale) = (mine.drag, mine.isDragging, mine.headroom, mine.scale)
+                ($0.headroom, $0.scale) = (mine.headroom, mine.scale)
             }
         }
     }
 
     private let metal: CAMetalLayer
     private let loop: StageLoop
+    private let hand: StageHand
     private var observers: [any NSObjectProtocol] = []
 
     /// `clock` answers where the song is at a moment in the near future. It is called from the drawing thread.
-    public init(clock: @escaping @Sendable (Double) -> Moment) throws {
+    public init(hand: StageHand = StageHand(), clock: @escaping @Sendable (Double) -> Moment) throws {
+        self.hand = hand
         guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
         metal = CAMetalLayer()
         metal.device = device
@@ -32,7 +41,7 @@ public final class StageView: NSView {
         metal.preferredDynamicRange = .high
         metal.isOpaque = true
         metal.backgroundColor = .black
-        loop = StageLoop(renderer: try StageRenderer(device: device), layer: metal, clock: clock)
+        loop = StageLoop(renderer: try StageRenderer(device: device), layer: metal, hand: hand, clock: clock)
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -105,15 +114,15 @@ public final class StageView: NSView {
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     public override func mouseDown(with event: NSEvent) {
-        loop.input.withLock { $0.isDragging = true }
+        hand.state.withLock { $0.isDragging = true }
     }
 
     public override func mouseDragged(with event: NSEvent) {
-        loop.input.withLock { $0.drag += SIMD2(-event.deltaX * 0.28, event.deltaY * 0.22) }
+        hand.state.withLock { $0.drag += SIMD2(-event.deltaX * 0.28, event.deltaY * 0.22) }
     }
 
     public override func mouseUp(with event: NSEvent) {
-        loop.input.withLock { $0.isDragging = false }
+        hand.state.withLock { $0.isDragging = false }
     }
 }
 
@@ -125,6 +134,7 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
 
     private let renderer: StageRenderer
     private let layer: CAMetalLayer
+    private let hand: StageHand
     private let clock: @Sendable (Double) -> Moment
     private var director = StageDirector()
     private var link: CAMetalDisplayLink?
@@ -133,9 +143,10 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
 
     private let runLoop = Mutex<CFRunLoop?>(nil)
 
-    init(renderer: StageRenderer, layer: CAMetalLayer, clock: @escaping @Sendable (Double) -> Moment) {
+    init(renderer: StageRenderer, layer: CAMetalLayer, hand: StageHand, clock: @escaping @Sendable (Double) -> Moment) {
         self.renderer = renderer
         self.layer = layer
+        self.hand = hand
         self.clock = clock
         super.init()
         renderer.use(layer.residencySet)
@@ -180,7 +191,9 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
-        let input = input.withLock { $0 }, seconds = last.map { shown - $0 } ?? 0
+        let seconds = last.map { shown - $0 } ?? 0
+        var input = input.withLock { $0 }
+        (input.drag, input.isDragging) = hand.state.withLock { $0 }
         last = shown
         let moment = clock(shown)
         director.update(input, clock: moment, seconds: seconds, size: [Double(texture.width), Double(texture.height)])

@@ -324,16 +324,35 @@ extension Tools {
 
     @MainActor
     private static func stageSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        switch try arguments.require("view", arguments.text("view")) {
+        let open = try arguments.text("track").map { try find($0, in: desk.session.song) }, view = try arguments.text("view") ?? open.map { _ in "studio" }
+        let brightness = try arguments.number("brightness", in: 0.4...1.8), motion = try arguments.number("motion", in: 0...1.5), project = try arguments.flag("project")
+        guard [nil, "stage", "studio", "projector"].contains(view) else { throw Refusal("view should be stage, studio or projector.") }
+        guard view != nil || project != nil || brightness != nil || motion != nil else { throw Refusal("Say what to change: view, track, project, brightness or motion.") }
+
+        var done: [String] = []
+        if let project {
+            guard let screen = desk.project(project) else {
+                throw Refusal("This Mac has no second screen right now. The person can connect a projector with a cable, or with AirPlay in Control Center, and then ask again.")
+            }
+            done.append(project ? "The ring is on \(screen) now." : "The ring is off the wall.")
+        }
+        switch view {
         case "stage":
             desk.showStage()
-            return "They see the stage now."
+            done.append("They see the stage now.")
         case "studio":
-            let open = try arguments.text("track").map { try find($0, in: desk.session.song) }
             desk.showStudio(opening: open)
-            return "They see the studio now\(open.flatMap { desk.session.song.tracks[$0] }.map { ", with \($0.name) open" } ?? "")."
-        default: throw Refusal("view should be stage or studio.")
+            done.append("They see the studio now\(open.flatMap { desk.session.song.tracks[$0] }.map { ", with \($0.name) open" } ?? "").")
+        case "projector":
+            desk.showProjector()
+            done.append("They see where to fit the picture to their wall.")
+        default: break
         }
+        if brightness != nil || motion != nil {
+            desk.setWall(brightness: brightness, motion: motion)
+            done.append("On the wall, " + [brightness.map { "brightness is \($0.plain)" }, motion.map { "motion is \($0.plain)" }].compactMap(\.self).joined(separator: " and ") + " now.")
+        }
+        return done.joined(separator: " ")
     }
 
     @MainActor

@@ -8,7 +8,7 @@ import Testing
 
     private func use(_ sentence: String, in session: Session? = nil) -> String? {
         guard case .use(let tool, let arguments) = Phrases.order(for: sentence, in: session ?? disco) else { return nil }
-        let words = ["view", "track", "action", "level", "bpm", "mute", "solo", "step", "on"].compactMap { name -> String? in
+        let words = ["view", "track", "action", "level", "bpm", "mute", "solo", "step", "on", "project"].compactMap { name -> String? in
             guard let value = arguments[name] else { return nil }
             if case .bool(let flag) = value { return "\(name)=\(flag)" }
             return "\(name)=\(value.text ?? "?")"
@@ -53,6 +53,12 @@ import Testing
         ("Show me the bass", "stage_set view=studio track=Bass"),
         ("Let me see the notes of the piano", "stage_set view=studio track=Piano"),
         ("Open the lead track", "stage_set view=studio track=Lead"),
+        ("Show me the projector", "stage_set view=projector"),
+        ("Put it on the wall", "stage_set project=true"),
+        ("Turn on the projector, please", "stage_set project=true"),
+        ("Throw the ring onto the TV", "stage_set project=true"),
+        ("Turn the projector off", "stage_set project=false"),
+        ("take it off the wall", "stage_set project=false"),
     ])
     func itKnows(_ sentence: String, _ wanted: String) {
         #expect(use(sentence) == wanted)

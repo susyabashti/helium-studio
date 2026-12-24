@@ -14,18 +14,28 @@ struct ContentView: View {
     /// The controls step aside when the pointer rests and nothing has changed for a while.
     @State private var isResting = false
     @State private var activity = 0
-    @State private var isShowingSteps = false
-    @State private var hasRoomForSteps = true
+    @State private var isShowingPanel = false
+    @State private var size = CGSize(width: 1280, height: 800)
+    /// The picture is still on its way back from the wall.
+    @State private var wasOnWall = false
     @State private var title = ""
 
-    private var isTimeline: Bool { studio.view == .timeline }
+    private var projector: Projector { studio.projector }
+    private var isTimeline: Bool { studio.view == .studio }
+    private var isRoom: Bool { studio.view == .projector }
+    /// Wide windows show the list of steps, or the settings of the projector, next to the picture. Others have a button for them.
+    private var hasRoomForPanel: Bool { StageLayout.hasRoomForSteps(in: size) }
+    /// Where the light of the projector falls in the room, and where the picture hangs in it.
+    private var light: CGRect { Room.light(of: projector.size, in: size) }
+    private var wall: Corners { projector.corners.within(CGRect(x: light.minX / size.width, y: light.minY / size.height, width: light.width / size.width, height: light.height / size.height)) }
 
     var body: some View {
-        Stage(clock: studio.clock, input: input)
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline) }
+        Stage(studio: studio, input: input)
+            .overlay { room }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, wall: isRoom ? wall : nil) }
             .overlay { timeline }
             .ignoresSafeArea()
-            .onGeometryChange(for: Bool.self) { StageLayout.hasRoomForSteps(in: $0.size) } action: { hasRoomForSteps = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .overlay(alignment: .bottom) {
                 GlassEffectContainer {
                     HStack(spacing: 10) {
@@ -33,7 +43,7 @@ struct ContentView: View {
                         if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
                     }
                 }
-                .padding(.horizontal, isTimeline && hasRoomForSteps ? 318 : 16)
+                .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
                 .padding(.bottom, 28)
                 .opacity(isResting ? 0 : 1)
                 .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
@@ -57,12 +67,17 @@ struct ContentView: View {
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: studio.caption) { activity += 1 }
             .onChange(of: studio.isPlaying) { activity += 1 }
-            .onChange(of: studio.view) { activity += 1 }
+            .onChange(of: projector.fit) { activity += 1 }
+            .onChange(of: studio.view) { old, _ in
+                wasOnWall = old == .projector
+                projector.held = nil
+                activity += 1
+            }
             .onChange(of: conversation.isQuiet) { activity += 1 }
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, !isTimeline, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, !isTimeline, !isShowingPanel, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
@@ -72,7 +87,7 @@ struct ContentView: View {
     private var timeline: some View {
         TimelineOverlay(studio: studio, editor: editor, open: open?.lane)
             .overlay(alignment: .topTrailing) {
-                if hasRoomForSteps {
+                if hasRoomForPanel {
                     StepList(studio: studio)
                         .frame(width: 286)
                         .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -83,7 +98,28 @@ struct ContentView: View {
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.85) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : wasOnWall ? 1.2 : 0.85) : .smooth(duration: 0.2), value: isTimeline)
+    }
+
+    /// The furniture comes in once the picture is on its way to the wall. What there is to set steps aside like the other controls.
+    private var room: some View {
+        ZStack(alignment: .topTrailing) {
+            Room()
+                .opacity(isRoom ? 1 : 0)
+                .animation(isRoom ? .smooth(duration: 0.9).delay(reduceMotion ? 0 : 0.2) : .smooth(duration: 0.35), value: isRoom)
+            ZStack(alignment: .topTrailing) {
+                CornerHandles(projector: projector, light: light, view: size)
+                if hasRoomForPanel {
+                    ProjectorPanel(projector: projector)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        .padding(EdgeInsets(top: 68, leading: 0, bottom: 0, trailing: 16))
+                }
+            }
+            .opacity(isRoom && !isResting ? 1 : 0)
+            .animation(isResting ? .smooth(duration: 0.9) : isRoom && !reduceMotion ? .smooth(duration: 0.4).delay(0.7) : .smooth(duration: 0.2), value: isRoom && !isResting)
+            .allowsHitTesting(isRoom)
+            .accessibilityHidden(!isRoom)
+        }
     }
 
     /// The lane somebody hums on grows in the timeline too.
@@ -98,7 +134,7 @@ struct ContentView: View {
             Menu {
                 SongMenu(studio: studio)
             } label: {
-                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(maxWidth: 230)
+                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(maxWidth: size.width < 760 ? 96 : 230)
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -107,32 +143,37 @@ struct ContentView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) {
-            ViewSwitch(view: $studio.view).modifier(Rests(isResting: isResting))
+            ViewSwitch(view: $studio.view, isProjecting: projector.isOn, isSmall: size.width < 760).modifier(Rests(isResting: isResting))
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
-            Button { isShowingSteps.toggle() } label: {
-                Image(systemName: "list.bullet").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+            let isNeeded = !hasRoomForPanel && studio.view != .stage, name: LocalizedStringKey = isRoom ? "Projector" : "Steps"
+            Button { isShowingPanel.toggle() } label: {
+                Image(systemName: isRoom ? "slider.horizontal.3" : "list.bullet").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)
-            .popover(isPresented: $isShowingSteps, arrowEdge: .bottom) { StepList(studio: studio).frame(width: 300, height: 420) }
-            .help("Steps")
-            .accessibilityLabel("Steps")
-            .opacity(isTimeline && !hasRoomForSteps ? 1 : 0)
-            .allowsHitTesting(isTimeline && !hasRoomForSteps)
-            .accessibilityHidden(!isTimeline || hasRoomForSteps)
+            .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
+                if isRoom { ProjectorPanel(projector: projector) } else { StepList(studio: studio).frame(width: 300, height: 420) }
+            }
+            .help(name)
+            .accessibilityLabel(name)
+            .opacity(isNeeded ? 1 : 0)
+            .allowsHitTesting(isNeeded)
+            .accessibilityHidden(!isNeeded)
+            .modifier(Rests(isResting: isResting))
             .padding(.trailing, 11)
         }
         .sharedBackgroundVisibility(.hidden)
     }
 
     private var input: StageInput {
-        var input = studio.stage
+        var input = projector.input(studio, conversation)
+        input.view = studio.stage.view
         input.open = open
         input.isCalm = reduceMotion
-        input.attention = conversation.attention
-        input.voice = { [level = conversation.ear.level] in level.value }
+        // Only what hangs on a wall has to suit it.
+        if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
         return input
     }
 }
@@ -147,36 +188,48 @@ private struct Rests: ViewModifier {
     }
 }
 
-// MARK: - Stage or studio
+// MARK: - Stage, studio or projector
+
+extension Studio.View {
+    var title: LocalizedStringKey {
+        switch self { case .stage: "Stage"; case .studio: "Studio"; case .projector: "Projector" }
+    }
+}
 
 private struct ViewSwitch: View {
-    @Binding var view: StageInput.View
+    @Binding var view: Studio.View
+    /// The picture is on the wall right now, whatever this window shows.
+    let isProjecting: Bool
+    let isSmall: Bool
 
     @Namespace private var space
 
     var body: some View {
         HStack(spacing: 0) {
-            part("Stage", .ring)
-            part("Studio", .timeline)
+            ForEach(Studio.View.allCases, id: \.self) { part($0) }
         }
         .padding(3)
         .glassEffect(.regular, in: .capsule)
         .animation(.smooth(duration: 0.35), value: view)
+        .animation(.smooth(duration: 0.35), value: isProjecting)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("View")
     }
 
-    private func part(_ name: LocalizedStringKey, _ part: StageInput.View) -> some View {
-        Button { view = part } label: {
-            Text(name)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(view == part ? .primary : .secondary)
-                .padding(.horizontal, 16)
-                .frame(height: 28)
-                .background { if view == part { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "part", in: space) } }
-                .contentShape(.capsule)
+    private func part(_ part: Studio.View) -> some View {
+        let isLit = part == .projector && isProjecting
+        return Button { view = part } label: {
+            HStack(spacing: 6) {
+                if isLit { Circle().fill(.white).frame(width: 6, height: 6).transition(.scale.combined(with: .opacity)) }
+                Text(part.title).font(.system(size: 13, weight: .medium)).foregroundStyle(view == part || isLit ? .primary : .secondary)
+            }
+            .padding(.horizontal, isSmall ? 10 : 16)
+            .frame(height: 28)
+            .background { if view == part { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "part", in: space) } }
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .accessibilityValue(isLit ? "On the wall" : "")
         .accessibilityAddTraits(view == part ? .isSelected : [])
     }
 }
@@ -343,122 +396,5 @@ private struct ConnectButton: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .help("Choose an agent")
         .accessibilityLabel("Choose an agent")
-    }
-}
-
-// MARK: - The words in the ring
-
-private struct Words: View {
-    let conversation: Conversation
-    let isShown: Bool
-
-    private struct Word: Hashable {
-        var index: Int
-        var text: Substring
-    }
-
-    var body: some View {
-        GeometryReader { window in
-            let room = StageLayout.words(in: window.size), size = letterSize(in: room)
-            Lines(gap: size * 0.26, height: size * 1.16) {
-                ForEach(words, id: \.self) { word in
-                    Text(word.text)
-                        .transition(.blurReplace.combined(with: .offset(y: size * 0.18)))
-                }
-            }
-            .font(.system(size: size, weight: .semibold))
-            .tracking(-0.022 * size)
-            .frame(width: room.width, height: room.height)
-            .position(x: room.midX, y: room.midY)
-            .animation(.smooth(duration: 0.4), value: conversation.words)
-        }
-        .foregroundStyle(.white)
-        .opacity(isShown ? 1 : 0)
-        .blur(radius: isShown ? 0 : 14)
-        .scaleEffect(isShown ? 1 : 0.9)
-        .animation(.smooth(duration: 0.45), value: isShown)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(conversation.words)
-        .accessibilityHidden(!isShown)
-    }
-
-    private var words: [Word] {
-        conversation.words.split(separator: " ").enumerated().map { Word(index: $0, text: $1) }
-    }
-
-    /// As large as the ring allows. It changes in steps, so the words don't shrink with every new one.
-    private func letterSize(in room: CGRect) -> CGFloat {
-        let letters = CGFloat((conversation.words.count / 24 + 1) * 24)
-        return max(min(sqrt(room.width * room.height * 0.62 / (letters * 0.62)), room.height * 0.17), 15)
-    }
-}
-
-/// Words in centred lines, in the middle of the room there is.
-private struct Lines: Layout {
-    var gap: CGFloat
-    var height: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var lines: [(words: [(LayoutSubview, CGFloat)], width: CGFloat)] = []
-        for word in subviews {
-            let width = word.sizeThatFits(.unspecified).width
-            if let line = lines.last, line.width + gap + width <= bounds.width {
-                lines[lines.count - 1].words.append((word, width))
-                lines[lines.count - 1].width += gap + width
-            } else {
-                lines.append(([(word, width)], width))
-            }
-        }
-        var y = bounds.midY - CGFloat(lines.count - 1) * height / 2
-        for line in lines {
-            var x = bounds.midX - line.width / 2
-            for (word, width) in line.words {
-                word.place(at: CGPoint(x: x, y: y), anchor: .leading, proposal: .unspecified)
-                x += width + gap
-            }
-            y += height
-        }
-    }
-}
-
-// MARK: - The stage
-
-/// The 3D stage, or the reason there isn't one.
-private struct Stage: View {
-    let clock: SongClock
-    let input: StageInput
-
-    @State private var failure: String?
-
-    var body: some View {
-        if let failure {
-            ContentUnavailableView("The stage can’t be drawn", systemImage: "circle.slash", description: Text(failure))
-        } else {
-            StageHost(clock: clock, input: input) { failure = $0 }
-        }
-    }
-}
-
-private struct StageHost: NSViewRepresentable {
-    let clock: SongClock
-    let input: StageInput
-    let onFailure: @MainActor (String) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        do {
-            let view = try StageView { [clock] in clock.read(at: $0) }
-            view.input = input
-            return view
-        } catch {
-            Task { onFailure(error.localizedDescription) }
-            return NSView()
-        }
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        (view as? StageView)?.input = input
     }
 }

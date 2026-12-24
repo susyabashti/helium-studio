@@ -21,6 +21,15 @@ final class TestDesk: Desk {
     var shown: Set<Lane>?
     func showStage() { shown = nil }
     func showStudio(opening lane: Lane?) { shown = lane.map { [$0] } ?? [] }
+    func showProjector() { isFitting = true }
+    /// The second screen, what is set for it, and whether the ring is on it.
+    var screen: String?
+    var isFitting = false, isProjecting = false, wall = [1.0, 1.0]
+    func project(_ isOn: Bool) -> String? {
+        isProjecting = isOn && screen != nil
+        return screen
+    }
+    func setWall(brightness: Double?, motion: Double?) { wall = [brightness ?? wall[0], motion ?? wall[1]] }
 
     @discardableResult
     func call(_ tool: String, _ arguments: String = "{}") -> ToolAnswer { Tools.run(ToolCall(tool: tool, arguments: arguments), on: self) }
@@ -49,8 +58,22 @@ struct ToolTests {
         #expect(succeed("stage_set", #"{"view":"studio"}"#) == "They see the studio now.")
         #expect(desk.shown == [])
         #expect(succeed("stage_set", #"{"view":"stage"}"#) == "They see the stage now." && desk.shown == nil)
-        refuse("stage_set", #"{"view":"projector"}"#, "stage or studio")
+        #expect(succeed("stage_set", #"{"track":"bass"}"#) == "They see the studio now, with Bass open.")
+        refuse("stage_set", #"{"view":"kitchen"}"#, "stage, studio or projector")
         refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
+        refuse("stage_set", "{}", "Say what to change")
+    }
+
+    @Test func theRingGoesOnTheWallOfWhoeverHasOne() {
+        refuse("stage_set", #"{"project":true}"#, "AirPlay")
+        #expect(succeed("stage_set", #"{"view":"projector"}"#).contains("fit the picture") && desk.isFitting)
+        desk.screen = "Living Room"
+        #expect(succeed("stage_set", #"{"project":true,"brightness":1.4}"#) == "The ring is on Living Room now. On the wall, brightness is 1.4 now.")
+        #expect(desk.isProjecting && desk.wall == [1.4, 1])
+        #expect(succeed("stage_set", #"{"motion":0,"brightness":1}"#) == "On the wall, brightness is 1 and motion is 0 now.")
+        refuse("stage_set", #"{"brightness":9}"#, "0.4 to 1.8")
+        #expect(succeed("stage_set", #"{"project":false}"#) == "The ring is off the wall." && !desk.isProjecting)
+        #expect(desk.session.steps.isEmpty)
     }
 
     @Test func aSongIsBuiltFromNothing() throws {

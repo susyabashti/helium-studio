@@ -160,7 +160,11 @@ final class Conversation {
             studio.saying = sentence
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
             studio.saying = nil
-            if answer.isError { hand(over: sentence) }
+            if answer.isError, tool == "stage_set" {
+                show("Connect a projector first", briefly: true)
+            } else if answer.isError {
+                hand(over: sentence)
+            }
         case nil:
             hand(over: sentence)
         }

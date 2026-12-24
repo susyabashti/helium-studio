@@ -23,6 +23,12 @@ public protocol Desk: AnyObject {
     func showStage()
     /// Shows the timeline, with one track open to see its notes, or none.
     func showStudio(opening lane: Lane?)
+    /// Shows the picture on a wall, where the person can fit it to the real one.
+    func showProjector()
+    /// Throws the ring on the projector, or takes it off. Answers with the name of the screen, or nil if there is no second one.
+    func project(_ isOn: Bool) -> String?
+    /// How bright the picture on the wall is and how much it moves. 1 is as designed, and nil leaves it as it is.
+    func setWall(brightness: Double?, motion: Double?)
 }
 
 extension Desk {

@@ -16,6 +16,13 @@ struct Camera {
     /// Slides it to the right, as a fraction of its width.
     var slide = 0.0
 
+    /// On a wall there is nothing else to leave room for but the soft edges of the picture, so the ring fills more of it.
+    mutating func hang(by way: Double) {
+        height *= 1 - 0.14 * way
+        width *= 1 + 0.19 * way
+        rise *= 1 - way
+    }
+
     private static let fieldOfView = 24 * Double.pi / 180
 
     /// It looks at a point a little in front of the middle of the ring.

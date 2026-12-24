@@ -68,7 +68,7 @@ public final class StageRenderer {
 
         let bindings = MTL4ArgumentTableDescriptor()
         bindings.maxBufferBindCount = 5
-        bindings.maxTextureBindCount = 2
+        bindings.maxTextureBindCount = 3
         table = try device.makeArgumentTable(descriptor: bindings)
 
         residency = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
@@ -193,15 +193,21 @@ public final class StageRenderer {
         values.headroom = max(frame.headroom, 1)
         values.seed = (frame.uniforms.time * 7.13).truncatingRemainder(dividingBy: 61)
         values.needle = frame.needle
+        (values.toPicture, values.feather, values.room) = (frame.toPicture, frame.feather, frame.room)
+        values.aspect = Float(picture.width) / Float(picture.height)
         let address = arena.push(values)
         pass(into: picture, load: .dontCare) { encoder in
             encoder.setRenderPipelineState(pipelines.finish)
             table.setAddress(address, index: Int(StageBufferPost))
             table.setTexture(targets.scene.gpuResourceID, index: 0)
             table.setTexture(targets.half[0].gpuResourceID, index: 1)
+            table.setTexture(targets.half[min(Self.haze, targets.half.count - 1)].gpuResourceID, index: 2)
             encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
         }
     }
+
+    /// The level of the bloom that is as soft as the light a picture throws around itself.
+    private static let haze = 5
 
     // MARK: - Helpers
 

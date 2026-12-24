@@ -389,11 +389,122 @@ struct TimelineTests {
     }
 }
 
-struct StageRendererTests {
-    /// Draws the full song, and checks that there is light in the middle of the picture and none in its corners.
-    @Test(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) func aFrameHasARingInIt() throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
-        let width = 640, height = 400
+struct WallTests {
+    private static let crooked: Corners = {
+        var corners = Corners.full
+        corners = corners.moving(.topLeft, to: [0.2, 0.1]).moving(.topRight, to: [0.9, 0.25]).moving(.bottomRight, to: [0.95, 0.8])
+        return corners.moving(.bottomLeft, to: [0.1, 0.95])
+    }()
+
+    private func place(_ corners: Corners, _ point: SIMD2<Double>) -> SIMD2<Double> {
+        let at = corners.toView * SIMD3(point, 1)
+        return [at.x / at.z, at.y / at.z]
+    }
+
+    private func isNear(_ a: SIMD2<Double>, _ b: SIMD2<Double>, by distance: Double = 1e-6) -> Bool { abs(a.x - b.x) < distance && abs(a.y - b.y) < distance }
+
+    @Test(arguments: [Corners.full, crooked]) func thePictureHangsByItsCorners(corners: Corners) {
+        let ends: [Corners.Name: SIMD2<Double>] = [.topLeft: [0, 0], .topRight: [1, 0], .bottomRight: [1, 1], .bottomLeft: [0, 1]]
+        for (name, end) in ends { #expect(isNear(place(corners, end), corners[name])) }
+        // Straight lines stay straight, so the middle is where the diagonals meet.
+        let middle = place(corners, [0.5, 0.5]), one = corners.bottomRight - corners.topLeft, to = middle - corners.topLeft
+        #expect(abs(one.x * to.y - one.y * to.x) < 1e-9)
+        let back = corners.toView.inverse * SIMD3(middle, 1)
+        #expect(isNear([back.x / back.z, back.y / back.z], [0.5, 0.5]))
+    }
+
+    @Test func aCornerGoesAsFarAsItCan() {
+        #expect(Corners.full.moving(.topLeft, to: [-3, 0.2]).topLeft == [0, 0.2])
+        // Dragged across the picture it stops before the picture folds over, and close to where that would be.
+        let folded = Corners.full.moving(.topLeft, to: [0.9, 0.9])
+        #expect(folded.isSound && folded.topLeft.x > 0.45 && folded.topLeft.x < 0.5)
+        #expect(folded.moving(.topLeft, to: [0, 0]) == .full)
+        var corners = Self.crooked
+        for (index, name) in (Corners.Name.allCases + Corners.Name.allCases).enumerated() {
+            corners = corners.moving(name, to: [0.5, Double(index) / 7])
+            #expect(corners.isSound)
+        }
+    }
+
+    @Test func theRingStaysRoundInANarrowerPicture() {
+        let screen = CGSize(width: 1920, height: 1080), half = Corners(CGRect(x: 0.25, y: 0, width: 0.5, height: 1))
+        #expect(Corners.full.size(on: screen) == screen)
+        #expect(half.size(on: screen) == CGSize(width: 960, height: 1080))
+        #expect(half.within(CGRect(x: 0, y: 0, width: 0.5, height: 0.5)) == Corners(CGRect(x: 0.125, y: 0, width: 0.25, height: 0.5)))
+    }
+
+    /// Where the middle of the ring is in the view, and how far it reaches to the right of it.
+    private func ring(in director: StageDirector) -> (middle: SIMD2<Double>, right: SIMD2<Double>) {
+        let u = director.frame.uniforms, back = director.frame.toPicture
+        func seen(_ x: Float) -> SIMD2<Double> {
+            let clip = u.viewProjection * SIMD4(u.ring * SIMD3(x, 0, 0) + u.lift, 1)
+            let picture = SIMD2(Double(clip.x / clip.w + 1) / 2, Double(1 - clip.y / clip.w) / 2), turn = { (v: SIMD3<Float>) in SIMD3<Double>(v) }
+            let view = simd_double3x3(turn(back.columns.0), turn(back.columns.1), turn(back.columns.2)).inverse * SIMD3(picture, 1)
+            return [view.x / view.z, view.y / view.z]
+        }
+        return (seen(0), seen(STAGE_RADIUS))
+    }
+
+    private func play(_ input: inout StageInput, _ director: inout StageDirector, seconds: Double, each: (StageDirector) -> Void = { _ in }) {
+        for _ in 0..<Int(seconds * 60) {
+            director.update(input, clock: Moment(beat: 3, isPlaying: true), seconds: 1 / 60, size: [2560, 1600])
+            each(director)
+        }
+    }
+
+    @Test func thePictureMovesToTheWallAndBackWithoutAJump() {
+        var input = StageInput(), director = StageDirector(), last: SIMD2<Double>?, fastest = 0.0
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        input.motion = 0
+        play(&input, &director, seconds: 6)
+        let before = ring(in: director)
+        #expect(director.frame.toPicture.columns.0 == [1, 0, 0] && director.frame.feather == 0 && director.frame.room == 0)
+        let wall = Corners(CGRect(x: 0.26, y: 0.12, width: 0.48, height: 0.43))
+        for goal in [wall, nil] {
+            (input.wall, input.hasRoom) = (goal, true)
+            play(&input, &director, seconds: 4) { director in
+                let middle = ring(in: director).middle
+                if let last { fastest = max(fastest, abs(middle.x - last.x), abs(middle.y - last.y)) }
+                last = middle
+            }
+            guard goal != nil else { continue }
+            let there = ring(in: director)
+            #expect(isNear(there.middle, [0.5, 0.34], by: 0.05) && there.right.x < wall.topRight.x)
+            #expect(director.frame.room == 1 && abs(director.frame.feather - 0.16) < 1e-6)
+        }
+        #expect(fastest < 0.012)
+        #expect(isNear(ring(in: director).middle, before.middle, by: 1e-3) && director.frame.toPicture.columns.0 == [1, 0, 0])
+    }
+
+    /// The projector shows it on the wall from the start.
+    @Test func aPictureThatStartsOnTheWallIsThereAtOnce() {
+        var input = StageInput(), director = StageDirector()
+        input.wall = Self.crooked
+        input.brightness = 0.5
+        play(&input, &director, seconds: 1 / 60)
+        #expect(abs(director.frame.feather - 0.16) < 1e-6 && director.frame.room == 0)
+        play(&input, &director, seconds: 4)
+        #expect(abs(director.frame.exposure - 0.5) < 0.01)
+    }
+
+    @Test(arguments: [CGSize(width: 1920, height: 1080), CGSize(width: 1280, height: 800), CGSize(width: 1000, height: 1000)])
+    func onAWallTheWordsStillFitInTheRing(size: CGSize) {
+        var input = StageInput(), director = StageDirector()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        (input.wall, input.attention, input.motion) = (.full, .voice, 0)
+        for _ in 0..<360 { director.update(input, clock: Moment(beat: 3, isPlaying: true), seconds: 1 / 60, size: [size.width, size.height]) }
+        let ring = ring(in: director), words = StageLayout.words(in: size, onWall: true)
+        #expect(isNear([words.midX / size.width, words.midY / size.height], ring.middle, by: 0.01))
+        #expect(words.maxX / size.width < ring.right.x && words.maxX / size.width > ring.middle.x + (ring.right.x - ring.middle.x) * 0.5)
+    }
+}
+
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) struct StageRendererTests {
+    private static let width = 640, height = 400
+
+    /// Draws the full song, and hands over the pixels from the top left.
+    private func draw(_ change: (inout StageInput) -> Void = { _ in }) throws -> [SIMD4<Float16>] {
+        let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device), (width, height) = (Self.width, Self.height)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
@@ -404,6 +515,7 @@ struct StageRendererTests {
 
         var director = StageDirector(), input = StageInput()
         input.arrangement = Arrangement(always: DiscoSession.session.song)
+        change(&input)
         for _ in 0..<120 { director.update(input, clock: Moment(beat: 0, isPlaying: true), seconds: 1 / 60, size: [Double(width), Double(height)]) }
         for _ in 0..<5 { renderer.draw(director.frame, to: texture) }
         renderer.finishDrawing()
@@ -411,7 +523,23 @@ struct StageRendererTests {
         var pixels = [SIMD4<Float16>](repeating: .zero, count: width * height)
         pixels.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
         #expect(pixels.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        return pixels
+    }
+
+    /// There is light in the middle of the picture and none in its corners.
+    @Test func aFrameHasARingInIt() throws {
+        let pixels = try draw()
         #expect(pixels.contains { $0.x > 0.8 })
-        #expect(pixels[0].x < 0.02 && pixels[width - 1].x < 0.02)
+        #expect(pixels[0].x < 0.02 && pixels[Self.width - 1].x < 0.02)
+    }
+
+    /// A projector shows nothing at all next to the picture, and the room in the window has a wall there.
+    @Test(arguments: [false, true]) func thePictureHangsOnTheWall(hasRoom: Bool) throws {
+        let pixels = try draw { ($0.wall, $0.hasRoom) = (Corners(CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)), hasRoom) }
+        let places = pixels.indices.map { (x: $0 % Self.width, y: $0 / Self.width, light: pixels[$0].x) }
+        #expect(places.contains { $0.x > Self.width / 2 && $0.y > Self.height / 2 && $0.light > 0.8 })
+        let around = places.filter { $0.x < Self.width / 2 - 1 || $0.y < Self.height / 2 - 1 }.map { Double($0.light) }, usual = around.reduce(0, +) / Double(around.count)
+        #expect(hasRoom ? usual > 0.004 && usual < 0.05 : abs(usual) < 0.0002)
+        #expect(around.max()! < (hasRoom ? 0.12 : 0.001))
     }
 }

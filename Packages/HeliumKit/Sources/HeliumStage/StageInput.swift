@@ -12,6 +12,12 @@ public struct StageInput: Sendable {
     public var view = View.ring
     /// The track that is open in the timeline.
     public var open: OpenTrack?
+    /// Where the picture hangs, if it is on a wall. Otherwise it fills the view.
+    public var wall: Corners?
+    /// There is a room to be seen around it, which is lit by the picture.
+    public var hasRoom = false
+    /// How bright the picture is, and how much it moves with the music. 1 is as designed.
+    public var brightness = 1.0, motion = 1.0
     /// How far the ring has been dragged so far, in degrees across and down.
     public var drag = SIMD2<Double>.zero
     public var isDragging = false

@@ -3,6 +3,7 @@
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
 // helium-lab poses <folder> <width> <height>                         while somebody talks or hums, and while an agent works
 // helium-lab timeline <folder> <width> <height>                      the ring unrolls into the timeline, and tracks open there
+// helium-lab wall <folder> <width> <height>                          the picture moves to a wall, and what a projector gets
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
 // helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
@@ -80,6 +81,38 @@ struct Rehearsal {
         let image = CIImage(bitmapData: pixels, bytesPerRow: row, size: size.cgSize, format: .RGBAh, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
         try CIContext().writePNGRepresentation(of: image, to: url, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
         print(url.path)
+    }
+}
+
+/// Plays the finished song, and takes pictures along the way.
+struct Reel {
+    var stage: Rehearsal
+    private var beat = 2.0, taken = 0
+    private let folder: URL
+
+    init(width: Double, height: Double, folder: String) throws {
+        stage = try Rehearsal(width: Int(width), height: Int(height))
+        stage.input.arrangement = finished
+        stage.input.isIdle = false
+        stage.input.scale = height / 800
+        self.folder = URL(filePath: folder)
+        try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
+    }
+
+    /// Changes something, plays on, and takes pictures at these times after the change.
+    mutating func pictures(_ name: String, at times: [Double], _ change: (inout StageInput) -> Void) throws {
+        change(&stage.input)
+        var now = 0.0
+        for time in times {
+            for _ in 0..<Int(((time - now) * Rehearsal.rate).rounded()) {
+                stage.advance(to: beat)
+                beat += beatsPerFrame
+            }
+            now = time
+            stage.draw()
+            taken += 1
+            try stage.save(folder.appending(path: String(format: "%02d-%@-%.2f.png", taken, name, time)))
+        }
     }
 }
 
@@ -201,34 +234,31 @@ case "poses":
     }
 
 case "timeline":
-    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3))), beat = 2.0, taken = 0
-    stage.input.arrangement = finished
-    stage.input.isIdle = false
-    stage.input.scale = number(3) / 800
-    /// Plays on, and takes pictures at these times after a change.
-    func pictures(_ name: String, at times: [Double], _ change: (inout StageInput) -> Void) throws {
-        change(&stage.input)
-        var now = 0.0
-        for time in times {
-            for _ in 0..<Int(((time - now) * Rehearsal.rate).rounded()) {
-                stage.advance(to: beat)
-                beat += beatsPerFrame
-            }
-            now = time
-            stage.draw()
-            taken += 1
-            try stage.save(URL(filePath: arguments[1]).appending(path: String(format: "%02d-%@-%.2f.png", taken, name, time)))
-        }
-    }
+    var reel = try Reel(width: number(2), height: number(3), folder: arguments[1])
     func open(_ lane: Lane) -> StageInput.OpenTrack? { played.song.tracks[lane].map { StageInput.OpenTrack(lane: lane, rows: NoteRows(for: $0, on: lane)) } }
-    try pictures("ring", at: [3]) { _ in }
-    try pictures("unrolling", at: [0.15, 0.3, 0.45, 0.6, 0.8, 1.1, 3]) { $0.view = .timeline }
-    try pictures("piano", at: [0.2, 2]) { $0.open = open(.piano) }
-    try pictures("drums", at: [0.2, 2]) { $0.open = open(.drums) }
-    try pictures("lead", at: [2]) { $0.open = open(.lead) }
-    try pictures("closed", at: [2]) { $0.open = nil }
-    try pictures("agent", at: [1]) { $0.attention = .agent(.bass) }
-    try pictures("back", at: [0.2, 0.4, 0.7, 1.2, 3]) { ($0.attention, $0.view) = (.music, .ring) }
+    try reel.pictures("ring", at: [3]) { _ in }
+    try reel.pictures("unrolling", at: [0.15, 0.3, 0.45, 0.6, 0.8, 1.1, 3]) { $0.view = .timeline }
+    try reel.pictures("piano", at: [0.2, 2]) { $0.open = open(.piano) }
+    try reel.pictures("drums", at: [0.2, 2]) { $0.open = open(.drums) }
+    try reel.pictures("lead", at: [2]) { $0.open = open(.lead) }
+    try reel.pictures("closed", at: [2]) { $0.open = nil }
+    try reel.pictures("agent", at: [1]) { $0.attention = .agent(.bass) }
+    try reel.pictures("back", at: [0.2, 0.4, 0.7, 1.2, 3]) { ($0.attention, $0.view) = (.music, .ring) }
+
+case "wall":
+    var reel = try Reel(width: number(2), height: number(3), folder: arguments[1])
+    let hung = Corners(CGRect(x: 0.267, y: 0.116, width: 0.466, height: 0.42))
+    try reel.pictures("ring", at: [3]) { _ in }
+    try reel.pictures("room", at: [0.1, 0.2, 0.35, 0.5, 0.8, 3]) { ($0.wall, $0.hasRoom) = (hung, true) }
+    try reel.pictures("bright", at: [1]) { $0.brightness = 1.8 }
+    try reel.pictures("talking", at: [2]) { ($0.brightness, $0.attention) = (1, .voice) }
+    try reel.pictures("back", at: [0.2, 0.5, 3]) { ($0.attention, $0.wall) = (.music, nil) }
+
+    var projector = try Reel(width: number(2), height: number(3), folder: arguments[1] + "/projector")
+    let crooked = Corners.full.moving(.topLeft, to: [0.12, 0.05]).moving(.topRight, to: [0.93, 0.16]).moving(.bottomRight, to: [0.97, 0.86]).moving(.bottomLeft, to: [0.06, 0.97])
+    try projector.pictures("full", at: [3]) { $0.wall = .full }
+    try projector.pictures("crooked", at: [1]) { $0.wall = crooked }
+    try projector.pictures("talking", at: [2]) { $0.attention = .voice }
 
 case "hear":
     for path in arguments.dropFirst() {
@@ -263,5 +293,5 @@ case "sound":
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
-    fail("Use: helium-lab frames | idle | speed | poses | timeline | sound | hear | hum")
+    fail("Use: helium-lab frames | idle | speed | poses | timeline | wall | sound | hear | hum")
 }
