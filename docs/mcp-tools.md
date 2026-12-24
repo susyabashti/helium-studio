@@ -42,7 +42,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
 | `tempo_set` | `bpm` | Changes the speed |
 | `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
-| `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `project` puts the ring on a second screen or takes it off. It changes nothing in the song |
+| `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
 | `vocals_record` | optional `track` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |

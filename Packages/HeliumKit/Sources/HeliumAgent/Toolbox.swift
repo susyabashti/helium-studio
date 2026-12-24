@@ -494,16 +494,22 @@ extension Tools {
     private static func stageSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let open = try arguments.text("track").map { try find($0, in: desk.session.song) }, view = try arguments.text("view") ?? open.map { _ in "studio" }
         let brightness = try arguments.number("brightness", in: 0.4...1.8), motion = try arguments.number("motion", in: 0...1.5), project = try arguments.flag("project")
+        let look = try look(arguments, after: desk.look)
         guard [nil, "stage", "studio", "projector"].contains(view) else { throw Refusal("view should be stage, studio or projector.") }
         guard open == nil || view == "studio" else { throw Refusal("A track opens in the studio, so leave out view or set it to studio.") }
-        guard view != nil || project != nil || brightness != nil || motion != nil else { throw Refusal("Say what to change: view, track, project, brightness or motion.") }
+        guard view != nil || look != nil || project != nil || brightness != nil || motion != nil else { throw Refusal("Say what to change: view, track, look, project, brightness or motion.") }
 
         var done: [String] = []
         if let project {
             guard let screen = desk.project(project) else {
                 throw Refusal("This Mac has no second screen right now. The person can connect a projector with a cable, or with AirPlay in Control Center, and then ask again.")
             }
-            done.append(project ? "The ring is on \(screen) now." : "The ring is off the wall.")
+            let shown = look ?? desk.look, picture = shown == .ring ? "The ring" : shown.name
+            done.append(project ? "\(picture) is on \(screen) now." : "\(picture) is off the wall.")
+        }
+        if let look {
+            desk.show(look)
+            done.append("The look is \(look.name) now.")
         }
         switch view {
         case "stage":
@@ -522,6 +528,15 @@ extension Tools {
             done.append("On the wall, " + [brightness.map { "brightness is \($0.plain)" }, motion.map { "motion is \($0.plain)" }].compactMap(\.self).joined(separator: " and ") + " now.")
         }
         return done.joined(separator: " ")
+    }
+
+    /// One by name, or the one next to it.
+    private static func look(_ arguments: Arguments, after now: Look) throws -> Look? {
+        switch try arguments.text("look").map(Arguments.simple) {
+        case "next": now.next()
+        case "previous": now.next(-1)
+        default: try arguments.choice("look", Look.self)
+        }
     }
 
     @MainActor

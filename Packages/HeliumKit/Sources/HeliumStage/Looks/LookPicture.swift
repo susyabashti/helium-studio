@@ -18,6 +18,8 @@ struct Finish {
 enum LookPicture {
     /// The frame itself holds the ring.
     case ring
+    case orb(OrbPicture)
+    case aurora(AuroraPicture)
     case bloom(BloomPicture)
     case pixel(PixelPicture)
     case cell(CellPicture)
@@ -26,6 +28,8 @@ enum LookPicture {
     var finish: Finish {
         switch self {
         case .ring: .ring
+        case .orb: OrbLook.finish
+        case .aurora: AuroraLook.finish
         case .bloom: BloomLook.finish
         case .pixel: PixelLook.finish
         case .cell: CellLook.finish
@@ -38,11 +42,13 @@ extension Look {
     /// The middle of the room it leaves for words, and how far that goes to each side, in points. The ring has a layout of its own.
     func words(in size: SIMD2<Double>, onWall: Bool) -> (middle: SIMD2<Double>, radius: Double)? {
         switch self {
+        case .ring: nil
+        case .orb: OrbLook.words(in: size, onWall: onWall)
+        case .aurora: AuroraLook.words(in: size, onWall: onWall)
         case .bloom: BloomLook.words(in: size, onWall: onWall)
         case .pixel: PixelLook.words(in: size, onWall: onWall)
         case .cell: CellLook.words(in: size, onWall: onWall)
         case .dream: DreamLook.words(in: size, onWall: onWall)
-        default: nil
         }
     }
 }

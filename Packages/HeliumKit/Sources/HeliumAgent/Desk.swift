@@ -55,6 +55,10 @@ public protocol Desk: AnyObject {
     func showStudio(opening lane: Lane?)
     /// Shows the picture on a wall, where the person can fit it to the real one.
     func showProjector()
+    /// How the song is drawn.
+    var look: Look { get }
+    /// Draws it another way, in the window and on the wall, where the person can see it.
+    func show(_ look: Look)
     /// Throws the ring on the projector, or takes it off. Answers with the name of the screen, or nil if there is no second one.
     func project(_ isOn: Bool) -> String?
     /// How bright the picture on the wall is and how much it moves. 1 is as designed, and nil leaves it as it is.

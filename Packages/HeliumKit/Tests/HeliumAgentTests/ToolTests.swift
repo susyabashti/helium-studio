@@ -54,6 +54,8 @@ final class TestDesk: Desk {
     func showStage() { shown = nil }
     func showStudio(opening lane: Lane?) { shown = lane.map { [$0] } ?? [] }
     func showProjector() { isFitting = true }
+    var look = Look.ring
+    func show(_ look: Look) { self.look = look }
     /// The second screen, what is set for it, and whether the ring is on it.
     var screen: String?
     var isFitting = false, isProjecting = false, wall = [1.0, 1.0]
@@ -102,6 +104,18 @@ struct ToolTests {
         refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
         refuse("stage_set", #"{"view":"stage","track":"bass"}"#, "opens in the studio")
         refuse("stage_set", "{}", "Say what to change")
+    }
+
+    @Test func theLookIsNotPartOfTheSongEither() {
+        #expect(succeed("stage_set", #"{"look":"aurora"}"#) == "The look is Aurora now." && desk.look == .aurora)
+        #expect(succeed("stage_set", #"{"look":"Next"}"#) == "The look is Bloom now.")
+        #expect(succeed("stage_set", #"{"look":"previous","view":"stage"}"#) == "The look is Aurora now. They see the stage now.")
+        refuse("stage_set", #"{"look":"disco ball"}"#, "ring, orb, aurora")
+        refuse("stage_set", #"{"look":"orb","project":true}"#, "AirPlay")
+        #expect(desk.look == .aurora && desk.session.steps.isEmpty)
+        desk.screen = "Living Room"
+        #expect(succeed("stage_set", #"{"look":"orb","project":true}"#) == "Orb is on Living Room now. The look is Orb now." && desk.look == .orb)
+        for look in Look.allCases { #expect(Tools.all.first { $0.name == "stage_set" }?.about.contains("\n- \(look.rawValue): ") == true) }
     }
 
     @Test func theRingGoesOnTheWallOfWhoeverHasOne() {

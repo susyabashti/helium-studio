@@ -104,7 +104,7 @@ struct ContentView: View {
     private var picture: some View {
         Stage(studio: studio, input: input)
             .overlay { room }
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, wall: isRoom ? wall : nil) }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, look: studio.look, wall: isRoom ? wall : nil) }
             .overlay { timeline }
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 size = $0

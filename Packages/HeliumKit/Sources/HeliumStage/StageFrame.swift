@@ -1,3 +1,4 @@
+import HeliumSong
 import HeliumStageTypes
 import simd
 

@@ -454,6 +454,13 @@ func smooth(_ from: Double, _ to: Double, _ x: Double) -> Double {
     return way * way * (3 - 2 * way)
 }
 
+/// Two shapes flow into each other where they are closer than `reach`. The same as `joined` in the shaders.
+func joined(_ one: Double, _ other: Double, _ reach: Double) -> Double {
+    guard reach > 1e-5 else { return min(one, other) }
+    let near = max(reach - abs(one - other), 0) / reach
+    return min(one, other) - near * near * reach * 0.25
+}
+
 /// From 0 to 1 the way a thing with weight arrives: quick, a little too far, and back. `age` is in seconds or beats.
 func land(_ age: Double, speed: Double = 8, damping: Double = 0.6) -> Double {
     guard age > 0 else { return 0 }

@@ -42,7 +42,7 @@ final class Keys {
             guard press != nil else { return false }
             release()
             return true
-        case (.keyDown, _) where event.window is PlugInPanel:
+        case (.keyDown, _) where event.window is PlugInPanel || event.window?.isSettings == true:
             return false                                                       // Space still plays, as in any studio
         case (.keyDown, 53) where isOnStage(event):
             if conversation.isListening {

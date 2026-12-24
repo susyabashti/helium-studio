@@ -44,6 +44,7 @@ public enum Phrases {
         var size = Size.plain
         var voice: Voice?
         var place: Place?
+        var look: Look?
     }
 
     /// Where in a song: the section that plays, another one, or one of the times that it comes.
@@ -54,8 +55,8 @@ public enum Phrases {
     private typealias Meaning = @Sendable (Match, Session) -> Order?
 
     /// `a|b` is one word or the other, and `a?` may be missing. TRACK is any name of a track, NUMBER a number, VOICE one that
-    /// a recording can be turned into, PLACE a section such as "second verse" or "this part", and SOME may be words such as
-    /// "a little" or "much". "The" is never heard.
+    /// a recording can be turned into, PLACE a section such as "second verse" or "this part", LOOK one that the stage can have,
+    /// and SOME may be words such as "a little" or "much". "The" is never heard.
     private static let phrases: [(Meaning, [String])] = [
         (neverMind, ["never mind", "nevermind|cancel", "cancel|forget|scratch it|that"]),
         (anotherVoice, openings(["record|sing|add a? another|second|backing voice|vocal|vocals|singer"])),
@@ -94,7 +95,8 @@ public enum Phrases {
         (undo, ["undo it|that?", "undo last one|step|change|thing", "take it|that back", "go back"]),
         (redo, ["redo it|that?", "put|bring it|that back"]),
         (showStudio, ["show|open me? timeline|studio|tracks|notes", "go|switch|take me? back? to timeline|studio|tracks", "timeline|studio view?"]),
-        (showStage, ["show|open me? ring|stage|visualizer", "go|switch|take me? back? to ring|stage|visualizer", "close timeline|studio", "ring|stage view?"]),
+        (showStage, ["show|open me? stage|visualizer", "go|switch|take me? back? to stage|visualizer", "close timeline|studio", "stage view?"]),
+        (showRing, ["show|open me? ring", "go|switch|take me? back? to ring", "ring view?"]),
         (showProjector, ["show|open me? projector", "go|switch|take me? back? to projector", "projector view?"]),
         (project, [
             "project it|this|song|ring|stage?", "start projecting|projector", "turn|switch on projector", "turn|switch projector on", "projector on",
@@ -104,6 +106,12 @@ public enum Phrases {
             "stop projecting|projector", "turn|switch off projector", "turn|switch projector off", "projector off", "take it|this|song|ring|stage off my? wall|projector|tv|television",
         ]),
         (openTrack, ["show|open|edit me?", "let me see|edit"].flatMap { ["\($0) TRACK track|notes?", "\($0) notes of|in|for TRACK"] }),
+        (showLook, [
+            "show|use|try|give me? LOOK look?", "let me see LOOK look?", "go|switch|change|take me? back? to a|an? LOOK look?", "bring back LOOK look?", "LOOK look?",
+            "make|turn|change|switch it|look|stage|visualizer to|into? a|an? LOOK look?",
+        ]),
+        (nextLook, ["next|another|different look|visualizer", "show|use|try|give me? a? next|another|different|new look|visualizer", "go|switch|change to? a? next|another|different|new? look|visualizer"]),
+        (lastLook, ["previous|last look|visualizer", "show|use|try|give me? previous|last look|visualizer", "go|switch|change|take me? back? to? previous|last look|visualizer"]),
         (faster, ["SOME faster|quicker", "make|play|take it|song? SOME faster|quicker SOME", "speed it|song? up SOME"]),
         (slower, ["SOME slower", "make|play|take it|song? SOME slower SOME", "slow it|song? down SOME"]),
         (tempo, [
@@ -208,6 +216,12 @@ public enum Phrases {
         { _, _ in .use(tool: "stage_set", ["view": .text(name)]) }
     }
 
+    /// The first look, and the place where it is.
+    private static let showRing: Meaning = { _, _ in .use(tool: "stage_set", ["view": "stage", "look": "ring"]) }
+    private static let showLook: Meaning = { match, _ in match.look.map { .use(tool: "stage_set", ["look": .text($0.rawValue)]) } }
+    private static let nextLook: Meaning = { _, _ in .use(tool: "stage_set", ["look": "next"]) }
+    private static let lastLook: Meaning = { _, _ in .use(tool: "stage_set", ["look": "previous"]) }
+
     private static let openTrack: Meaning = { match, _ in
         match.track.map { .use(tool: "stage_set", ["view": "studio", "track": .text($0.name)]) }
     }
@@ -306,6 +320,12 @@ public enum Phrases {
                 match.place = place
                 if let found = Self.match(words.dropFirst(count), rest, in: session, so: match) { return found }
             }
+        case "LOOK":
+            for (name, look) in looks where words.starts(with: name) {
+                var match = far
+                match.look = look
+                if let found = Self.match(words.dropFirst(name.count), rest, in: session, so: match) { return found }
+            }
         case "SOME":
             for (amount, size) in amounts where words.starts(with: amount) {
                 var match = far
@@ -329,6 +349,8 @@ public enum Phrases {
         ("choir crowd", .choir), ("harmony harmonies", .harmony), ("robot robotic vocoder", .robot), ("whisper whispering whispered", .whisper),
     ].flatMap { names, voice in names.split(separator: " ").map { ([String($0)], voice) } } + [(["auto", "tuned"], .tuned), (["auto", "tune"], .tuned)]
 
+    private static let looks: [([String], Look)] = Look.allCases.map { ([$0.rawValue], $0) } + [(["cells"], .cell), (["pixels"], .pixel), (["pixel", "art"], .pixel), (["northern", "lights"], .aurora)]
+
     /// Puts the words right that sound like something else, and hardly ever mean that in a studio.
     static func corrected(_ sentence: String) -> String {
         let known = ["base": "bass", "bases": "bass", "baseline": "bass line", "cords": "chords", "cord": "chord"]
@@ -343,7 +365,7 @@ public enum Phrases {
     public static func expected(in form: SongForm) -> [String] {
         let song = form.sections[0].loop
         let words = ["verse", "chorus", "pre-chorus", "intro", "outro", "bridge", "bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector", "vocals", "vocoder", "auto-tune", "choir", "harmony"]
-        return words + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name } + form.sections.map(\.name)
+        return words + Look.allCases.map(\.name) + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name } + form.sections.map(\.name)
     }
 
     /// Nobody ends a sentence on its last word. “On”, “in” and “more” are not among these, because people do end on them.

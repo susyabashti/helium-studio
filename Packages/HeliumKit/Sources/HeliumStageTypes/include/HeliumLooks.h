@@ -178,4 +178,130 @@ typedef struct {
     int sparkCount, sprayCount, lineCount;
 } DreamUniforms;
 
+// MARK: - Orb
+
+enum { OrbSurfaceSize = 384, OrbRoomSize = 192 };       // how wide the faces of its two cubes are
+enum { OrbRings = 150, OrbRound = 300 };                // the points of the drop, from behind its rim to the front, and around
+enum { OrbFoldCount = 4, OrbTouchCount = 8, OrbLampCount = 16, OrbPuffCount = 16, OrbGrainCount = 2600 };
+
+/// One of the slow waves that bend the silk on the surface.
+typedef struct {
+    simd_float3x3 turn;                     // which way it runs, and how fine it is
+    simd_float3 shift;                      // how far it has come
+    float strength;
+} OrbFold;
+
+/// A ring that spreads over the surface from where something touched it.
+typedef struct {
+    simd_float3 from;
+    float reach, height, width;             // reach and width are angles
+} OrbTouch;
+
+/// A lamp in the room, a rectangle of light. One way points to its middle, and the others along its sides.
+typedef struct {
+    simd_float3 way, side, up;
+    simd_float3 color;
+    simd_float2 size, soft;                 // half of its width and height, and how softly it ends there
+} OrbLamp;
+
+/// A hoop of light behind the drop. Its sizes are angles.
+typedef struct {
+    simd_float3 color;
+    simd_float3 waves;                      // how far the three waves in it have come
+    float reach, width, soft, tremble;
+} OrbHoop;
+
+/// One grain of the dust around the rim.
+typedef struct {
+    float angle, away, depth, size;         // where it floats, seen from the drop, whose radius is 1
+    simd_float3 chance;                     // what makes it different from the others, from 0 to 1
+    int puff;                               // which puff lets it go. One without is never let go
+} OrbGrain;
+
+/// The drop has a radius of 1. It is drawn into a picture of its own first.
+typedef struct {
+    simd_float2 size;                       // of the whole picture, in pixels
+    simd_float2 middle, radius;             // of the drop there
+    simd_float2 corner, extent;             // where its own picture begins, and how large that is
+
+    OrbFold folds[OrbFoldCount];
+    OrbTouch touches[OrbTouchCount];
+    simd_float3 flow;                       // how far the large folds and the two finer pleats along them have come
+    float folded;                           // how deep they are
+    float clear;                            // how smooth the front is, where words are
+    float beat, climb;                      // the waves that kicks send up: how high they are, and how far they have come
+    simd_float2 wobble;
+    float voice, tremor;                    // the same for somebody's voice
+    simd_float4 lean;                       // which way the bass pulls the drop, and how much
+
+    OrbLamp lamps[OrbLampCount];
+    OrbHoop hoops[2];                       // the light of the house, and the light of a voice
+
+    float sung[LookLineCount];              // how much each line sounds where the song is now
+    simd_float2 puffs[OrbPuffCount];        // how far they blow the dust out, and how bright it gets
+    float dust, shine, time;
+    int touchCount, lampCount, lineCount;
+} OrbUniforms;
+
+// MARK: - Aurora
+
+#define AURORA_REACH 4.6f                               // seconds from the middle of the curtain to its ends
+#define AURORA_TALL 1.3f                                // how high it is
+#define AURORA_LONG 6.0f                                // and how long each half of it, along the cloth
+
+/// The picture in the water is only drawn where the water can show it, plus a margin below the frame, so nothing is cut off there.
+/// These are parts of the height of the whole picture.
+#define AURORA_BELOW_FROM -0.12f
+#define AURORA_BELOW_TALL 0.58f
+
+enum { AuroraLightWidth = 1024, AuroraLightHeight = 256 };  // the light on the cloth: across is time, and up is pitch
+enum { AuroraRaysWidth = 2048, AuroraRaysHeight = 32 };
+enum { AuroraStripCount = 1280, AuroraRows = 14 };      // the cloth is made of strips
+enum { AuroraSheetCount = 4, AuroraRingCount = 16, AuroraVoiceLength = 260 };
+
+/// A note as light on the cloth.
+typedef struct {
+    simd_float3 color, cooled;              // where it begins, and on its way up
+    float age, length;                      // seconds since it was struck, and for how long it is held
+    float height, tail;                     // where it begins, and how tall its rays are
+    float flash;                            // how much brighter it is while it is struck
+    float rise, fall;                       // how many seconds it takes to come and to go
+    float held;                             // how much it gives way while it is held, from 0 to 1
+} AuroraNote;
+
+/// An edge between two strips of cloth. It stands on the water in one place and leans to another. The third number is the way it faces.
+typedef struct {
+    simd_float3 foot, top;
+} AuroraEdge;
+
+/// The cloth hangs in a few layers, one behind the other.
+typedef struct {
+    float forward, back, up;                // where it hangs
+    float light, soft;                      // how bright, and how much the notes on it melt into each other
+    float late;                             // how far behind the music it is, as a part of its length
+    float lines, agent;                     // how much there is of melodies, and of the light of the agent
+} AuroraSheet;
+
+typedef struct {
+    simd_float3 eye;
+    simd_float2 facing;                     // the sine and the cosine of the way it looks
+    simd_float2 lens;                       // how far it sees to the side and up, at a distance of 1
+    float raised;                           // how far the lens is shifted up
+    float isBelow;                          // 1 for the picture in the water
+
+    AuroraSheet sheets[AuroraSheetCount];
+    simd_float3 cool;                       // the cloth has a little light of its own
+    simd_float2 wander;                     // how far the two sets of rays have moved along it
+    float loop;                             // how many seconds a melody takes
+    float open, edge;                       // how far it is drawn aside, and how softly it ends there
+    float head;                             // where the light of the agent is
+
+    simd_float3 hums;                       // the three waves in the voice between its halves
+    float loud, wide, voice;                // how high they go, how far to each side, and how bright
+
+    simd_float3 ripples;                    // how far the ripples on the water have come
+    simd_float4 rings[AuroraRingCount];     // how far out, how strong, and where
+    int ringCount, lineCount;
+} AuroraUniforms;
+
 #endif

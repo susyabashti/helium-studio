@@ -5,6 +5,7 @@
 // helium-lab timeline <folder> <width> <height>                      the ring unrolls into the timeline, and tracks open there
 // helium-lab sing <folder> <width> <height>                          somebody sings, and turns into other people
 // helium-lab wall <folder> <width> <height>                          the picture moves to a wall, and what a projector gets
+// helium-lab covers <folder>                                         the small pictures of all looks, for the settings of the app
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab mix <file.wav or file.m4a>                              the whole song, as the app exports it
 // helium-lab file <recording> <folder>                               what there is to know about a sound file, and how it goes with the song
@@ -33,7 +34,7 @@ while given.count > 1, ["--song", "--look", "--view"].contains(given[0]) {
 }
 let arguments = given
 let played = chosen["--song"].map(song) ?? DiscoSession.session
-let look = chosen["--look"].map(called) ?? .ring
+let chosenLook = chosen["--look"].map(called) ?? .ring
 let view = chosen["--view"] == "timeline" ? StageInput.View.timeline : .ring
 
 func fail(_ message: String) -> Never {
@@ -65,7 +66,7 @@ struct Rehearsal {
     var input = StageInput()
     let size: SIMD2<Double>
 
-    init(width: Int, height: Int) throws {
+    init(width: Int, height: Int, look: Look = chosenLook) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
         renderer = try StageRenderer(device: device)
         try renderer.prepare(look)
@@ -94,7 +95,8 @@ struct Rehearsal {
         renderer.draw(director.frame, to: texture)
     }
 
-    func save(_ url: URL) throws {
+    /// `finish` can still change the picture, for example cut out a part of it.
+    func save(_ url: URL, _ finish: (CIImage) -> CIImage = { $0 }) throws {
         renderer.finishDrawing()
         let row = texture.width * 8
         var pixels = Data(count: row * texture.height)
@@ -102,7 +104,7 @@ struct Rehearsal {
             texture.getBytes($0.baseAddress!, bytesPerRow: row, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
         }
         let image = CIImage(bitmapData: pixels, bytesPerRow: row, size: size.cgSize, format: .RGBAh, colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
-        try CIContext().writePNGRepresentation(of: image, to: url, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
+        try CIContext().writePNGRepresentation(of: finish(image), to: url, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!)
         print(url.path)
     }
 }
@@ -161,6 +163,38 @@ case "frames":
         }
         stage.draw()
         try stage.save(URL(filePath: arguments[1]).appending(path: "beat-\(wanted.formatted(.number.grouping(.never))).png"))
+    }
+
+case "covers":
+    /// A look at one of its best moments: which part of the picture to cut out, as shares of its size from the top left corner, and how bright.
+    struct Cover {
+        var look: Look
+        var beat: Double, middle: SIMD2<Double>, side: Double
+        var brightness = 1.0
+    }
+    let covers = [
+        Cover(look: .ring, beat: 124.2, middle: [0.5, 0.515], side: 0.88, brightness: 1.7),
+        Cover(look: .orb, beat: 117.2, middle: [0.5, 0.475], side: 0.80),
+        Cover(look: .aurora, beat: 119.2, middle: [0.5, 0.46], side: 0.92, brightness: 1.25),
+        Cover(look: .bloom, beat: 122.3, middle: [0.5, 0.47], side: 0.90),
+        Cover(look: .cell, beat: 115.2, middle: [0.505, 0.49], side: 0.80),
+        Cover(look: .pixel, beat: 122.3, middle: [0.5, 0.60], side: 0.76),
+        Cover(look: .dream, beat: 124.4, middle: [0.5, 0.485], side: 0.94),
+    ]
+    let size = 1200.0, small = 240.0
+    for cover in covers {
+        var stage = try Rehearsal(width: Int(size), height: Int(size), look: cover.look)
+        stage.input.arrangement = session
+        stage.input.isIdle = false
+        (stage.input.scale, stage.input.brightness) = (2, cover.brightness)
+        for beat in stride(from: cover.beat - 12, through: cover.beat, by: beatsPerFrame) { stage.advance(to: beat) }
+        stage.draw()
+        let side = cover.side * size, corner = (cover.middle * size - side / 2).clamped(lowerBound: [0, 0], upperBound: [size - side, size - side])
+        try stage.save(URL(filePath: arguments[1]).appending(path: "\(cover.look.rawValue).png")) {
+            $0.transformed(by: CGAffineTransform(translationX: -corner.x, y: corner.y + side - size)).clampedToExtent()
+                .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: small / side])
+                .cropped(to: CGRect(x: 0, y: 0, width: small, height: small))
+        }
     }
 
 case "idle":

@@ -267,7 +267,7 @@ struct LookDirectorTests {
     private static let width = 640, height = 400
 
     /// Every look has light in the middle, and never loses a number on the way.
-    @Test(arguments: [Look.bloom, .cell, .pixel, .dream]) func aLookIsAPicture(look: Look) throws {
+    @Test(arguments: Look.allCases) func aLookIsAPicture(look: Look) throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
         descriptor.usage = .renderTarget
