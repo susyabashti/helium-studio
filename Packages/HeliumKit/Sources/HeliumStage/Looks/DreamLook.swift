@@ -17,7 +17,7 @@ struct DreamLook {
 
     private var time = 0.0
     private var listen = Ease(), think = Ease(), level = Ease(), chord = Ease(), bass = Ease(), push = Ease(), open = Ease(), turn = Ease()
-    private var wire = [Ease(), Ease(), Ease()]
+    private var wire = Eases()
     private var drops: [Int: Drop] = [:], veil = Veil()
     /// How often the piano has been struck, and the last time.
     private var strikes = 0, strike: Int?
@@ -120,8 +120,8 @@ struct DreamLook {
         uniforms.rim = Float(mix(2.9, 2.6, listen) - 0.80 * kick * move)
 
         // Light in the channels, in the colour of the bass, and white from every clap.
-        let color = low.hits.first.map { hue(of: $0.pitch) } ?? [0.045, 0.15, 1], strength = 0.18 + 1.15 * bass + 1.3 * clap
-        for part in 0..<3 { uniforms.wire[part] = Float(mix(wire[part].glow(to: Double(color[part]), speed: 14, in: moment), 1, 0.14 + 0.5 * clap) * strength) }
+        let color = wire.glow(to: low.hits.first.map { hue(of: $0.pitch) } ?? [0.045, 0.15, 1], speed: 14, in: moment)
+        uniforms.wire = mix(color, [1, 1, 1], 0.14 + 0.5 * clap) * Float(0.18 + 1.15 * bass + 1.3 * clap)
 
         // The arpeggio lights cells, once round every bar. A press lights one too.
         var sparks = moment[.arpeggio].hits.filter { $0.age < 2.6 }.map { hit in

@@ -95,13 +95,13 @@ struct ChordTests {
 /// The demo's chords at every picture of a song, without anything else that plays.
 private struct Rehearsal {
     var moment = LookMoment()
-    let track: ChordTrack
 
     init(from beat: Double = 0) throws {
-        let chords = ChordShape.all(in: try #require(DiscoSession.session.song.tracks[.chords]).notes)
-        track = try #require(ChordTrack(.chords, chords, arrival: 0, presence: 1))
-        (moment.beat, moment.seconds, moment.chords) = (beat, 1 / 60, track)
+        (moment.beat, moment.seconds) = (beat, 1 / 60)
+        change(to: ChordShape.all(in: try #require(DiscoSession.session.song.tracks[.chords]).notes))
     }
+
+    mutating func change(to chords: [ChordShape]) { moment.chords = ChordTrack(.chords, chords, arrival: 0, presence: 1) }
 
     mutating func play(seconds: Double, _ each: (LookMoment) -> Void) {
         for _ in 0..<Int((seconds * 60).rounded()) {
@@ -125,6 +125,46 @@ struct LookShapeTests {
             }
         }
         #expect(Set(born.values) == [5, 7, 8])
+    }
+
+    /// Whichever chords come, and even if they take over in the middle of another one, no cell is suddenly somewhere else.
+    @Test func cellsMoveWithoutAJump() throws {
+        var song = try Rehearsal(), look = CellLook(), last: [GlassCell] = [], most = 0
+        // The longest way from one picture to the next, and the largest changes in size, color and share.
+        var step: Float = 0, growth: Float = 0, turn: Float = 0, shift: Float = 0
+        func watch(_ moment: LookMoment) {
+            let list = look.picture(of: moment).uniforms.cells, cells = [list.0, list.1, list.2, list.3]
+            for (now, before) in zip(cells, last) {
+                // One that wasn't there comes out of another one.
+                if now.radius > 0, let from = before.radius > 0 ? before : last.filter({ $0.radius > 0 }).min(by: { distance($0.middle, now.middle) < distance($1.middle, now.middle) }) {
+                    (step, growth) = (max(step, distance(from.middle, now.middle)), max(growth, abs(from.radius - now.radius)))
+                }
+                (step, turn, shift) = (max(step, distance(before.lamp, now.lamp)), max(turn, distance(before.color, now.color)), max(shift, abs(before.share - now.share)))
+            }
+            (last, most) = (cells, max(most, cells.filter { $0.radius > 0 }.count))
+        }
+        song.play(seconds: 9.5, watch)
+        #expect(most == 4 && step < 0.35 && growth < 0.1 && turn < 0.2 && shift < 0.2, "\(most) cells, \(step), \(growth), \(turn), \(shift)")
+        // Quick chords move faster.
+        func chords(_ all: [(Double, [Int])]) -> [ChordShape] { ChordShape.all(in: all.flatMap { chord in chord.1.map { Note(beat: chord.0, length: 1, pitch: $0) } }) }
+        song.change(to: chords([(0, [60, 67]), (6, [57, 60, 64]), (7, [55, 59, 62, 65]), (8, [60, 64, 67]), (12, [50, 53, 57, 61, 64])]))
+        song.play(seconds: 9, watch)
+        // Without chords it is one drop.
+        song.moment.chords = nil
+        song.play(seconds: 2, watch)
+        #expect(last.filter { $0.radius > 0 }.count == 1)
+        #expect(step < 0.55 && growth < 0.15 && turn < 0.2 && shift < 0.2, "\(step), \(growth), \(turn), \(shift)")
+    }
+
+    /// Dm7 and Fmaj7 have three notes in common. They stay where they are, and so do their colours.
+    @Test func aNoteKeepsItsCell() throws {
+        var song = try Rehearsal(), look = CellLook(), colors: [[SIMD3<Float>]] = []
+        song.play(seconds: 5) { moment in
+            let list = look.picture(of: moment).uniforms.cells
+            if [4.0, 10].contains(where: { abs($0 - moment.beat) < 0.017 }) { colors.append([list.0.color, list.1.color, list.2.color, list.3.color]) }
+        }
+        #expect(colors.count == 2 && zip(colors[0], colors[1]).filter { distance($0, $1) < 0.01 }.count == 3)
+        #expect(Set(colors[0]).count == 4)
     }
 
     /// With less motion asked for, one chord goes out before the next one is to be seen, and quick ones are left out.
@@ -227,7 +267,7 @@ struct LookDirectorTests {
     private static let width = 640, height = 400
 
     /// Every look has light in the middle, and never loses a number on the way.
-    @Test(arguments: [Look.bloom, .pixel, .dream]) func aLookIsAPicture(look: Look) throws {
+    @Test(arguments: [Look.bloom, .cell, .pixel, .dream]) func aLookIsAPicture(look: Look) throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
         descriptor.usage = .renderTarget

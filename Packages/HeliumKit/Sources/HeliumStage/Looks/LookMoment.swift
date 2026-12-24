@@ -105,7 +105,7 @@ struct Hit {
     }
 }
 
-private extension Drum {
+extension Drum {
     var beat: Hit.Beat {
         switch self {
         case .kick, .tom: .kick
@@ -206,13 +206,13 @@ struct HeardLine {
         var ages = [Double](repeating: 0, count: count), lit = ages.map { Float($0) }
         for index in 0..<count {
             ages[index] = (moment.beat - Double(index) / Double(count) * Song.beats).wrapped(to: Song.beats) / moment.beatsPerSecond
-            lit[index] = ages[index] > written ? 0 : melody.sung[index]
+            lit[index] = melody.sung[index] * Float(min(max((written - ages[index]) * 6, 0), 1))
         }
-        let sung = lit
         Self.soften(&heights, reach: 15)
         Self.soften(&lit, reach: 9)
         points = (0..<count).map { index in
-            let age = ages[index], on = Double(sung[index] * lit[index])
+            // Where somebody starts or stops singing, half of it is left after softening. There the light is down to nothing.
+            let age = ages[index], on = smooth(0.45, 0.95, Double(lit[index]))
             return StagePathPoint(
                 height: heights[index],
                 light: Float(on * (0.052 + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * live * share)),
@@ -262,7 +262,8 @@ struct ChordShape: Equatable {
         seventh = tones.contains(10) ? 10 : tones.contains(11) ? 11 : 0
     }
 
-    private var tones: Set<Int> { Set(pitches.map { $0 % 12 }) }
+    /// Its notes without their octaves, from 0 for C.
+    var tones: Set<Int> { Set(pitches.map { $0 % 12 }) }
 
     /// All the chords in a track. Notes that start together are a chord, and a single one in between belongs to the chord before it.
     /// So does a chord that is over within a beat, first of all one between the beats. A lively piano would never let a shape come to
@@ -307,6 +308,9 @@ struct ChordShape: Equatable {
     }
 
     private func isLike(_ other: ChordShape) -> Bool { root == other.root && tones == other.tones }
+
+    /// The same chord in the same place, even if it lasts longer now, or not as long.
+    func isStill(_ other: ChordShape?) -> Bool { other.map { beat == $0.beat && isLike($0) } ?? false }
 }
 
 /// The chord at one moment, and its neighbours.
@@ -317,10 +321,11 @@ struct ChordMoment {
     /// Beats since it began, and until the next one.
     var age, left: Double
 
-    /// Seconds since it began, for a change that takes this long. If the chord is over sooner, time runs faster, so no shape is cut short.
-    func age(for change: Double, in moment: LookMoment) -> Double {
-        age * moment.secondsPerBeat * max(1, change / (now.length * moment.secondsPerBeat * 0.96))
-    }
+    /// How much faster time has to run for a change that takes this long, in seconds. If the chord is over sooner, no shape is cut short.
+    func haste(for change: Double, in moment: LookMoment) -> Double { max(1, change / (now.length * moment.secondsPerBeat * 0.96)) }
+
+    /// Seconds since it began, for a change that takes this long.
+    func age(for change: Double, in moment: LookMoment) -> Double { age * moment.secondsPerBeat * haste(for: change, in: moment) }
 }
 
 /// A form that gives way to another one with every chord.
@@ -339,7 +344,7 @@ struct Turn<Form> {
             (self.forms, last) = ((chord.map { form($0.now) } ?? rest, chord?.last.map(form) ?? rest), chord?.now)
             return (self.forms!.now, self.forms!.before, played)
         }
-        if chord?.now != last || played < before - 0.05 {
+        if !(chord.map { $0.now.isStill(last) } ?? (last == nil)) || played < before - 0.05 {
             (self.forms, last) = ((chord.map { form($0.now) } ?? rest, forms.now), chord?.now)
             late = max(played - moment.seconds * 2, 0)
         }
@@ -358,8 +363,8 @@ struct Veil {
             shown = .some(chord?.now)
             return (chord?.now, light)
         }
-        let isQuick = chord.map { $0.now.length * moment.secondsPerBeat < 1.6 } ?? false
-        if old != chord?.now, !isQuick || old == nil {
+        let isQuick = chord.map { $0.now.length * moment.secondsPerBeat < 1.6 } ?? false, isSame = chord.map { $0.now.isStill(old) } ?? (old == nil)
+        if !isSame, !isQuick || old == nil {
             light -= moment.seconds / 0.3
             if light <= 0 { (shown, light) = (.some(chord?.now), 0) }
         } else {
@@ -418,6 +423,25 @@ struct Ease {
         now.move(to: goal, speed: speed, damping: damping, over: moment.seconds)
         spring = now
         return now.value
+    }
+}
+
+/// Several of them together, for a place or a colour.
+struct Eases {
+    private var parts: [Ease] = []
+
+    /// Like `Ease.move`.
+    mutating func move(to goal: SIMD3<Double>, speed: Double, damping: Double = 1, in moment: LookMoment) -> SIMD3<Double> {
+        if moment.isCalm { parts = [] }
+        return glow(to: goal, speed: speed, damping: damping, in: moment)
+    }
+
+    /// Like `Ease.glow`.
+    mutating func glow<Numbers: SIMD>(to goal: Numbers, speed: Double, damping: Double = 1, in moment: LookMoment) -> Numbers where Numbers.Scalar: BinaryFloatingPoint {
+        if parts.isEmpty { parts = [Ease](repeating: Ease(), count: Numbers.scalarCount) }
+        var now = goal
+        for index in goal.indices { now[index] = Numbers.Scalar(parts[index].glow(to: Double(goal[index]), speed: speed, damping: damping, in: moment)) }
+        return now
     }
 }
 

@@ -13,18 +13,6 @@ static float chance(float3 p) {
     return fract((p.x + p.y) * p.z);
 }
 
-/// Two shapes flow into each other where they are closer than `reach`.
-static float joined(float a, float b, float reach) {
-    if (reach < 1e-5) return min(a, b);
-    float h = max(reach - abs(a - b), 0.0) / reach;
-    return min(a, b) - h * h * reach * .25;
-}
-
-static float2 rotated(float2 p, float angle) {
-    float c = cos(angle), s = sin(angle);
-    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
-}
-
 /// Another point of the disc comes to its middle. Things grow on the way there and shrink as they leave it, and circles stay circles.
 /// The third number is how much larger they are.
 static float3 drifted(float2 p, float2 drift) {
@@ -79,14 +67,6 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
     cell.place = float2(at.x, at.y * side) / size;
     cell.twinPlace = float2(twin.x, twin.y * side) / size;
     return cell;
-}
-
-/// The way to a channel through a cell: two arcs and a line that open from one side, and close behind each other.
-static float channelAt(float2 p, float from, float to) {
-    float line = length(float2(p.x - clamp(p.x, mix(-1.1, 1.1, from), mix(-1.1, 1.1, to)), p.y));
-    float2 v = float2(p.x, abs(p.y)) - 1;
-    float turn = clamp(atan2(-v.y, -v.x), mix(-.1, 1.67, from), mix(-.1, 1.67, to));
-    return min(line, length(v + float2(cos(turn), sin(turn))));
 }
 
 /// Glass near the middle, and plain light further out. `behind` is the light of everything else.
