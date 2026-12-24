@@ -172,13 +172,13 @@ private struct TrackHead: View {
                         if !isSmall { Text(about).font(.system(size: 13)).foregroundStyle(.secondary).contentTransition(.numericText()) }
                     }
                     .lineLimit(1)
-                    .opacity(letters < 8.5 ? 0 : isSilent || isQuiet ? 0.4 : 1)
+                    .opacity(letters < 8.5 ? 0 : isSilent || isQuiet || isLost ? 0.4 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(isOpen ? "Close the track" : track?.instrument == .vocals ? "Open the track to change the voice" : track?.instrument == .audio ? "Open the track to change the sound file" : "Open the track to edit its notes")
-                .accessibilityLabel([name, kind, track?.isResting == true ? "rests here" : isQuiet ? "silent here" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+                .help(hint)
+                .accessibilityLabel([name, kind, trouble?.lowercased() ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityHint(isOpen ? "Closes the track" : "Opens the track")
 
                 if let track, hasButtons {
@@ -229,10 +229,24 @@ private struct TrackHead: View {
     private var isSilent: Bool { studio.silenced.contains(lane) || track?.mix.isMuted == true }
     /// It has nothing to play in this section.
     private var isQuiet: Bool { track != nil && !studio.form.lanes(in: studio.turn).contains(lane) }
+    /// Its sound file is not on this Mac.
+    private var isLost: Bool { track?.clip.map { studio.lost.contains($0.audio) } == true }
+    /// Why nobody hears it here, if there is something to say about that.
+    private var trouble: String? { track?.isResting == true ? "Rests here" : isQuiet ? "Silent here" : isLost ? "File missing" : nil }
+
+    private var hint: LocalizedStringKey {
+        if isLost { return "The sound file is missing. Drop it on the window to bring it back" }
+        if isOpen { return "Close the track" }
+        return switch track?.instrument {
+        case .vocals: "Open the track to change the voice"
+        case .audio: "Open the track to change the sound file"
+        default: "Open the track to edit its notes"
+        }
+    }
 
     private var about: String {
         if track == nil { return "Listening" }
-        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? (track?.isResting == true ? "Rests here" : isQuiet ? "Silent here" : kind)
+        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? trouble ?? kind
     }
 
     /// A track that is muted in the song itself is brought back there.

@@ -533,7 +533,9 @@ final class Studio: Desk {
     func undo() {
         guard let last = past.popLast() else { return }
         future.append(Memory(session: session, did: last.did))
-        go(to: last.session, "Without \(last.did.quoted)")
+        // Taking something out can be undone as well, and then it is there again.
+        let isBack = last.did.hasPrefix("Without “") && last.did.hasSuffix("”")
+        go(to: last.session, isBack ? "With\(last.did.dropFirst(7)) again" : "Without \(last.did.quoted)")
     }
 
     func redo() {
@@ -607,6 +609,7 @@ final class Studio: Desk {
         sound.keep(session.takes, session.audio)
         stage.takes = Dictionary(session.takes.map { ($0.id, $0.line) }) { $1 }
         stage.audio = Dictionary(session.audio.map { ($0.id, $0) }) { $1 }
+        lost = Set(session.audio.filter { !shelf.has($0) }.map(\.id))
     }
 
     /// Has the section ready for the moment somebody stops, so that what they did carries on without a gap.
@@ -651,8 +654,8 @@ final class Studio: Desk {
         let number = number
         run(files.count == 1 ? "Listening to “\(files[0].deletingPathExtension().lastPathComponent)”" : "Listening to \(files.count) sound files") { [self] in
             for place in files {
-                let lost = missing, file = try await learn(place)
-                if lost.contains(file.id) {
+                let gone = missing, file = try await learn(place)
+                if gone.contains(file.id) {
                     await bringBack(file)
                     tell("“\(file.name)” is back")
                     continue
@@ -673,12 +676,20 @@ final class Studio: Desk {
         return Set(session.audio.filter { played.contains($0.id) && !shelf.has($0) }.map(\.id))
     }
 
+    /// The sound files of the song that nobody had when it last looked for them. The timeline says so next to their tracks.
+    private(set) var lost: Set<Audio.ID> = []
+
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
     func learn(_ place: URL) async throws -> Audio {
-        guard !place.isFileURL else { return try await AudioFile.learn(place, shelf: shelf) }
-        let (file, name) = try await Download.fetch(place)
+        let file = place.isFileURL ? try await AudioFile.learn(place, shelf: shelf) : try await fetch(place)
+        lost.remove(file.id)
+        return file
+    }
+
+    private func fetch(_ link: URL) async throws -> Audio {
+        let (file, name) = try await Download.fetch(link)
         defer { try? FileManager.default.removeItem(at: file) }
-        return try await AudioFile.learn(file, name: name, source: place.absoluteString, shelf: shelf)
+        return try await AudioFile.learn(file, name: name, source: link.absoluteString, shelf: shelf)
     }
 
     /// Has a part of a sound file ready, so that it can be heard from its first moment on.

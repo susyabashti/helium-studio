@@ -16,9 +16,13 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
 
     /// The file is in a folder for things that nobody needs for long, and the name is what the server calls it.
     public static func fetch(_ link: URL) async throws -> (file: URL, name: String) {
-        guard Audio.isPublic(link) else { throw AudioFile.Problem("Helium only fetches files from https links on the web, and \(link.absoluteString) is not one.") }
         // No cookies and no passwords: a file that everybody may have needs neither.
-        let settings = URLSessionConfiguration.ephemeral, queue = OperationQueue()
+        try await fetch(link, with: .ephemeral)
+    }
+
+    static func fetch(_ link: URL, with settings: URLSessionConfiguration) async throws -> (file: URL, name: String) {
+        guard Audio.isPublic(link) else { throw AudioFile.Problem("Helium only fetches files from https links on the web, and \(link.absoluteString) is not one.") }
+        let queue = OperationQueue()
         (settings.timeoutIntervalForRequest, settings.timeoutIntervalForResource) = (30, 300)
         settings.httpAdditionalHeaders = ["Accept": "audio/*, */*;q=0.5"]
         queue.maxConcurrentOperationCount = 1
