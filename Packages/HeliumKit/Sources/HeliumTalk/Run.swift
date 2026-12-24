@@ -14,6 +14,10 @@ extension Command {
         var errorDescription: String? { "\(program) did not answer." }
     }
 
+    private final class Mark: Sendable {
+        let value = Atomic(false)
+    }
+
     /// Runs the program to its end.
     func run(within limit: Duration) async throws -> Outcome {
         let process = Process(), output = Pipe(), errors = Pipe()
@@ -24,14 +28,14 @@ extension Command {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = errors
-        let isLate = Atomic(false)
+        let isLate = Mark()
 
         let outcome: Outcome = try await withCheckedThrowingContinuation { done in
             do { try process.run() } catch { return done.resume(throwing: error) }
             // Something it started may keep the pipes open after it is gone, so the clock decides and not the pipes.
             let alarm = Task {
                 try await Task.sleep(for: limit)
-                isLate.store(true, ordering: .relaxed)
+                isLate.value.store(true, ordering: .relaxed)
                 process.terminate()
                 try? output.fileHandleForReading.close()
                 try? errors.fileHandleForReading.close()
@@ -50,7 +54,7 @@ extension Command {
                 done.resume(returning: Outcome(status: process.terminationStatus, output: printed, errors: complaints.withLock { String(decoding: $0, as: UTF8.self) }))
             }
         }
-        if isLate.load(ordering: .relaxed) { throw TookTooLong(program: URL(filePath: program).lastPathComponent) }
+        if isLate.value.load(ordering: .relaxed) { throw TookTooLong(program: URL(filePath: program).lastPathComponent) }
         return outcome
     }
 }
