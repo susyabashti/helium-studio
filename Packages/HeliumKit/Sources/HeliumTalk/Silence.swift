@@ -8,8 +8,9 @@ import Synchronization
 struct Silence {
     /// How long a pause has to be. Shorter ones happen in the middle of a sentence.
     static let pause = 0.9
-    /// Nothing new was understood for this long, so what is still loud can't be speech.
-    static let patience = 2.6
+    /// Words follow each other within about half a second. After this long without a new one, what is still loud can't
+    /// be speech.
+    static let patience = 1.4
     /// Somebody who says nothing at all has changed their mind.
     static let wait = 8.0
 
@@ -29,7 +30,7 @@ struct Silence {
     }
 
     var isOver: Bool {
-        hasWords ? quietFor >= Self.pause || sinceWords >= Self.patience : sinceWords >= Self.wait
+        hasWords ? quietFor >= Self.pause && sinceWords >= 0.4 || sinceWords >= Self.patience : sinceWords >= Self.wait
     }
 }
 

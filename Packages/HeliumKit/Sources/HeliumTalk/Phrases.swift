@@ -170,10 +170,26 @@ public enum Phrases {
         ("a lot", .large), ("much", .large), ("way", .large),
     ].map { ($0.split(separator: " ").map(String.init), $1) }
 
-    /// Lower case, without punctuation, and with the words that sound like something else in a studio put right.
+    /// Puts the words right that sound like something else, and hardly ever mean that in a studio.
+    static func corrected(_ sentence: String) -> String {
+        let known = ["base": "bass", "bases": "bass", "baseline": "bass line", "cords": "chords", "cord": "chord"]
+        return sentence.split(separator: " ", omittingEmptySubsequences: false).map { word in
+            let core = word.trimmingCharacters(in: .punctuationCharacters)
+            guard let right = known[core.lowercased()] else { return String(word) }
+            return word.replacingOccurrences(of: core, with: core.first?.isUppercase == true ? right.prefix(1).uppercased() + right.dropFirst() : right)
+        }.joined(separator: " ")
+    }
+
+    /// Words worth listening for: the names of the tracks, and what people say in a studio and nowhere else.
+    public static func expected(in song: Song) -> [String] {
+        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier"]
+        return words + Instrument.allCases.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
+    }
+
+    /// Lower case and without punctuation.
     private static func words(in sentence: String) -> [String] {
-        let known = ["base": "bass", "bases": "bass", "cords": "chords", "cord": "chord", "bpms": "bpm"]
-        let letters = sentence.lowercased().map { $0.isLetter || $0.isNumber || ".'’".contains($0) ? $0 : " " }
+        let known = ["bpms": "bpm"]
+        let letters = corrected(sentence).lowercased().map { $0.isLetter || $0.isNumber || ".'’".contains($0) ? $0 : " " }
         return String(letters).split(separator: " ").map { $0.trimmingCharacters(in: .init(charactersIn: ".'’")) }
             .filter { !$0.isEmpty && $0 != "the" }.map { known[$0] ?? $0 }
     }

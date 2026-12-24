@@ -79,7 +79,8 @@ final class Conversation {
         studio.stepBack(true)
         listening = (Task {
             do {
-                let sentence = try await ear.hear(until: untilQuiet ? .quiet(or: { isDone.isSet }) : .when { isDone.isSet }) { words in
+                let end: Ear.End = untilQuiet ? .quiet { isDone.isSet } : .when { isDone.isSet }
+                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: studio.session.song)) { words in
                     Task { @MainActor in if !isDone.isDropped { self.words = words } }
                 }
                 guard !isDone.isDropped else { return }

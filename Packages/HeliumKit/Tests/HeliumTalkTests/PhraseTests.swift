@@ -52,6 +52,13 @@ import Testing
         #expect(use(sentence) == wanted)
     }
 
+    @Test func theBassIsNoBase() {
+        #expect(Phrases.corrected("Make the base livelier.") == "Make the bass livelier.")
+        #expect(Phrases.corrected("Base, cords and a new baseline!") == "Bass, chords and a new bass line!")
+        #expect(Phrases.corrected("a basement  record") == "a basement  record")
+        #expect(Phrases.expected(in: disco.song).contains("Tambourine"))
+    }
+
     /// These need ears, taste, or a guess, so they are for the agent.
     @Test(arguments: [
         "Make the bass livelier", "Add a house piano on the off-beats", "Mute the drums and add a clap", "Mute the violin", "Drop the bass", "Play something sad", "128", "Make it 300 BPM",
