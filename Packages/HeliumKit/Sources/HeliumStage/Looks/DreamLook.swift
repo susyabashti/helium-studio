@@ -17,7 +17,7 @@ struct DreamLook {
 
     private var time = 0.0
     private var listen = Ease(), think = Ease(), level = Ease(), chord = Ease(), bass = Ease(), push = Ease(), open = Ease(), turn = Ease()
-    private var wire = [Ease(), Ease(), Ease()]
+    private var wire = Eases()
     private var drops: [Int: Drop] = [:], veil = Veil()
     /// How often the piano has been struck, and the last time.
     private var strikes = 0, strike: Int?
@@ -120,8 +120,8 @@ struct DreamLook {
         uniforms.rim = Float(mix(2.9, 2.6, listen) - 0.80 * kick * move)
 
         // Light in the channels, in the colour of the bass, and white from every clap.
-        let color = low.hits.first.map { hue(of: $0.pitch) } ?? [0.045, 0.15, 1], strength = 0.18 + 1.15 * bass + 1.3 * clap
-        for part in 0..<3 { uniforms.wire[part] = Float(mix(wire[part].glow(to: Double(color[part]), speed: 14, in: moment), 1, 0.14 + 0.5 * clap) * strength) }
+        let color = wire.glow(to: low.hits.first.map { hue(of: $0.pitch) } ?? [0.045, 0.15, 1], speed: 14, in: moment)
+        uniforms.wire = mix(color, [1, 1, 1], 0.14 + 0.5 * clap) * Float(0.18 + 1.15 * bass + 1.3 * clap)
 
         // The arpeggio lights cells, once round every bar. A press lights one too.
         var sparks = moment[.arpeggio].hits.filter { $0.age < 2.6 }.map { hit in
@@ -154,7 +154,7 @@ struct DreamLook {
 
         // The lens shakes with a clap and with a new chord.
         let fresh = moment.chord.map { blow($0.age * moment.secondsPerBeat, fall: 3.2, rise: 0.09) * (moment.chords?.presence ?? 0) } ?? 0
-        uniforms.pull = Float(0.008 + (0.034 * clap + 0.050 * fresh + 0.02 * level * listen) * mix(0.2, 1, move))
+        uniforms.pull = Float(0.008 + (0.030 * clap + 0.036 * fresh + 0.02 * level * listen) * mix(0.2, 1, move))
         uniforms.light = Float(calm?.light ?? 1)
 
         picture.uniforms = uniforms

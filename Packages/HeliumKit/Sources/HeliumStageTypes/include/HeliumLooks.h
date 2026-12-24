@@ -12,6 +12,8 @@ enum {
     LookBufferInstances,
 };
 
+enum { LookLineCount = 10 };                            // the most there is room for, and a choir has six
+
 /// One line of light, for a melody or a voice. Its points are a row in the path buffer.
 typedef struct {
     simd_float3 color;
@@ -97,6 +99,52 @@ typedef struct {
     float bars[PixelBarCount];              // how loud somebody was, the last moment first
     int starCount, linkCount, kickCount, clapCount, swellCount, lineCount;
 } PixelUniforms;
+
+// MARK: - Cell
+
+enum { CellCount = 4, CellEchoCount = 10, CellBeadCount = 12, CellDotCount = 6 };
+enum { CellDrawingWidth = 1120, CellDrawingHeight = 840 };
+
+/// A cell of glass, and the note that burns in it. One without a radius isn't there.
+typedef struct {
+    simd_float2 middle;
+    float radius, angle;
+    float from, to;                         // the part of its channels that is open
+    float lift, struck;                     // how far it has come forward, and how bright it is since somebody struck it
+    simd_float3 color;
+    float share;                            // how much of the glass takes its colour
+    simd_float2 lamp;                       // where the note is, which is not always the middle of the cell
+    float light, spread;
+} GlassCell;
+
+/// The glass is a flat body with round edges that stands in front of a dark wall. Its cells are about one unit large.
+typedef struct {
+    simd_float3x3 pose;                     // from the glass to whoever looks at it
+    simd_float3 eye;
+    GlassCell cells[CellCount];
+    simd_float3 joins;                      // how softly the first two cells flow together, the other two, and both pairs
+    simd_float3 wire;                       // the light in the channels
+    simd_float3 drop;                       // where the agent runs along the edge, and how large it is there
+    simd_float3 lamp;                       // and its light
+    simd_float2 middle, unit;               // of the picture, in pixels, and how long one unit is there
+    simd_float2 box;                        // how far the drawing goes to each side
+    simd_float2 squash;
+    float hole;                             // around somebody's words
+    float voice, sway, time;                // how far the edge moves with them, or by itself
+    float keep;                             // how sharply cells that come forward are cut out of the others
+    float far;                              // the eye
+    float deep, top;                        // half as deep as the glass, and as high as the highest cell
+    float glow, rim, dome;                  // of the light inside, along the edges, and how round the faces are
+    simd_float2 blend;                      // how colours run into each other
+    simd_float2 halo;                       // around the body: close to it and far away
+    float head;                             // where melodies are sung
+    float light;
+    simd_float4 echoes[CellEchoCount];      // outlines that run outward: how far, how bright
+    simd_float4 beads[CellBeadCount];       // where, how bright
+    simd_float4 dots[CellDotCount];         // where, how large, how bright
+    simd_float4 sung[LookLineCount];        // of every line at its head: how much voice, how hot
+    int echoCount, beadCount, dotCount, lineCount;
+} CellUniforms;
 
 // MARK: - Dream
 

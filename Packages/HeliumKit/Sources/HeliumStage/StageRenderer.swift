@@ -205,6 +205,7 @@ private extension Look {
         switch self {
         case .bloom: try BloomPainter(workshop)
         case .pixel: try PixelPainter(workshop)
+        case .cell: try CellPainter(workshop)
         case .dream: try DreamPainter(workshop)
         default: throw StageError.missing("a painter for \(name)")
         }

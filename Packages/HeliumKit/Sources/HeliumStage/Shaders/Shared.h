@@ -38,6 +38,26 @@ static inline float wrapped(float x, float length) { return x - length * floor(x
 /// The shortest way from one angle to another, from half a turn back to half a turn on.
 static inline float turned(float angle) { return angle - fullTurn * floor(angle / fullTurn + .5); }
 
+/// Two shapes flow into each other where they are closer than `reach`.
+static inline float joined(float a, float b, float reach) {
+    if (reach < 1e-5) return min(a, b);
+    float h = max(reach - abs(a - b), 0.0) / reach;
+    return min(a, b) - h * h * reach * .25;
+}
+
+static inline float2 rotated(float2 p, float angle) {
+    float c = cos(angle), s = sin(angle);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+/// The way to a channel through a cell: two arcs and a line that open from one side, and close behind each other.
+static inline float channelAt(float2 p, float from, float to) {
+    float line = length(float2(p.x - clamp(p.x, mix(-1.1, 1.1, from), mix(-1.1, 1.1, to)), p.y));
+    float2 v = float2(p.x, abs(p.y)) - 1;
+    float turn = clamp(atan2(-v.y, -v.x), mix(-.1, 1.67, from), mix(-.1, 1.67, to));
+    return min(line, length(v + float2(cos(turn), sin(turn))));
+}
+
 /// Thresholds from 0 to 1 in a regular pattern of eight by eight. Light becomes dots where it is above them.
 static inline float dither(float2 cell) {
     float threshold = 0;

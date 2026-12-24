@@ -20,6 +20,7 @@ enum LookPicture {
     case ring
     case bloom(BloomPicture)
     case pixel(PixelPicture)
+    case cell(CellPicture)
     case dream(DreamPicture)
 
     var finish: Finish {
@@ -27,6 +28,7 @@ enum LookPicture {
         case .ring: .ring
         case .bloom: BloomLook.finish
         case .pixel: PixelLook.finish
+        case .cell: CellLook.finish
         case .dream: DreamLook.finish
         }
     }
@@ -38,6 +40,7 @@ extension Look {
         switch self {
         case .bloom: BloomLook.words(in: size, onWall: onWall)
         case .pixel: PixelLook.words(in: size, onWall: onWall)
+        case .cell: CellLook.words(in: size, onWall: onWall)
         case .dream: DreamLook.words(in: size, onWall: onWall)
         default: nil
         }
@@ -49,12 +52,9 @@ struct LookLines {
     private(set) var all: [LookLine] = []
     private(set) var path: [StagePathPoint] = []
 
-    /// The most there is room for. A choir has six.
-    private static let most = 10
-
     mutating func add(_ line: HeardLine, at moment: LookMoment, strength: Double, place: Double = 0) {
         let strength = strength * line.strength
-        guard strength > 0.003, all.count < Self.most else { return }
+        guard strength > 0.003, all.count < Int(LookLineCount) else { return }
         all.append(LookLine(
             color: line.color, phase: Float((moment.beat / Song.beats).wrapped(to: 1)), strength: Float(strength),
             width: Float(line.width), row: Float(all.count), place: Float(place), isVoice: line.isVoice ? 1 : 0
