@@ -42,12 +42,14 @@ private struct StageHost: NSViewRepresentable {
     }
 }
 
-// MARK: - The words in the ring
+// MARK: - The words on the stage
 
-/// What somebody says, in the middle of the standing ring.
+/// What somebody says, in the middle of the standing ring, or wherever another look makes room for it.
 struct Words: View {
     let conversation: Conversation
     let isShown: Bool
+    /// Every look has its own place for them.
+    let look: Look
     /// Where the picture hangs, if it is on a wall. The words hang there with it.
     var wall: Corners?
 
@@ -58,7 +60,7 @@ struct Words: View {
 
     var body: some View {
         GeometryReader { view in
-            let picture = (wall ?? .full).size(on: view.size), room = StageLayout.words(in: picture, onWall: wall != nil), size = letterSize(in: room)
+            let picture = (wall ?? .full).size(on: view.size), room = StageLayout.words(in: picture, onWall: wall != nil, look: look), size = letterSize(in: room)
             Lines(gap: size * 0.26, height: size * 1.16) {
                 ForEach(words, id: \.self) { word in
                     Text(word.text)
@@ -88,7 +90,7 @@ struct Words: View {
         conversation.words.split(separator: " ").enumerated().map { Word(index: $0, text: $1) }
     }
 
-    /// As large as the ring allows. It changes in steps, so the words don't shrink with every new one.
+    /// As large as there is room for. It changes in steps, so the words don't shrink with every new one.
     private func letterSize(in room: CGRect) -> CGFloat {
         let letters = CGFloat((conversation.words.count / 24 + 1) * 24)
         return max(min(sqrt(room.width * room.height * 0.62 / (letters * 0.62)), room.height * 0.17), 15)

@@ -12,7 +12,7 @@ struct WallView: View {
     var body: some View {
         let isCovering = projector.screen?.isStudio == true
         Stage(studio: studio, input: input)
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening, wall: projector.corners) }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening, look: studio.look, wall: projector.corners) }
             .overlay {
                 GeometryReader { wall in CornerHandles(projector: projector, light: CGRect(origin: .zero, size: wall.size), view: wall.size) }
                     .opacity(projector.showsCorners ? 1 : 0)

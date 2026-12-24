@@ -41,6 +41,20 @@ final class Studio: Desk {
 
     func showProjector() { view = .projector }
 
+    /// How the song is drawn, in the window and on the wall. Remembered between launches.
+    private(set) var look = Studio.settings.string(forKey: "look").flatMap(Look.init(rawValue:)) ?? .ring {
+        didSet {
+            stage.look = look
+            Self.settings.set(look.rawValue, forKey: "look")
+        }
+    }
+
+    /// Whoever chooses a look wants to see it. If neither the window nor a wall shows the stage, the window does now.
+    func show(_ look: Look) {
+        self.look = look
+        if view == .studio, !projector.isOn { view = .stage }
+    }
+
     func project(_ isOn: Bool) -> String? {
         guard isOn else {
             projector.stop()
@@ -85,6 +99,7 @@ final class Studio: Desk {
 
     init() {
         clock = sound.clock
+        stage.look = look
         sound.setVolume(isSoundOn ? 1 : 0)
         if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.locate(last)) {
             show(session, from: songbook.locate(last))

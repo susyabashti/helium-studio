@@ -16,6 +16,9 @@ struct HeliumStudioApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
         .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
+
+        Settings { LookSettings(studio: delegate.studio) }
+            .defaultPosition(.bottom)                                          // so that the stage can be seen above it
     }
 }
 
@@ -80,6 +83,18 @@ struct StudioCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [])
             }
             Divider()
+            Menu("Look") {
+                Picker("Look", selection: Binding { studio.look } set: { studio.show($0) }) {
+                    ForEach(Look.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button("Next Look") { studio.show(studio.look.next()) }
+                    .keyboardShortcut("l")
+                Button("Previous Look") { studio.show(studio.look.next(-1)) }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
             Button(studio.projector.isOn ? "Stop Projecting" : studio.projector.screen?.isStudio == false ? "Project" : "Fill This Display", action: studio.projector.toggle)
                 .keyboardShortcut("p", modifiers: [.command, .shift])
             Divider()

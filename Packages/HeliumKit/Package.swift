@@ -11,7 +11,7 @@ let package = Package(
         .executable(name: "helium-lab", targets: ["HeliumLab"]),
     ],
     targets: [
-        // The song: tracks, notes and the list of steps. Knows nothing about sound or pictures.
+        // The song: tracks, notes and the list of steps, and the names of the looks it can have. Knows nothing about sound or pictures.
         .target(name: "HeliumSong"),
 
         // The instruments and the mixer, in C++. Optimised in debug builds too, so sound never drops out while developing.

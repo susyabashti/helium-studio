@@ -8,7 +8,7 @@ import Testing
 
     private func use(_ sentence: String, in session: Session? = nil) -> String? {
         guard case .use(let tool, let arguments) = Phrases.order(for: sentence, in: session ?? disco) else { return nil }
-        let words = ["view", "track", "action", "level", "bpm", "mute", "solo", "step", "on", "project"].compactMap { name -> String? in
+        let words = ["view", "track", "look", "action", "level", "bpm", "mute", "solo", "step", "on", "project"].compactMap { name -> String? in
             guard let value = arguments[name] else { return nil }
             if case .bool(let flag) = value { return "\(name)=\(flag)" }
             return "\(name)=\(value.text ?? "?")"
@@ -48,7 +48,8 @@ import Testing
         ("play it again", "playback_set action=start_over"),
         ("Undo that", "undo"),
         ("Show me the timeline", "stage_set view=studio"),
-        ("Go back to the ring", "stage_set view=stage"),
+        ("Go back to the ring", "stage_set view=stage look=ring"),
+        ("Show me the stage", "stage_set view=stage"),
         ("Can you open the studio?", "stage_set view=studio"),
         ("Show me the bass", "stage_set view=studio track=Bass"),
         ("Let me see the notes of the piano", "stage_set view=studio track=Piano"),
@@ -59,6 +60,17 @@ import Testing
         ("Throw the ring onto the TV", "stage_set project=true"),
         ("Turn the projector off", "stage_set project=false"),
         ("take it off the wall", "stage_set project=false"),
+        ("Show me the orb", "stage_set look=orb"),
+        ("Okay, now switch to the Aurora look, please", "stage_set look=aurora"),
+        ("Let me see the northern lights", "stage_set look=aurora"),
+        ("Change it to pixel art", "stage_set look=pixel"),
+        ("Bloom", "stage_set look=bloom"),
+        ("Bring back the ring", "stage_set look=ring"),
+        ("Change the look to Dream", "stage_set look=dream"),
+        ("Next look", "stage_set look=next"),
+        ("Show me another look", "stage_set look=next"),
+        ("change the look", "stage_set look=next"),
+        ("Go back to the last look", "stage_set look=previous"),
     ])
     func itKnows(_ sentence: String, _ wanted: String) {
         #expect(use(sentence) == wanted)
@@ -131,7 +143,7 @@ import Testing
     /// These need ears, taste, or a guess, so they are for the agent.
     @Test(arguments: [
         "Make the bass livelier", "Add a house piano on the off-beats", "Mute the drums and add a clap", "Mute the violin", "Drop the bass", "Play something sad", "128", "Make it 300 BPM",
-        "What's playing right now?", "Undo the piano", "louder", "the drums", "", "Bring back the drums", "More reverb on the piano", "Stop the piano after two bars",
+        "Make it look like a flower", "Add a dream pad", "What's playing right now?", "Undo the piano", "louder", "the drums", "", "Bring back the drums", "More reverb on the piano", "Stop the piano after two bars",
     ])
     func itLeavesTheRest(_ sentence: String) {
         #expect(Phrases.order(for: sentence, in: disco) == nil)

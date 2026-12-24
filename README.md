@@ -1,6 +1,6 @@
 # Helium Studio
 
-A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. The whole song is a ring of glass and neon light, and a projector can put it on your wall.
+A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. The whole song is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
 
 Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Gemini CLI and Cursor.
 
@@ -82,9 +82,25 @@ Everything you or an agent did is in the list of steps on the right. Click a ste
 
 Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder.
 
+## Choose how it looks
+
+The ring is one of seven ways to draw the same song. Choose another one in the menu bar under **View > Look**, or press ⌘, to see small pictures of all of them. ⌘L goes on to the next one. It works by voice too: "show me the orb", "next look".
+
+| Look | What the song is |
+| --- | --- |
+| Ring | Strips of glass that lie over black water, one for each track |
+| Orb | A drop of liquid glass, lit by the tracks around it |
+| Aurora | A curtain of light over black water, low notes at the hem and high notes at the top |
+| Bloom | A flower woven from points of light, with a shape for every chord |
+| Cell | A drop of glass that divides into the notes of every chord |
+| Pixel | A sky over the sea in pixel art, where four bars are one day |
+| Dream | A drop that divides forever, into cells, then dots, then pixels |
+
+Helium remembers your choice, and a projector shows the same look. The timeline is always the ring, unrolled.
+
 ## Put it on your wall
 
-Connect a projector or a television with a cable, or with AirPlay from Control Center. Then press 3, or choose **Projector** at the top, and click **Project**. The ring fills that screen without any controls, and the window on your Mac stays free for the timeline. The black around the ring is no light at all, so on a wall it floats.
+Connect a projector or a television with a cable, or with AirPlay from Control Center. Then press 3, or choose **Projector** at the top, and click **Project**. The ring, or the look you chose, fills that screen without any controls, and the window on your Mac stays free for the timeline. The black around it is no light at all, so on a wall it floats.
 
 If the picture is crooked or too large for the wall, drag its four corners to where they belong, in the window or on the wall itself. The arrow keys move the last corner you clicked by single points, and by ten with Shift. **Brightness** and **Motion** suit the picture to the room. Helium remembers all of this for each screen.
 
@@ -103,6 +119,8 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | Space | Play or pause |
 | 1, 2 and 3 | Show the stage, the studio with its timeline, or the projector |
 | ⇧⌘P | Put the ring on the projector, or take it off |
+| ⌘L and ⇧⌘L | Next look, and the one before |
+| ⌘, | Settings, with a picture of every look |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | ⇧⌘R | Record your voice. Space keeps what you have so far |
@@ -135,7 +153,7 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, with `-humOnLaunch YES` it takes the recording for a hum, and with `-singOnLaunch YES` for singing. If the recording begins with three seconds of the room, add `-microphoneLead 3`. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, with `-humOnLaunch YES` it takes the recording for a hum, and with `-singOnLaunch YES` for singing. If the recording begins with three seconds of the room, add `-microphoneLead 3`. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open, and with `-look orb` in another look. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
 
 ## Try the design preview
 
