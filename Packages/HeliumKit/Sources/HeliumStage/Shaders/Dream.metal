@@ -34,6 +34,7 @@ struct Cell {
     float size;
     float life, halfway;        // how often it has divided, and how far it is on the way to the next time
     float angle, twin, share;   // where it is, where its twin is, and how much of this point belongs to that one
+    float parted;               // how far the two are apart, from 0 to 1
     float reach;                // half of its part of the ring, as an angle
     float2 place, twinPlace;    // this point as the two see it, from -1 to 1
 };
@@ -50,6 +51,7 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
     float size = .325 * left * smoothstep(-.02, .45, life) * mix(1.28, 1.0, times < 1 ? 0 : apart * (1 - smoothstep(.5, 1.0, halfway)));
     float room = middle * spread * mix(.5, .25, apart) * .95;
     size = mix(size, min(size, room), smoothstep(.30, .80, life) * (1 - opened)) * mix(1.0, .74, smoothstep(1.6, 3.4, life));
+    if (times < 1) size = mix(max(size, middle * 1.1), size, max(smoothstep(.15, .5, life), opened));      // a new drop has no hole
     cell.size = size;
 
     // It divides along the ring, and the two halves stay where they came apart.
@@ -59,6 +61,7 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
     float2 at = float2(r * cos(v - off) - middle, r * sin(v - off) / wide), twin = float2(r * cos(v + off) - middle, r * sin(v + off) / wide);
     float edge = length(at) - size, twinEdge = length(twin) - size, neck = size * 1.3 * powr(saturate(4 * apart * (1 - apart)), .6);
     cell.share = neck > 1e-5 ? saturate(.5 - .5 * (twinEdge - edge) / neck) : 0;
+    cell.parted = smoothstep(.1, .7, 2 * off * middle / size);
     cell.edge = joined(edge, twinEdge, neck);
     float reach = size * 1.1 * (1 - smoothstep(.25, .80, life)) * mix(1.0, smoothstep(0.0, .36, life), opened);
     if (reach > 1e-5) {
@@ -68,7 +71,8 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
         float2 turns = v + float2(-spread, spread) + float2(off, -off), sides = float2(length(float2(r * cos(turns.x) - middle, r * sin(turns.x) / wide)), length(float2(r * cos(turns.y) - middle, r * sin(turns.y) / wide)));
         float2 near = max(1 - (sides - size - cell.edge) / reach, 0.0);
         cell.edge -= dot(near, near) / (1 + near.x * near.y) * reach * .25;
-        cell.edge = joined(cell.edge, abs(r - middle) - size * mix(1.25, -.6, smoothstep(.40, .85, life)), size * .6);
+        float2 band = float2(middle - r, r - middle) - size * mix(float2(1.25, .7), float2(-.6), smoothstep(.40, .85, life));
+        cell.edge = joined(cell.edge, max(band.x, band.y), size * .6);
     }
     cell.angle = first + number * spread + side * off;
     cell.twin = cell.angle - 2 * side * off;
@@ -78,8 +82,9 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
     return cell;
 }
 
-/// Glass near the middle, and plain light further out. `behind` is the light of everything else.
-static float3 lit(float3 behind, Cell cell, DreamRing ring, int number, float r, float angle, float pixel, constant DreamUniforms &u) {
+/// Glass near the middle, and plain light further out. `behind` is the light of everything else, and `whole` how far away the edge
+/// would be if no other cell pressed against it.
+static float3 lit(float3 behind, Cell cell, float whole, DreamRing ring, int number, float r, float angle, float pixel, constant DreamUniforms &u) {
     // The first drop is one colour that flows round. Every cell gets its own.
     float own = angle + turned(mix(cell.angle, cell.twin, cell.share) - angle) * smoothstep(.70, .96, cell.life);
     float3 color = mix((ring.one + ring.other) * .5, colorOf(ring, own), smoothstep(0.0, .16, r)), pale = mix(color, float3(1), .42);
@@ -92,17 +97,17 @@ static float3 lit(float3 behind, Cell cell, DreamRing ring, int number, float r,
     // Until cells have come apart, light has no edge between them.
     spark *= mix(1 - smoothstep(.35, 1.0, abs(turned(angle - mix(cell.angle, cell.twin, cell.share))) / cell.reach), 1.0, grown);
     float ahead = turned(angle - u.lamp), near = u.think * (1 - smoothstep(.8, 3.4, cell.life)), lamp = near * exp(-ahead * ahead * (ahead > 0 ? 1.8 : 30)), shine = near * exp(-ahead * ahead * 1.8) * smoothstep(0.0, .7, r);
-    float cover = (1 - smoothstep(-pixel * .75, pixel * .75, cell.edge)) * smoothstep(-.02, .12, cell.life), out = saturate(1 + cell.edge / cell.size);
-    float far = smoothstep(1.4, 2.7, cell.life), glow = .55 + .75 * ring.light, rim = exp((out - 1) * cell.size / (.006 + cell.size * .055)), outside = max(cell.edge, 0.0);
+    float cover = (1 - smoothstep(-pixel * .75, pixel * .75, cell.edge)) * smoothstep(-.02, .12, cell.life), out = saturate(1 + whole / cell.size);
+    float far = smoothstep(1.4, 2.7, cell.life), glow = .55 + .75 * ring.light, rim = exp(min(cell.edge, 0.0) / (.006 + cell.size * .055)), outside = max(cell.edge, 0.0);
 
     // Its surface curves away at the edge, and a window shines on it from above.
     float2 face = mix(float2(cos(angle), sin(angle)) * r / (1 - exp2(-(cell.life + u.open)) + cell.size), mix(rotated(cell.place, cell.angle), rotated(cell.twinPlace, cell.twin), cell.share), grown);
     float round = length(face);
-    float2 normal = face / max(round, 1e-3) * smoothstep(.45, 1.0, mix(round, out, .5 * grown)) * .95 + face * .10;
+    float2 normal = face / max(round, 1e-3) * smoothstep(.45, 1.0, mix(round, out, .5 * max(grown, 1 - min(u.open, 1.0)))) * .95 + face * .10;
     float window = smoothstep(.52, .60, normal.y - abs(normal.x) * .22) * (1 - smoothstep(.76, .86, normal.y)) * .85 + smoothstep(.30, .9, normal.y) * .05;
     float3 body = (color * (.10 + .85 * exp(-out * out * 3.4) + 1.10 * rim) + mix(color, float3(1), .35) * .20 * exp(-out * out * 11)) * glow;
     // While a drop turns into cells, or a cell into two, there is no surface that could show a whole window.
-    window *= pow(abs(1 - 2 * grown), 4.0) * (1 - smoothstep(0.0, .25, cell.share));
+    window *= pow(abs(1 - 2 * grown), 4.0) * (1 - smoothstep(0.0, .45, cell.share) * cell.parted);
     body += float3(1, 1.03, 1.1) * window * .42 * (1 - far);
 
     // Channels open once a cell has come apart, and heal before it divides again.
@@ -111,7 +116,7 @@ static float3 lit(float3 behind, Cell cell, DreamRing ring, int number, float r,
         float way = channelAt(rotated(cell.place, -ring.turn), from, to), soft = pixel / cell.size;
         float edge = exp(-max(way - .13, 0.0) / .07) * shown;
         body = body * (1 + .5 * edge) + u.wire * edge * .35;
-        body = mix(body, u.wire * (exp(-way * way / (.0009 + soft * soft * .5)) * 1.5 + .16 * exp(-way / .05)), (1 - smoothstep(.13 - soft, .13 + soft, way)) * shown);
+        body = mix(body, u.wire * (exp(-way * way / (.0009 + soft * soft * .5)) * 1.5 + .16 * exp(-way / .05)), (1 - smoothstep(.13 - soft, .13 + soft, way)) * shown * smoothstep(0.0, .3, to - from));
     }
     float3 bead = color * (.75 + 1.5 * exp(-out * out * 3)) * glow;
     float3 light = (mix(body, bead, far) + pale * spark * (.16 + 1.45 * exp(-out * out * 4.2))) * cover + behind * (1 - cover) * (1 + shine * 2);
@@ -161,8 +166,9 @@ static float3 discAt(float2 p, float pixel, constant DreamUniforms &u, device co
     }
     if (nearest >= 0) {
         // Cells that press against each other leave a thin gap.
+        float whole = best.edge;
         best.edge = max(best.edge, (best.edge - second) * .5 + min(best.size * .06, .007));
-        light = lit(light, best, u.rings[nearest], nearest, r, angle, pixel, u);
+        light = lit(light, best, whole, u.rings[nearest], nearest, r, angle, pixel, u);
     }
     if (depth > -.2) for (int i = 0; i < u.lineCount; i++) light += armsAt(r, angle, depth, pixel, lines[i], path, u);
     return light * (1 - smoothstep(3.4, 6.6, depth));
@@ -182,10 +188,11 @@ fragment float4 dreamFragment(ScreenVertex v [[stage_in]], constant DreamUniform
         light = isOn > threshold * .92 + .05 ? light / max(most, .001) * (.45 + .75 * min(most, 1.6)) : 0;
     } else {
         // Hats and the tambourine throw some of them out into the dark.
-        float out = exp(-(length(middle) - 1) / .055) * .17;
+        float out = exp(-(length(middle) - 1) / .055) * .17, way = atan2(middle.y, middle.x);
+        float3 color = mix(colorOf(u.rings[2], way - u.rings[2].angle), colorOf(u.rings[1], way - u.rings[1].angle), smoothstep(0.0, 1.0, u.age));
         for (int i = 0; i < u.sprayCount && out > .001; i++) {
             if (chance(float3(square, u.sprays[i].y)) < u.sprays[i].x * out) {
-                light = max(light, colorOf(u.rings[1], atan2(middle.y, middle.x) - u.rings[1].angle) * (.5 + .9 * chance(float3(square.yx, u.sprays[i].y + 3))));
+                light = max(light, color * (.5 + .9 * chance(float3(square.yx, u.sprays[i].y + 3))));
             }
         }
     }
