@@ -11,10 +11,12 @@ struct Silence {
     /// Words follow each other within about half a second. After this long without a new one, what is still loud can't
     /// be speech.
     static let patience = 1.4
+    /// How much longer it waits for the rest of a sentence that can't be over yet.
+    static let thinking = 1.6
     /// Somebody who says nothing at all has changed their mind.
     static let wait = 8.0
 
-    private var smooth = -100.0, loudest = -100.0, quietFor = 0.0, sinceWords = 0.0, hasWords = false
+    private var smooth = -100.0, loudest = -100.0, quietFor = 0.0, sinceWords = 0.0, hasWords = false, isOpen = false
 
     /// `loudness` is in decibels below full scale.
     mutating func hear(_ loudness: Double, for seconds: Double) {
@@ -24,13 +26,16 @@ struct Silence {
         sinceWords += seconds
     }
 
-    mutating func hearWords() {
+    /// `isOpen` after a word such as “a” or “with”: whoever stops there is thinking.
+    mutating func hearWords(isOpen: Bool = false) {
+        self.isOpen = isOpen
         hasWords = true
         sinceWords = 0
     }
 
     var isOver: Bool {
-        hasWords ? quietFor >= Self.pause && sinceWords >= 0.4 || sinceWords >= Self.patience : sinceWords >= Self.wait
+        let more = isOpen ? Self.thinking : 0
+        return hasWords ? quietFor >= Self.pause + more && sinceWords >= 0.4 || sinceWords >= Self.patience + more : sinceWords >= Self.wait
     }
 }
 

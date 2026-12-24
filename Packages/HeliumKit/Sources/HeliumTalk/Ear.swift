@@ -160,8 +160,9 @@ public actor Ear {
                     let new = Phrases.corrected(whole.trimmingCharacters(in: .whitespacesAndNewlines))
                     guard new != all else { continue }
                     if all.isEmpty { Self.log.debug("The first words came after \(begin.milliseconds) ms") }
+                    let isMore = new.lowercased() != all.lowercased()         // “Drums” can become “drums” much later
                     all = new
-                    quiet.hearWords()
+                    if isMore { quiet.hearWords(isOpen: Phrases.isOpen(new)) }
                     onWords(all)
                 }
                 return all
@@ -203,7 +204,7 @@ private final class Quiet: Sendable {
         }
     }
 
-    func hearWords() { state.withLock { $0.silence.hearWords() } }
+    func hearWords(isOpen: Bool) { state.withLock { $0.silence.hearWords(isOpen: isOpen) } }
     var isOver: Bool { state.withLock { $0.silence.isOver } }
 }
 

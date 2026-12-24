@@ -256,7 +256,7 @@ public struct StageDirector {
         guard voice.glow.value > 0.002 else { return }
 
         let count = Int(StagePathLength), row = frame.path.count / count, comet = voice.comet.value, level = voice.level.value
-        let swing = 0.012 * (1 - comet) + level * 0.050
+        let swing = (0.003 + level * 0.030) * (1 - comet)
         func blend(_ a: Double, _ b: Double) -> Float { Float(a + (b - a) * comet) }
         for index in 0..<count {
             let s = Double(index) / Double(count), angle = 2 * .pi * s
@@ -264,13 +264,13 @@ public struct StageDirector {
             let behind = (voice.head - s).wrapped(to: 1), edge = min(behind / 0.012, 1), rise = edge * edge * (3 - 2 * edge)
             frame.path.append(StagePathPoint(
                 height: Float(swing * wave),
-                light: blend(0.9 + level * 1.3, 0.07 + 2.4 * exp(-behind * 7) * rise),
+                light: blend(0.50 + level * 0.9, 0.07 + 2.4 * exp(-behind * 7) * rise),
                 width: blend(0.8 + level * 0.5, 0.15 + exp(-behind * 7) * rise),
-                heat: blend(0.35 + level * 0.8, 1.9 * exp(-behind * 26) * rise)
+                heat: blend(0.08 + level * 0.6, 1.9 * exp(-behind * 26) * rise)
             ))
         }
         frame.lines.append(StageLine(
-            color: [0.80, 0.84, 0.95], offset: Float(voice.radius.value) - STAGE_RADIUS, height: 0, radius: 0.0052,
+            color: [0.80, 0.84, 0.95], offset: Float(voice.radius.value) - STAGE_RADIUS, height: 0, radius: 0.0036,
             gain: Float(voice.glow.value), phase: 0.5, row: Float(row), sideways: 1
         ))
     }

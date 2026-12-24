@@ -29,20 +29,22 @@ struct Pose {
     }
 }
 
-/// A pose on its way to another one. It is one movement, though not everything in it arrives at the same time.
+/// A pose on its way to another one. It is one movement: how high the ring floats and how much of it is seen follow from
+/// how far it stands up. With springs of their own they drift apart, and the rim dips into the water or leaves the picture.
 struct PoseSprings {
-    private var stand, open, lift, pitch, yaw, width, height, aim, fog: Spring
+    private var stand, open, pitch, yaw, fog: Spring
 
     init(_ pose: Pose, pitch: Double, yaw: Double) {
-        (stand, open, lift) = (Spring(pose.stand), Spring(pose.open), Spring(pose.lift))
+        (stand, open, fog) = (Spring(pose.stand), Spring(pose.open), Spring(pose.fog))
         (self.pitch, self.yaw) = (Spring(pitch), Spring(yaw))
-        (width, height, aim, fog) = (Spring(pose.width), Spring(pose.height), Spring(pose.aim), Spring(pose.fog))
     }
 
     var value: Pose {
-        Pose(
-            stand: stand.value, open: open.value, lift: lift.value, pitch: pitch.value, yaw: yaw.value,
-            width: width.value, height: height.value, aim: aim.value, fog: fog.value
+        let from = Pose.lying, to = Pose.standing, way = sin(stand.value * .pi / 180) / sin(to.stand * .pi / 180)
+        func at(_ part: KeyPath<Pose, Double>) -> Double { from[keyPath: part] + (to[keyPath: part] - from[keyPath: part]) * way }
+        return Pose(
+            stand: stand.value, open: open.value, lift: at(\.lift), pitch: pitch.value, yaw: yaw.value,
+            width: at(\.width), height: at(\.height), aim: at(\.aim), fog: fog.value
         )
     }
 
@@ -54,12 +56,8 @@ struct PoseSprings {
         }
         stand.move(to: goal.stand, speed: 4.4, damping: 0.86, over: seconds)
         open.move(to: goal.open, speed: 4.8, over: seconds)
-        lift.move(to: goal.lift, speed: 4.4, over: seconds)
         pitch.move(to: goal.pitch, speed: turning, over: seconds)
         yaw.move(to: goal.yaw, speed: turning, over: seconds)
-        width.move(to: goal.width, speed: 3.8, over: seconds)
-        height.move(to: goal.height, speed: 3.8, over: seconds)
-        aim.move(to: goal.aim, speed: 3.8, over: seconds)
         fog.move(to: goal.fog, speed: 4, over: seconds)
     }
 }
@@ -75,11 +73,15 @@ struct VoiceSprings {
     }
 
     mutating func move(to goal: Goal, over seconds: Double, isCalm: Bool) {
+        let isNew = glow.value <= 0.002                                       // nothing is drawn below that
         head = (head + seconds * 0.82).truncatingRemainder(dividingBy: 1)
         level.move(to: goal.level, speed: 24, over: seconds)
         glow.move(to: goal.glow, speed: 5, over: seconds)
-        if isCalm {
-            (radius.value, comet.value) = (goal.radius, goal.comet)
+        guard goal.glow > 0 else { return }                                   // it goes out as what it is
+        if isCalm || isNew {
+            // A comet starts on its ring. The voice grows out of the middle, where there is nothing else.
+            comet = Spring(goal.comet)
+            radius = Spring(isCalm || goal.comet > 0 ? goal.radius : 0.43)
         } else {
             radius.move(to: goal.radius, speed: 5, over: seconds)
             comet.move(to: goal.comet, speed: 6, over: seconds)

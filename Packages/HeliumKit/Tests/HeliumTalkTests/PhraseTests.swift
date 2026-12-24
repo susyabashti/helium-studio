@@ -59,6 +59,11 @@ import Testing
         #expect(Phrases.expected(in: disco.song).contains("Tambourine"))
     }
 
+    @Test func someWordsAreNeverTheLast() {
+        for sentence in ["Add a", "Make the", "Drums and", "Let’s", "a piano with"] { #expect(Phrases.isOpen(sentence), "\(sentence)") }
+        for sentence in ["Turn the drums on", "Give me a little more", "bring it back in", ""] { #expect(!Phrases.isOpen(sentence), "\(sentence)") }
+    }
+
     /// These need ears, taste, or a guess, so they are for the agent.
     @Test(arguments: [
         "Make the bass livelier", "Add a house piano on the off-beats", "Mute the drums and add a clap", "Mute the violin", "Drop the bass", "Play something sad", "128", "Make it 300 BPM",

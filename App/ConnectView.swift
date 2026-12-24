@@ -14,7 +14,7 @@ struct ConnectView: View {
             VStack(spacing: 6) {
                 Text(isElsewhere ? "Play Helium from another agent" : "Choose who plays with you")
                     .font(.title2.weight(.semibold))
-                Text(isElsewhere ? "Add it once. Then ask for music there, in your own words." : "Helium starts your agent and hands it what you say. It uses your own account.")
+                Text(isElsewhere ? "Add it once. Then ask for music there, in your own words." : "Helium starts it for you, on your own account.")
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)

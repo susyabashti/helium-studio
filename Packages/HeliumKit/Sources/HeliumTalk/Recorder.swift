@@ -10,6 +10,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     /// Only used on the queue.
     private let session = AVCaptureSession()
     private let state = Mutex((isStopped: false, isOver: false))
+    /// Only used on the thread that plays it, once that has started.
+    private var recording: AVAudioPCMBuffer?
 
     init(_ source: Ear.Source, format: AVAudioFormat, onSound: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
         self.source = source
@@ -39,8 +41,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
                 queue.async { done.resume(with: Result { try self.open() }) }
             }
         case .file(let file):
-            let sound = try Self.read(file, as: format)
-            Thread.detachNewThread { self.play(sound) }
+            recording = try Self.read(file, as: format)
+            Thread.detachNewThread { self.play() }
         }
     }
 
@@ -96,7 +98,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
         return sound
     }
 
-    private func play(_ sound: AVAudioPCMBuffer) {
+    private func play() {
+        guard let sound = recording else { return }
         let size = Int(format.sampleRate / 50), bytes = Int(format.streamDescription.pointee.mBytesPerFrame), start = ContinuousClock.now
         for (index, first) in stride(from: 0, to: Int(sound.frameLength), by: size).enumerated() where !isStopped {
             let count = min(size, Int(sound.frameLength) - first)

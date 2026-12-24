@@ -37,6 +37,16 @@ struct SilenceTests {
         #expect(end([(-60, 5, false)]) == nil)
     }
 
+    @Test func aSentenceThatCannotBeOverGetsMoreTime() {
+        var silence = Silence()
+        for _ in 0..<50 { silence.hear(-22, for: 0.02) }
+        silence.hearWords(isOpen: true)
+        for _ in 0..<100 { silence.hear(-60, for: 0.02) }
+        #expect(!silence.isOver)
+        for _ in 0..<35 { silence.hear(-60, for: 0.02) }
+        #expect(silence.isOver)
+    }
+
     @Test func sayingNothingEndsItToo() throws {
         let end = try #require(end([(-60, 20, false)]))
         #expect(abs(end - Silence.wait) < 0.1)

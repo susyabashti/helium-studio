@@ -123,9 +123,28 @@ struct StageDirectorTests {
         #expect(hypot(words.width, words.height) / 2 < (edge.x - middle.x) * 1.18)
         #expect(words.width / 2 < edge.x - middle.x)
         for angle in stride(from: Float(0), to: 6.28, by: 0.1) {
-            let point = seen([1.1 * cos(angle), 1.1 * sin(angle), 0], in: director)
+            let point = seen([cos(angle), sin(angle), 0], in: director)
             #expect(point.x > 0 && point.x < 1280 && point.y > 0 && point.y < 800)
         }
+    }
+
+    /// All the way up and back, with every shape of window.
+    @Test(arguments: [SIMD2<Double>(1280, 800), [2560, 1080], [800, 800]]) func theRingStaysOverTheWaterAndInThePicture(size: SIMD2<Double>) {
+        var director = StageDirector(), input = StageInput(), lowest = Float.infinity, highest = Float(-1)
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        for frame in 0..<480 {
+            input.attention = (120..<300).contains(frame) ? .voice : .music
+            director.update(input, clock: Moment(beat: Double(frame) * 0.034, isPlaying: true), seconds: 1 / 60, size: size)
+            guard frame >= 120 else { continue }
+            for angle in stride(from: Float(0), to: 6.28, by: 0.1) {
+                let world = director.frame.uniforms.ring * SIMD3(cos(angle), sin(angle), 0) + director.frame.uniforms.lift
+                let clip = director.frame.uniforms.viewProjection * SIMD4(world, 1)
+                lowest = min(lowest, world.y)
+                highest = max(highest, clip.y / clip.w)
+            }
+        }
+        #expect(lowest > 0.1)
+        #expect(highest < 0.92)
     }
 
     @Test func aLightRunsRoundTheTrackAnAgentWorksOn() throws {

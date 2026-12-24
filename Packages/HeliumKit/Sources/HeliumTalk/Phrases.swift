@@ -186,6 +186,16 @@ public enum Phrases {
         return words + Instrument.allCases.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
     }
 
+    /// Nobody ends a sentence on its last word. “On”, “in” and “more” are not among these, because people do end on them.
+    static func isOpen(_ sentence: String) -> Bool {
+        let never: Set = [
+            "a", "an", "the", "and", "or", "but", "with", "of", "for", "from", "into", "than", "my", "every", "make", "add", "give", "put", "bring",
+            "let's", "can", "could", "um", "uh",
+        ]
+        guard let last = sentence.split(separator: " ").last else { return false }
+        return never.contains(last.lowercased().replacing("’", with: "'").trimmingCharacters(in: .punctuationCharacters))
+    }
+
     /// Lower case and without punctuation.
     private static func words(in sentence: String) -> [String] {
         let known = ["bpms": "bpm"]
