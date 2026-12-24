@@ -6,6 +6,9 @@
 //
 // Everything is light, so everything is drawn additively and nothing needs a depth test. Highlights are often
 // thinner than a pixel, so notes, lines and the edges of the glass are shaded for each sample rather than once per pixel.
+//
+// None of their values is taken at the middle of a pixel. A side that is seen edge-on is far thinner than one, so the middle
+// can lie far beside it, where a brightness can be a thousand times too high. That would be a dot that flashes for one picture.
 
 #include "Shared.h"
 
@@ -68,11 +71,11 @@ static float facing(float3 normal, float3 world, constant StageUniforms &u) {
 
 struct GlassVertex {
     float4 position [[position]];
-    float3 normal;
-    float3 world;
-    float s;
-    float across;
-    float strength;
+    float3 normal [[centroid_perspective]];
+    float3 world [[centroid_perspective]];
+    float s [[centroid_perspective]];
+    float across [[centroid_perspective]];
+    float strength [[centroid_perspective]];
     float lane [[flat]];
     float low [[flat]];     // 1 on the ring and in a closed lane, and less the taller the glass of an open one is
 };
@@ -84,7 +87,7 @@ struct GlassEdge {
     float3 world [[sample_perspective]];
     float s [[sample_perspective]];
     float across [[sample_perspective]];
-    float strength;
+    float strength [[sample_perspective]];
     float lane [[flat]];
     float low [[flat]];
 };
@@ -160,7 +163,7 @@ struct NoteVertex {
     float3 axis [[sample_perspective]];     // the way the note runs
     float3 world [[sample_perspective]];
     float s [[sample_perspective]];
-    float fade;
+    float fade [[sample_perspective]];
     float around [[flat]], body [[flat]];   // a whole turn, and half of the straight part, both in radii of the note
     uint instance [[flat]];
 };
@@ -245,7 +248,9 @@ struct LineVertex {
     float4 position [[position]];
     float3 normal [[sample_perspective]];
     float3 world [[sample_perspective]];
-    float light, heat, fade;
+    float light [[sample_perspective]];
+    float heat [[sample_perspective]];
+    float fade [[sample_perspective]];
     uint instance [[flat]];
 };
 
