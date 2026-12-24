@@ -231,9 +231,9 @@ struct ListeningTests {
 
     /// The beats of a file as they are heard: a little early or late, some not at all, and some that aren't there.
     private func beats(_ tempo: Double, from start: Double, count: Int) -> [Double] {
-        var beats = (0..<count).filter { $0 % 11 != 7 }.map { start + (Double($0) + sin(Double($0) * 3.7) * 0.03) * 60 / tempo }
-        beats.append(start + 20.4 * 60 / tempo)
-        return beats.sorted()
+        let counted = (0..<count).filter { $0 % 11 != 7 }.map(Double.init), beat = 60 / tempo
+        let heard = counted.map { $0 + sin($0 * 3.7) * 0.03 } + [20.4]
+        return heard.map { start + $0 * beat }.sorted()
     }
 
     @Test(arguments: [(122.0, 0.37), (90, 0), (174, 1.2), (98.5, 0.5)]) func aPulseIsExact(tempo: Double, start: Double) throws {

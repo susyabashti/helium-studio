@@ -122,8 +122,9 @@ public struct Hum: Hashable, Sendable {
 
     /// The distance to the nearest keys, averaged around the circle from one key to the next.
     private static func off(_ sung: [Double]) -> Double {
-        let sum = sung.reduce(into: SIMD2<Double>.zero) { $0 += [cos(2 * .pi * $1), sin(2 * .pi * $1)] } / Double(sung.count)
-        return (sum * sum).sum() < 0.02 ? 0 : atan2(sum.y, sum.x) / (2 * .pi)
+        let angles = sung.map { 2 * Double.pi * $0 }, count = Double(sung.count)
+        let x = angles.reduce(0) { $0 + cos($1) } / count, y = angles.reduce(0) { $0 + sin($1) } / count
+        return x * x + y * y < 0.02 ? 0 : atan2(y, x) / (2 * .pi)
     }
 
     /// The cheapest way through all the readings, where being off costs a little at every moment and every new note

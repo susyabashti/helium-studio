@@ -90,9 +90,11 @@ public enum DiscoSession {
         }
     }()
 
-    static let tambourine: [Note] =
-        (0..<32).map { Note(beat: Double($0) / 2, length: 0.07, pitch: 54, velocity: $0 % 2 == 1 ? 1 : 0.45, row: 0) }
-        + (0..<8).map { Note(beat: Double($0) * 2 + 1.75, length: 0.05, pitch: 54, velocity: 0.35, row: 0) }
+    static let tambourine: [Note] = {
+        let eighths = (0..<32).map { index in Note(beat: Double(index) / 2, length: 0.07, pitch: 54, velocity: index % 2 == 1 ? 1 : 0.45, row: 0) }
+        let extra = (0..<8).map { index in Note(beat: Double(index) * 2 + 1.75, length: 0.05, pitch: 54, velocity: 0.35, row: 0) }
+        return eighths + extra
+    }()
 
     static let melody: [Note] = {
         let line: [(Double, Double, Int)] = [

@@ -18,18 +18,18 @@ struct SilenceTests {
     }
 
     @Test func aPauseEndsTheSentence() throws {
-        let end = try #require(end([(-60, 0.4, false), (-22, 1.5, true), (-60, 3, false)]))
-        #expect(abs(end - 2.9) < 0.2)
+        let over = try #require(end([(-60, 0.4, false), (-22, 1.5, true), (-60, 3, false)]))
+        #expect(abs(over - 2.9) < 0.2)
     }
 
     @Test func musicInTheRoomDoesNotKeepItOpen() throws {
-        let end = try #require(end([(-40, 0.4, false), (-22, 1.5, true), (-40, 3, false)]))
-        #expect(abs(end - 2.9) < 0.2)
+        let over = try #require(end([(-40, 0.4, false), (-22, 1.5, true), (-40, 3, false)]))
+        #expect(abs(over - 2.9) < 0.2)
     }
 
     @Test func loudMusicOnlyTakesLonger() throws {
-        let end = try #require(end([(-28, 0.4, false), (-22, 1.5, true), (-28, 6, false)]))
-        #expect(end < 5)
+        let over = try #require(end([(-28, 0.4, false), (-22, 1.5, true), (-28, 6, false)]))
+        #expect(over < 5)
     }
 
     @Test func thinkingForAMomentDoesNotEndIt() {
@@ -48,7 +48,7 @@ struct SilenceTests {
     }
 
     @Test func sayingNothingEndsItToo() throws {
-        let end = try #require(end([(-60, 20, false)]))
-        #expect(abs(end - Silence.wait) < 0.1)
+        let over = try #require(end([(-60, 20, false)]))
+        #expect(abs(over - Silence.wait) < 0.1)
     }
 }
