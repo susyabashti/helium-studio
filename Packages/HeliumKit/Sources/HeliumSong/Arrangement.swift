@@ -164,7 +164,7 @@ public struct Arrangement: Hashable, Sendable {
 
     /// Changes a single track, and leaves the others to what they are doing.
     public mutating func change(_ lane: Lane, to track: Track?, at beat: Double, isEdit: Bool = false, reel: Reel? = nil) {
-        let index = lane.rawValue, track = track.map(\.heard)
+        let index = lane.rawValue, track = track.map(\.heard), same = lanes[index].first { $0.from == beat }
         lanes[index].removeAll { $0.from >= beat }
         let playing = lanes[index].last.flatMap { $0.to >= beat ? $0 : nil }, reel = track?.clip.map { reel ?? self.reel(for: $0, at: beat, after: playing) }
         if let playing {
@@ -172,7 +172,10 @@ public struct Arrangement: Hashable, Sendable {
             lanes[index][lanes[index].count - 1].to = carriesOn ? .infinity : beat
             if carriesOn { return }
         }
-        if let track { lanes[index].append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit, reel: reel)) }
+        guard let track else { return }
+        // What began on this very beat anyway doesn't become an edit because of others.
+        let isEdit = same.map { $0.track == track && $0.reel == reel ? $0.isEdit : isEdit } ?? isEdit
+        lanes[index].append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit, reel: reel))
     }
 
     /// A file that plays already runs on, whatever else changes about its track. Another one begins with the loop: with this

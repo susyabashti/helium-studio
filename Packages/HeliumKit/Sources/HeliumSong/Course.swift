@@ -111,6 +111,18 @@ public struct Course: Sendable {
         return nil
     }
 
+    /// Moves the needle to a beat of the round that plays, and answers with the beat that it has to be put on. It finds everything as
+    /// it is now, as if the round had begun like that. Nobody goes back to hear once more what they have just changed.
+    public mutating func jump(to beat: Double, at now: Double) -> Double {
+        let round = max(Self.round(at: now), 0)
+        if isUnderWay, !isTelling {
+            start -= max(since - round, 0)
+            arrival = -.infinity
+            layOut(at: round, isEdit: true)
+        }
+        return round + beat
+    }
+
     /// Stays with the turn that plays from now on, or goes on from here to the end of the song.
     public mutating func setLooping(_ isLooping: Bool, at beat: Double) {
         guard isLooping != self.isLooping, isLooping || !form.isLoop else { return }

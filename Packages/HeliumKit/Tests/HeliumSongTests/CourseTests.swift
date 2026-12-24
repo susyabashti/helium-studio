@@ -115,6 +115,44 @@ struct CourseTests {
         #expect(heard(course, 23.9, 24) == [1, 2])
     }
 
+    /// A needle that is moved finds everything as it is now, and not as it was when the round began.
+    @Test func nobodyGoesBackToWhatIsOver() {
+        // A section that has come in the middle of a round.
+        var course = begun(isLooping: true)
+        _ = course.go(to: 1, at: 24)
+        #expect(course.jump(to: 2, at: 26) == 18 && heard(course, 15, 16, 18, 500) == [1, 2, 2, 2] && course.passed(at: 18) == 2)
+        // One that is still on its way is there at once.
+        _ = course.go(to: 3, at: 36)
+        #expect(course.jump(to: 5, at: 31.5) == 21 && course.turn == 3 && heard(course, 21, 500) == [3, 3] && course.passed(at: 21) == 5)
+        // So it is if the song goes on from there.
+        course = begun(isLooping: true)
+        _ = course.go(to: 1, at: 16)
+        course.setLooping(false, at: 14)
+        #expect(course.jump(to: 1, at: 14.5) == 1 && heard(course, 1, 15, 16, 32, 48) == [2, 2, 1, 3, 2])
+        course.follow(to: 1)
+        #expect(course.turn == 1)
+        // Something that was changed by hand, in a song that plays on.
+        course = begun(isLooping: false)
+        var form = form
+        form.apply(.within(verse, .write(.bass, [Note(beat: 0, length: 1, pitch: 49)], from: 0, to: 16)))
+        course.change(.bass, in: form, at: 26)
+        #expect(heard(course, 25, 26, 31, 32, 48) == [1, 9, 9, 2, 9])
+        #expect(course.jump(to: 4, at: 27) == 20 && heard(course, 15, 20, 31, 32, 48, 112) == [1, 9, 9, 2, 9, nil])
+        #expect(course.arrangement[.bass].last { $0.from <= 20 }?.isEdit == true, "The needle has nothing to write")
+        // The needle alone changes nothing.
+        let before = course.arrangement
+        #expect(course.jump(to: 12, at: 34) == 44 && course.jump(to: 0, at: 44) == 32 && course.arrangement == before)
+        // While the session is being told, the next step has to wait for its turn.
+        course = Course(DiscoSession.session.form)
+        course.tell(DiscoSession.session)
+        course.follow(to: 20)
+        let story = course.arrangement
+        #expect(course.jump(to: 1, at: 20) == 17 && course.arrangement == story && course.isTelling)
+        // In the count-in, the first round is as good as there.
+        course = begun(isLooping: true)
+        #expect(course.jump(to: 3, at: -1.5) == 3)
+    }
+
     @Test func aLoopHasNoEnd() {
         var course = Course(SongForm(tempo: 120), isLooping: false)
         #expect(course.isLooping && course.form.isLoop && !form.isLoop)

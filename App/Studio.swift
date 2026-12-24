@@ -176,11 +176,12 @@ final class Studio: Desk {
         start(captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, "\(Self.howToTalk) say what to change")])
     }
 
-    /// Moves the needle to a beat of the loop. The loop goes round and round, so that is always just ahead.
+    /// Moves the needle to a beat of the round that plays. A section that waits for the next bar is there at once then.
     func jump(to beat: Double) {
-        guard course.isUnderWay else { return }
-        let loop = (clock.now.beat / Song.beats).rounded(.down) * Song.beats
-        sound.seek(to: max(loop, 0) + beat)
+        guard room == nil, course.isUnderWay else { return }
+        if !hasArrived { stage.take += 1 }
+        sound.seek(to: course.jump(to: beat, at: clock.now.beat))
+        apply()
     }
 
     /// Goes to another place in the order. A section that goes round makes way for it on the next bar, and a song that is
