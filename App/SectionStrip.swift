@@ -10,6 +10,7 @@ struct SectionStrip: View {
     let size: CGSize
 
     @State private var renamed: SongForm.Section?
+    @State private var isRenaming = false
     @State private var name = ""
     /// The one that is being moved, how far it is from its place, and where it would go.
     @State private var held: (turn: Int, way: CGFloat, place: Int)?
@@ -53,7 +54,7 @@ struct SectionStrip: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.smooth(duration: 0.35), value: form.isLoop)
-        .alert("Rename Section", isPresented: Binding { renamed != nil } set: { if !$0 { renamed = nil } }, presenting: renamed) { section in
+        .alert("Rename Section", isPresented: $isRenaming, presenting: renamed) { section in
             TextField("Name", text: $name)
             Button("Rename") { studio.renameSection(section.id, to: name) }
             Button("Cancel", role: .cancel) {}
@@ -74,7 +75,7 @@ struct SectionStrip: View {
         return SectionBlock(studio: studio, name: section.name, times: times, tints: Lane.allCases.filter(heard.contains).map(\.tint), isHere: isHere, isAside: studio.isLooping && !isHere, size: CGSize(width: width, height: size.height))
             .onTapGesture { studio.go(to: turn) }
             .contextMenu {
-                Button("Rename…") { (name, renamed) = (section.name, section) }
+                Button("Rename…") { (name, renamed, isRenaming) = (section.name, section, true) }
                 Picker("Repeat", selection: Binding { times } set: { studio.setTimes($0, of: turn) }) {
                     ForEach(Set([1, 2, 3, 4, 6, 8, times]).sorted(), id: \.self) { Text($0 == 1 ? "Once" : "\($0) Times").tag($0) }
                 }
