@@ -5,9 +5,6 @@ import Synchronization
 import os
 
 /// Listens to the person and turns what they say into words. All of it happens on this Mac.
-///
-/// macOS has two ways to understand speech. The one for dictation shows words about twice as often as
-/// `SpeechTranscriber`, understands more of them while music plays, and can be told which words to expect.
 public actor Ear {
     public enum Source: Sendable {
         case microphone
@@ -58,6 +55,41 @@ public actor Ear {
     private struct Skill {
         var language: Locale
         var format: AVAudioFormat
+        var isFluent: Bool
+    }
+
+    /// macOS has two ways to understand speech. `SpeechTranscriber` makes far fewer mistakes, above all while music plays.
+    /// `DictationTranscriber` knows more languages, and stands in for it until macOS has fetched it.
+    private enum Listener {
+        case speech(SpeechTranscriber), dictation(DictationTranscriber)
+
+        init(_ language: Locale, isFluent: Bool) {
+            // It would speak up only every four seconds without its fast results. They cost it one or two words in a hundred.
+            self = isFluent ? .speech(SpeechTranscriber(locale: language, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults, .alternativeTranscriptions], attributeOptions: []))
+                : .dictation(DictationTranscriber(locale: language, contentHints: [.shortForm], transcriptionOptions: [], reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: []))
+        }
+
+        var module: any SpeechModule {
+            switch self {
+            case .speech(let transcriber): transcriber
+            case .dictation(let transcriber): transcriber
+            }
+        }
+
+        var analyzer: SpeechAnalyzer { SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime)) }
+
+        /// `onWords` gets all of it so far, each time that changes. Returns all of it in the end.
+        func listen(with proof: Proof, onWords: @Sendable (String) async -> Void) async throws -> String {
+            var script = Script()
+            switch self {
+            case .speech(let transcriber):
+                for try await part in transcriber.results where script.hear(proof.best(of: part.alternatives.map { String($0.characters) }), isFinal: part.isFinal) { await onWords(script.text) }
+            case .dictation(let transcriber):
+                for try await part in transcriber.results where script.hear(String(part.text.characters), isFinal: part.isFinal) { await onWords(script.text) }
+            }
+            if !script.text.isEmpty { await onWords(script.text) }
+            return script.text
+        }
     }
 
     private var skill: Skill?
@@ -76,22 +108,33 @@ public actor Ear {
         learning = task
         defer { learning = nil }
         let skill = try await task.value
+        guard self.skill == nil else { return skill }
         self.skill = skill
         hasSkill.store(true, ordering: .relaxed)
+        // It takes a while to fetch the better one, and nobody should have to wait for it.
+        if !skill.isFluent { Task { if let better = try? await Self.learn(skill.language, fluently: true) { self.skill = better } } }
         return skill
     }
 
     private static func learn() async throws -> Skill {
-        let language = try await language(), transcriber = transcriber(language)
+        let language = try await language()
+        // macOS wants to know which language an app needs, also when it is on this Mac already.
+        _ = try? await AssetInventory.reserve(locale: language)
+        return try await learn(language, fluently: SpeechTranscriber.installedLocales.has(language))
+    }
+
+    private static func learn(_ language: Locale, fluently: Bool) async throws -> Skill {
+        if fluently, await !SpeechTranscriber.supportedLocales.has(language) { throw Failure.noSpeech }
+        let listener = Listener(language, isFluent: fluently)
         // Asked this way round, because the inventory only counts what an app has reserved for itself.
-        if await !DictationTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == language.identifier(.bcp47) }) {
-            try await AssetInventory.assetInstallationRequest(supporting: [transcriber])?.downloadAndInstall()
+        if await !(fluently ? SpeechTranscriber.installedLocales : DictationTranscriber.installedLocales).has(language) {
+            try await AssetInventory.assetInstallationRequest(supporting: [listener.module])?.downloadAndInstall()
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw Failure.noSpeech }
-        let analyzer = analyzer(transcriber)
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module]) else { throw Failure.noSpeech }
+        let analyzer = listener.analyzer
         try await analyzer.prepareToAnalyze(in: format)
         await analyzer.cancelAndFinishNow()
-        return Skill(language: language, format: format)
+        return Skill(language: language, format: format, isFluent: fluently)
     }
 
     /// The first of the person's languages that macOS understands. Where it knows the language but not the way it is
@@ -108,24 +151,16 @@ public actor Ear {
         return Locale(identifier: "en-US")
     }
 
-    private static func transcriber(_ language: Locale) -> DictationTranscriber {
-        DictationTranscriber(locale: language, contentHints: [.shortForm], transcriptionOptions: [], reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
-    }
-
-    private static func analyzer(_ transcriber: DictationTranscriber) -> SpeechAnalyzer {
-        SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
-    }
-
     // MARK: - Listening
 
-    /// How long things take, but never what is said. See it with `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`.
-    private static let log = Logger(subsystem: "HeliumStudio", category: "voice")
-
-    /// Listens to one sentence and returns it. `onWords` gets all of it so far, each time there is more. `expecting`
-    /// are words that are likely to be in it, and that people don't use elsewhere.
-    public func hear(until end: End, expecting: [String] = [], onWords: @escaping @Sendable (String) -> Void) async throws -> String {
+    /// Listens to one sentence and returns it. `onWords` gets all of it so far, each time there is more or it reads better.
+    /// `expecting` are words that are likely to be in it, and that people don't use elsewhere. A sentence that `isClear` as it was
+    /// heard doesn't wait to be tidied up.
+    public func hear(
+        until end: End, expecting: [String] = [], keepingVoice: Bool = false, isClear: @escaping @Sendable (String) -> Bool = { _ in false }, onWords: @escaping @Sendable (String) -> Void
+    ) async throws -> Sentence {
         let (sound, tap) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        let begin = ContinuousClock.now, skill = try await learn(), quiet = Quiet(), level = level
+        let hearing = Hearing(), skill = try await learn(), level = level, memo = keepingVoice ? Memo() : nil
         defer { level.value = 0 }
 
         // A little silence before and after. Without it, the first word can get lost and the last one cut short.
@@ -136,39 +171,35 @@ public actor Ear {
         let recorder = Recorder(source, format: skill.format) { buffer, _ in
             let loudness = buffer.loudness
             level.hear(loudness)
-            if quiet.hear(loudness, for: buffer.seconds) { Self.log.debug("The first sound came after \(begin.milliseconds) ms") }
+            memo?.add(buffer.samples, rate: buffer.format.sampleRate)
+            hearing.hear(loudness, for: buffer.seconds)
             tap.yield(AnalyzerInput(buffer: buffer))
         }
-        let transcriber = Self.transcriber(skill.language), analyzer = Self.analyzer(transcriber), context = AnalysisContext()
-        context.contextualStrings[.general] = expecting
-        try await analyzer.setContext(context)
 
         return try await withTaskCancellationHandler {
+            // People speak as soon as they hold the key, so the microphone comes first. The rest catches up with it.
             async let started: Void = recorder.start()
             async let isOver: Void = {
-                while !Task.isCancelled, !recorder.isOver, !end.isReached(quiet.isOver) { try? await Task.sleep(for: .milliseconds(20)) }
+                while !Task.isCancelled, !recorder.isOver, !end.isReached(hearing.isOver) { try? await Task.sleep(for: .milliseconds(20)) }
                 try? await Task.sleep(for: .milliseconds(180))                // people let go of the key on their last word
                 recorder.stop()
+                hearing.reach(.end)
                 rest(0.3)
                 tap.finish()
             }()
-            async let words = {
-                var settled = "", all = ""
-                for try await result in transcriber.results {
-                    let text = String(result.text.characters), whole = settled.isEmpty || settled.hasSuffix(" ") || text.hasPrefix(" ") ? settled + text : settled + " " + text
-                    if result.isFinal { settled = whole }
-                    let new = Phrases.corrected(whole.trimmingCharacters(in: .whitespacesAndNewlines))
-                    guard new != all else { continue }
-                    if all.isEmpty { Self.log.debug("The first words came after \(begin.milliseconds) ms") }
-                    let isMore = new.lowercased() != all.lowercased()         // “Drums” can become “drums” much later
-                    all = new
-                    if isMore { quiet.hearWords(isOpen: Phrases.isOpen(new)) }
-                    onWords(all)
-                }
-                return all
-            }()
+            let listener = Listener(skill.language, isFluent: skill.isFluent), analyzer = listener.analyzer
+            let proof = Proof(names: expecting, isEnglish: skill.language.language.languageCode == .english), scribe = Scribe(skill.language, proof, onText: onWords)
+            async let words = listener.listen(with: proof) {
+                hearing.hear($0)
+                await scribe.hear($0)
+            }
 
             do {
+                if case .dictation = listener {
+                    let context = AnalysisContext()
+                    context.contextualStrings[.general] = expecting
+                    try await analyzer.setContext(context)
+                }
                 try await started
                 if let last = try await analyzer.analyzeSequence(sound) {
                     try await analyzer.finalizeAndFinish(through: last)
@@ -182,13 +213,20 @@ public actor Ear {
                 throw error
             }
             await isOver
-            let sentence = try await words
-            Self.log.debug("The sentence was there after \(begin.milliseconds) ms")
-            return sentence
+            let heard = try await words
+            hearing.reach(.all)
+            let text = await scribe.finish(unless: isClear)
+            hearing.reach(.sentence)
+            Self.log.notice("\(hearing.story, privacy: .public)")
+            return Sentence(text, heard: heard, voice: memo?.recording)
         } onCancel: {
             tap.finish()
         }
     }
+
+    /// How it went, but never what was said. macOS keeps this for a few days, in case somebody wonders why they were misheard. See
+    /// it with `log show --last 1d --predicate 'subsystem == "HeliumStudio"'`.
+    private static let log = Logger(subsystem: "HeliumStudio", category: "voice")
 }
 
 extension Ear {
@@ -220,26 +258,9 @@ extension Ear {
     }
 }
 
-/// `Silence`, shared by the thread that hears and the one that waits.
-private final class Quiet: Sendable {
-    private let state = Mutex((silence: Silence(), hasSound: false))
-
-    /// Whether this was the first sound.
-    func hear(_ loudness: Double, for seconds: Double) -> Bool {
-        state.withLock {
-            $0.silence.hear(loudness, for: seconds)
-            let isFirst = !$0.hasSound
-            $0.hasSound = true
-            return isFirst
-        }
-    }
-
-    func hearWords(isOpen: Bool) { state.withLock { $0.silence.hearWords(isOpen: isOpen) } }
-    var isOver: Bool { state.withLock { $0.silence.isOver } }
-}
-
-extension ContinuousClock.Instant {
-    fileprivate var milliseconds: Int { Int(duration(to: .now) / .milliseconds(1)) }
+extension [Locale] {
+    /// The same language and country, however they are written.
+    fileprivate func has(_ other: Locale) -> Bool { contains { $0.identifier(.bcp47) == other.identifier(.bcp47) } }
 }
 
 extension Ear.End {

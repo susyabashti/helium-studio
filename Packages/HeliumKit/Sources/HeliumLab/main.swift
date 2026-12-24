@@ -380,9 +380,9 @@ case "hear":
         print(path)
         // As if the key was let go at the end of the recording, and then as if the microphone was clicked.
         let held = try await ear.hear(until: .when { false }, expecting: Phrases.expected(in: played.form)) { print(time(), $0) }
-        print(time(), "= \(held)")
+        print(time(), "= \(held.text)", held.heard.map { "(\($0))" } ?? "")
         let clicked = try await ear.hear(until: .quiet { false }, expecting: Phrases.expected(in: played.form)) { _ in }
-        print(time(), "= \(clicked) (clicked)")
+        print(time(), "= \(clicked.text) (clicked)")
     }
 
 case "voices":

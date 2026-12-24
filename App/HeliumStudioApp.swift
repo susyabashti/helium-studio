@@ -17,7 +17,7 @@ struct HeliumStudioApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
 
-        Settings { LookSettings(studio: delegate.studio) }
+        Settings { SettingsView(studio: delegate.studio, conversation: delegate.conversation) }
             .defaultPosition(UnitPoint(x: 0.5, y: 0.94))                       // low, so that the stage can be seen above it
     }
 }
@@ -162,8 +162,9 @@ struct StudioCommands: Commands {
             Button(conversation.singalong.kind == .sing ? "Stop Recording" : "Record Vocals") { conversation.toggle(.sing) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(conversation.singalong.kind == .hum)
-            Button("Type Instead") { conversation.isTyping = true }
+            Button("Type Instead") { conversation.type(true) }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(conversation.singalong.isOn)
             Button("Never Mind") { conversation.stopWorking() }
                 .keyboardShortcut(".")
                 .disabled(!conversation.isWorking)

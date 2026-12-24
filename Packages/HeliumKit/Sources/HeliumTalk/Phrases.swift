@@ -351,21 +351,35 @@ public enum Phrases {
 
     private static let looks: [([String], Look)] = Look.allCases.map { ([$0.rawValue], $0) } + [(["cells"], .cell), (["pixels"], .pixel), (["pixel", "art"], .pixel), (["northern", "lights"], .aurora)]
 
+    /// What the ear likes to write, and what it was, most of all with an accent or over music. Nobody means the first one in a studio,
+    /// or the sentence would make no sense.
+    private static let mishearings = [
+        ("bases?|(?<=the |and |some |more )bus|bus(?= lines?\\b)", "bass"), ("baseline", "bass line"), ("(?<!morse )(?:cord|code)", "chord"), ("(?<!morse )(?:cords|codes)", "chords"),
+        ("(?<=the |first |last )course", "chorus"), ("(?<=the )cake|cake(?= drum)", "kick"), ("high[ -]?(?:hat|head|heart|height|hatch|hot|hit)", "hi-hat"), ("high[ -]?hats", "hi-hats"), ("cow bell", "cowbell"),
+        ("(?<=on the )off?[ -]?(?:beat|bean|bead)s?", "off-beats"), ("(?<=the )streams", "strings"), ("(?<=the )leg", "lead"), ("scent", "synth"), ("(?<=some |more |add )river", "reverb"),
+        ("in the(?= (?:minor|major)\\b(?! \\w))", "in D"), ("(?:no|know) weight|know wait", "no wait"), ("(?<=actually |oh |wait )know", "no"), ("won['’]t(?= (?:it|the|an?|to|more|some|this|that|my)\\b)", "want"),
+        ("wanted(?= to (?:sound|feel|be|start|end|build)\\b)", "want it"), ("(?<=more |sound |sounds |something )likely", "like a"),
+        ("^(?:at|and|ad|ed|had|i|i['’]d)(?= (?:an?|some|more|another)\\b(?! (?:\\w+ )?(?:point|time|moment|tempo|speed)\\b))", "add"), ("^and do that(?=\\W*$)", "undo that"),
+    ]
+
     /// Puts the words right that sound like something else, and hardly ever mean that in a studio.
     static func corrected(_ sentence: String) -> String {
-        let known = ["base": "bass", "bases": "bass", "baseline": "bass line", "cords": "chords", "cord": "chord"]
-        return sentence.split(separator: " ", omittingEmptySubsequences: false).map { word in
-            let core = word.trimmingCharacters(in: .punctuationCharacters)
-            guard let right = known[core.lowercased()] else { return String(word) }
-            return word.replacingOccurrences(of: core, with: core.first?.isUppercase == true ? right.prefix(1).uppercased() + right.dropFirst() : right)
-        }.joined(separator: " ")
+        let text = mishearings.reduce(sentence) { $0.replacingOccurrences(of: "\\b(?:\($1.0))\\b", with: $1.1, options: [.regularExpression, .caseInsensitive]) }
+        return sentence.first?.isUppercase == true ? text.prefix(1).uppercased() + text.dropFirst() : text
     }
 
-    /// Words worth listening for: the names of the tracks and the sections, and what people say in a studio and nowhere else.
+    /// What people say in a studio and hardly anywhere else.
+    static let studio = [
+        "verse", "chorus", "pre-chorus", "intro", "outro", "bridge", "beat", "beats", "off-beat", "off-beats", "bar", "bars", "tempo", "BPM", "groove", "drums", "kick drum", "snare", "snares", "clap", "claps", "hat", "hats",
+        "hi-hat", "hi-hats", "cymbal", "cowbell", "tambourine", "shaker", "percussion", "bass", "synth", "synths", "pad", "pads", "lead", "piano", "organ", "strings", "guitar", "trumpet", "saxophone", "flute", "violin", "bells",
+        "melody", "harmony", "riff", "chord", "chords", "arpeggiator", "arpeggio", "octave", "key", "major", "minor", "vocal", "vocals", "vocoder", "auto-tune", "choir", "reverb", "echo", "delay", "filter", "phaser", "distortion",
+        "volume", "louder", "quieter", "softer", "faster", "slower", "higher", "lower", "brighter", "darker", "warmer", "livelier", "disco", "funk", "funky", "techno", "jazz", "ballad", "projector",
+    ]
+
+    /// Words worth listening for: the names of the tracks and the sections, and what people say in a studio.
     public static func expected(in form: SongForm) -> [String] {
         let song = form.sections[0].loop
-        let words = ["verse", "chorus", "pre-chorus", "intro", "outro", "bridge", "bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector", "vocals", "vocoder", "auto-tune", "choir", "harmony"]
-        return words + Look.allCases.map(\.name) + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name } + form.sections.map(\.name)
+        return studio + Look.allCases.map(\.name) + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name } + form.sections.map(\.name)
     }
 
     /// Nobody ends a sentence on its last word. “On”, “in” and “more” are not among these, because people do end on them.
@@ -380,7 +394,7 @@ public enum Phrases {
 
     /// Lower case and without punctuation.
     private static func words(in sentence: String) -> [String] {
-        let known = ["bpms": "bpm"]
+        let known = ["bpms": "bpm", "1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth"]
         let letters = corrected(sentence).lowercased().map { $0.isLetter || $0.isNumber || ".'’".contains($0) ? $0 : " " }
         return String(letters).split(separator: " ").map { $0.trimmingCharacters(in: .init(charactersIn: ".'’")) }
             .filter { !$0.isEmpty && $0 != "the" }.map { known[$0] ?? $0 }

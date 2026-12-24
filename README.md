@@ -31,13 +31,21 @@ Hold Space and say what you want, such as "a late-night house loop with a warm b
 
 Press ⌘K to see which model it plays with. Next to the agent you chose is a menu with its models and how long they may think, and with its speed if it has more than one. It starts with the model from the agent's own settings and with low thinking, so that the music comes quickly. What you choose here only counts in Helium, and Helium remembers it for each agent.
 
-Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
+Your Mac turns your voice into words. If you speak English, it tidies them up while you go on: an "um" and a word said twice go, and a misheard word turns into the right one. For that it asks Apple's language model on your Mac, which needs Apple Intelligence to be on. None of this leaves your Mac.
+
+The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
+
+If you'd rather have your agent listen to your voice itself, press ⌘, and choose it under **Dictation**. It then gets a recording of each sentence, which takes a few seconds longer. Antigravity CLI can do this from version 1.5.27. Claude and Codex listen well in their own apps, but don't let another app use that, so they always get the words from your Mac.
+
+With wireless headphones on, Helium listens with your Mac's own microphone. Theirs would make the music stutter and sound like a phone call.
+
+If you can't talk where you are, click the keyboard next to the microphone and write what you want.
 
 Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "loop the chorus", "no drums in the intro", "play the whole song", "undo", "stop".
 
 ## Hum a melody
 
-Click the waveform next to the microphone, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
+Click the waveform, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
 
@@ -151,12 +159,12 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | 1, 2 and 3 | Show the stage, the studio with its timeline, or the projector |
 | ⇧⌘P | Put the ring on the projector, or take it off |
 | ⌘L and ⇧⌘L | Next look, and the one before |
-| ⌘, | Settings, with a picture of every look |
+| ⌘, | Settings: how it looks, and who listens to you |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | ⇧⌘R | Record your voice. Space keeps what you have so far |
 | Esc | Never mind |
-| ⇧⌘T | Type instead of talking |
+| ⇧⌘T | Type instead of talking. Or click the keyboard next to the microphone |
 | ⌘→ and ⌘← | Next section, and the one before. While the session is told step by step, ⌘→ brings in all the tracks |
 | L | Stay with this section, or let the song go on |
 | ⌘R | Start over |
