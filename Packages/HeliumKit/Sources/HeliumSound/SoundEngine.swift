@@ -54,11 +54,14 @@ public final class SoundEngine {
         start()
     }
 
-    /// Fades out, then lets the audio hardware sleep.
-    public func pause() {
+    /// Fades out, then lets the audio hardware sleep. The task ends once nothing can be heard any more; quitting any
+    /// sooner would click.
+    @discardableResult
+    public func pause() -> Task<Void, Never> {
         isPlaying = false
         synth.pause()
-        Task {
+        return Task {
+            guard engine.isRunning else { return }
             for _ in 0..<40 where !synth.isSilent { try? await Task.sleep(for: .milliseconds(25)) }
             if !isPlaying { engine.pause() }
         }

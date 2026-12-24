@@ -88,6 +88,13 @@ final class Studio {
         follower?.cancel()
     }
 
+    /// For quitting in the middle of a song.
+    func fallSilent() async {
+        isPlaying = false
+        follower?.cancel()
+        await sound.pause().value
+    }
+
     private func apply() {
         sound.setArrangement(arrangement)
         stage.arrangement = arrangement

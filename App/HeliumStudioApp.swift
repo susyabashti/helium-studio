@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct HeliumStudioApp: App {
-    @State private var studio = Studio()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    private var studio: Studio { delegate.studio }
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
@@ -14,6 +16,19 @@ struct HeliumStudioApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands { StudioCommands(studio: studio) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let studio = Studio()
+
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        guard studio.isPlaying else { return .terminateNow }
+        Task {
+            await studio.fallSilent()
+            app.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
 
