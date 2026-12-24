@@ -154,7 +154,7 @@ struct DreamLook {
 
         // The lens shakes with a clap and with a new chord.
         let fresh = moment.chord.map { blow($0.age * moment.secondsPerBeat, fall: 3.2, rise: 0.09) * (moment.chords?.presence ?? 0) } ?? 0
-        uniforms.pull = Float(0.008 + (0.034 * clap + 0.050 * fresh + 0.02 * level * listen) * mix(0.2, 1, move))
+        uniforms.pull = Float(0.008 + (0.030 * clap + 0.036 * fresh + 0.02 * level * listen) * mix(0.2, 1, move))
         uniforms.light = Float(calm?.light ?? 1)
 
         picture.uniforms = uniforms
