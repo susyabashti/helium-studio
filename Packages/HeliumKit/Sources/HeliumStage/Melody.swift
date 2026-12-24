@@ -61,8 +61,13 @@ struct Melody {
             for index in last + 1..<next { pitch[index % count] = pitch[index - last <= next - index ? last : next % count] }
         }
 
-        // The end of a recording has nothing to do with its beginning. The line breaks off there, or it would shoot up or down.
-        for index in [0, count - 1] where abs(pitch[0] - pitch[count - 1]) > 0.5 { light[index] = 0 }
+        // The end of a recording has nothing to do with its beginning. There, and in a breath, the line moves on unseen. It is drawn
+        // from one point to the next, so it takes two dark ones on each side, or a part of the way is seen after all.
+        let jumps = pitch.indices.filter { index in
+            let next = (index + 1) % count
+            return abs(pitch[next] - pitch[index]) > 0.5 && (next == 0 || light[index] == 0 || light[next] == 0)
+        }
+        for index in jumps { for dark in index - 1...index + 2 { light[(dark + count) % count] = 0 } }
 
         // From the order it was sung in to its place in the loop.
         let shift = Int((start.wrapped(to: Song.beats) * scale).rounded()) % count

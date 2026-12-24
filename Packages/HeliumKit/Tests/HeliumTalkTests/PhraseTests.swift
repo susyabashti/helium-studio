@@ -102,6 +102,9 @@ import Testing
         #expect(voice("Make my voice a choir", in: session) == "Backing vocals choir")
         #expect(use("mute my voice", in: session) == "mix_set track=Backing vocals mute=true")
         #expect(use("mute the vocals", in: session) == "mix_set track=Vocals mute=true")
+        session.add(did: "Muted", [.mute(.lead, true)])
+        #expect(Phrases.order(for: "mute my voice", in: session) == .nothingToDo("Backing vocals: already muted"))
+        #expect(use("unmute my voice", in: session) == "mix_set track=Backing vocals mute=false")
     }
 
     @Test(arguments: ["Sing it again", "Let me sing it again", "I want to sing it again", "sing my part again", "let me record that again"])

@@ -225,8 +225,8 @@ final class Singalong {
         let made = await Task.detached(priority: .userInitiated) { () -> (take: Take, clean: [Float]?)? in
             let clean = isNoisy ? try? TakeFile.withoutMusic(samples, rate: TakeFile.rate) : nil, heard = clean.map { Tape.readings(of: $0, from: during.lowerBound, tempo: second * 60) }
             if let left = heard?.map(\.loudness).sorted() {
-                // What is left without the music is the voice. If that is hardly anything, nobody sang.
-                guard let voice = left.dropLast(left.count / 10).last, voice > loud - 10 else { return nil }
+                // What is left without the music is the voice. Music alone leaves 15 dB less, and a voice half as loud as the music 9.
+                guard let voice = left.dropLast(left.count / 10).last, voice > loud - 12 else { return nil }
             } else if loud < room + 5 { return nil }
             let line = Hum(start: hum.start, heard.map { Hum(start: 0, $0).sung(during: during) } ?? hum.sung(during: during))
             // A draft is never written to a file, so it doesn't have to be packed.

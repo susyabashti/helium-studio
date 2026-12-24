@@ -133,7 +133,7 @@ public final class StageView: NSView {
 
 /// Draws a picture every time the display is ready for one.
 ///
-/// Everything except `input` belongs to the drawing thread.
+/// Everything except `input` belongs to whoever has the `turn`.
 private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
     let input = Mutex(StageInput())
 
@@ -147,6 +147,8 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
     private var pace = Pace()
     /// The look that is shown until the one somebody chose is ready.
     private var look: Look?
+    /// While a panel slides in or out, macOS may ask for a picture on the main thread as well. They are drawn one after the other.
+    private let turn = Mutex(())
 
     private let runLoop = Mutex<CFRunLoop?>(nil)
 
@@ -191,13 +193,18 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         guard let loop = runLoop.withLock({ $0 }) else { return }
         CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { [self] in
             link?.isPaused = isPaused
-            last = nil
+            turn.withLock { _ in last = nil }
         }
         CFRunLoopWakeUp(loop)
     }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        turn.withLock { _ in draw(update) }
+    }
+
+    private func draw(_ update: CAMetalDisplayLink.Update) {
         let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
+        if let last, shown <= last { return }                                 // the other thread was here already
         let seconds = last.map { shown - $0 } ?? 0
         var input = input.withLock { $0 }
         (input.drag, input.isDragging, input.press) = hand.state.withLock { $0 }
