@@ -174,6 +174,30 @@ struct LookShapeTests {
         #expect(step < 0.55 && growth < 0.15 && turn < 0.2 && shift < 0.2, "\(step), \(growth), \(turn), \(shift)")
     }
 
+    /// The glass is drawn on a sheet. Wherever somebody stops talking, its cells flow together on their way back, and that makes it larger.
+    @Test func theGlassStaysOnItsSheet() throws {
+        var least: Float = 1
+        for end in stride(from: 0.0, to: 8, by: 0.5) {
+            var song = try Rehearsal(from: 2 + end), look = CellLook()
+            func watch(_ moment: LookMoment) {
+                let u = look.picture(of: moment).uniforms, cells = [u.cells.0, u.cells.1, u.cells.2, u.cells.3]
+                /// The same as `bodyAt` in the shader, for a body that isn't swayed.
+                func edge(_ place: SIMD2<Float>) -> Double {
+                    let edges = cells.map { $0.radius > 0 ? Double(distance(place, $0.middle) - $0.radius) : 1e3 }
+                    return joined(joined(edges[0], edges[1], Double(u.joins.x)), joined(edges[2], edges[3], Double(u.joins.y)), Double(u.joins.z))
+                }
+                for way in stride(from: Float(-1), through: 1, by: 0.05) {
+                    for place in [SIMD2(way, 1), SIMD2(way, -1), SIMD2(1, way), SIMD2(-1, way)] { least = min(least, Float(edge(place * u.box))) }
+                }
+            }
+            song.moment.isTalking = true
+            song.play(seconds: 2, watch)
+            song.moment.isTalking = false
+            song.play(seconds: 1.5, watch)
+        }
+        #expect(least > 0.2, "\(least)")
+    }
+
     /// Dm7 and Fmaj7 have three notes in common. They stay where they are, and so do their colours.
     @Test func aNoteKeepsItsCell() throws {
         var song = try Rehearsal(), look = CellLook(), colors: [[SIMD3<Float>]] = []

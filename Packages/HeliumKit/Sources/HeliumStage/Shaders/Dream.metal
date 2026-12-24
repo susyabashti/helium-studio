@@ -105,7 +105,7 @@ static float3 lit(float3 behind, float shine, Cell cell, float whole, DreamRing 
     }
     // Until cells have come apart, light has no edge between them.
     spark *= mix(1 - smoothstep(.35, 1.0, abs(turned(angle - mix(cell.angle, cell.twin, cell.share))) / cell.reach), 1.0, grown);
-    float ahead = turned(angle - u.lamp), lamp = u.think * (1 - smoothstep(.8, 3.4, cell.life)) * exp(-ahead * ahead * (ahead > 0 ? 1.8 : 30));
+    float ahead = turned(angle - u.lamp), lamp = u.think * (1 - smoothstep(.8, 3.4, cell.life)) * exp(-ahead * ahead * (ahead > 0 ? 1.8 : 8));
     float cover = (1 - smoothstep(-pixel * .75, pixel * .75, cell.edge)) * smoothstep(-.02, .12, cell.life), out = saturate(1 + whole / cell.size);
     float far = smoothstep(1.4, 2.7, cell.life), glow = .55 + .75 * ring.light, rim = exp(min(cell.edge, 0.0) / (.006 + cell.size * .055)), outside = max(cell.edge, 0.0);
 
@@ -145,9 +145,11 @@ static float3 armsAt(float r, float angle, float depth, float pixel, LookLine li
     StagePathPoint at = pathAt(path, line.phase - depth * beats, line.row), next = pathAt(path, line.phase - (depth + step) * beats, line.row);
     float left = exp2(-(depth + u.open)), bank = r * ((next.height - at.height) * tall / step - .30) / max(.6931 * left, 1e-3);
     float away = abs(wrapped(from - at.height * tall + third * .5, third) - third * .5) * r / sqrt(1 + bank * bank);
-    float thin = .0045 * (.35 + left * 1.6) * line.width, width = max(thin, pixel * .8);
+    // Around somebody's words, the arms begin as fine points.
+    float begun = smoothstep(-.1, mix(.25, 1.6, min(u.open, 1.0)), depth);
+    float thin = .0045 * (.35 + left * 1.6) * line.width * mix(1.0, begun, saturate(u.open * 4)), width = max(thin, pixel * .8);
     float3 light = line.color * at.light * (.55 + 1.2 * exp(-depth * 1.6)) + float3(1, .97, .95) * at.heat * 1.2;
-    return light * (bump(away / width) + .05 * exp(-away / (.03 * left + .004))) * line.strength * min(1.0, thin / width * 1.4) * smoothstep(-.1, mix(.25, 1.6, min(u.open, 1.0)), depth) * (1 - smoothstep(4.0, 6.0, depth));
+    return light * (bump(away / width) + .05 * exp(-away / (.03 * left + .004))) * line.strength * min(1.0, thin / width * 1.4) * begun * (1 - smoothstep(4.0, 6.0, depth));
 }
 
 static float3 discAt(float2 p, float pixel, constant DreamUniforms &u, device const LookLine *lines, device const StagePathPoint *path) {

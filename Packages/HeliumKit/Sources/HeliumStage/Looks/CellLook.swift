@@ -392,7 +392,8 @@ struct CellLook {
         uniforms.top = uniforms.deep + cells.reduce(0) { max($0, $1.lift) } + 0.001
         (uniforms.middle, uniforms.unit) = (SIMD2<Float>(place.middle * moment.scale), SIMD2<Float>(moment.scale * place.unit))
         let reach = cells.filter { $0.radius > 0 }.reduce(SIMD2<Float>(2.05, 1.45)) { pointwiseMax($0, SIMD2(abs($1.middle.x), abs($1.middle.y)) + $1.radius) }
-        uniforms.box = reach + 0.35
+        // Where cells flow together, the glass is larger than they are.
+        uniforms.box = reach + 0.35 + 0.25 * (max(uniforms.joins.x, uniforms.joins.y) + uniforms.joins.z)
 
         if let press = moment.press {
             let ray = SIMD3((press.x - place.middle.x) / place.unit, (place.middle.y - press.y) / place.unit, -far), seen = SIMD3(dot(ray, sides[0]), dot(ray, sides[1]), dot(ray, sides[2]))
