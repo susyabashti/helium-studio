@@ -183,7 +183,9 @@ fragment float4 auroraFragment(AuroraVertex v [[stage_in]], constant AuroraUnifo
 
     float far = exp(-ago * 1.55) * (1 - smoothstep(.78, 1.0, ago)), top = 1 - smoothstep(.72, 1.0, y / AURORA_TALL);
     float part = smoothstep(u.open, u.open + u.edge, abs(v.place.x));                       // drawn aside to make room for words
-    return float4(min((light * fold + agent) * far * top * part, 24.0), 1);
+    // The last pixel above the hem fades, or the hem would have steps.
+    float hem = u.isBelow > 0 ? 1.0 : saturate(v.height / max(pixel.y, 1e-6));
+    return float4(min((light * fold + agent) * far * top * part * hem, 24.0), 1);
 }
 
 // MARK: - The voice between its halves
