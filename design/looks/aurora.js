@@ -65,14 +65,16 @@ void main(){
   o=vec4(min(c0*fold*far*top*part,vec3(24.)),1.);
 }`;
 
-  // Water draws a reflection out downward: a hair by the horizon, more and more toward your feet.
-  const DRAWN = `float drawn(vec2 q){ return .0022+.055*smoothstep(0.,.5,-q.y/sqrt(1.+dot(q,q))); }`;
+  // The reflection is only drawn where water can show it, plus a margin below the frame so nothing is cut off at the edge.
+  // Water draws it out downward: a hair by the horizon, more and more toward your feet.
+  const LOW = -.12, SPAN = .58;
+  const DRAWN = `const float LOW=${LOW}, SPAN=${SPAN}; float drawn(vec2 q){ return (.0022+.055*smoothstep(0.,.5,-q.y/sqrt(1.+dot(q,q))))/SPAN; }`;
   // The first of two passes fills in between the steps of the second, so even a thin bright line melts instead of repeating.
   const DRAW_F = `#version 300 es
 precision highp float; uniform sampler2D uDeep; uniform vec4 uRay; in vec2 vT; out vec4 o;
 ${DRAWN}
 void main(){
-  float e=.05*drawn((vT*2.-1.)*uRay.xy+uRay.zw), l=log2(max(1.,e*float(textureSize(uDeep,0).y))); vec3 s=vec3(0.);
+  float e=.05*drawn((vec2(vT.x,LOW+vT.y*SPAN)*2.-1.)*uRay.xy+uRay.zw), l=log2(max(1.,e*float(textureSize(uDeep,0).y))); vec3 s=vec3(0.);
   for(int i=-4;i<5;i++) s+=textureLod(uDeep,vT+vec2(0.,float(i)*e),l).rgb*(5.-abs(float(i)));
   o=vec4(s/25.,1.);
 }`;
@@ -89,17 +91,17 @@ void main(){
     n*=.018;
     for(int i=0;i<${KICKS};i++){ vec4 k=uKick[i]; if(k.y<1e-4) continue; vec2 e=W.xz-k.zw; float r=length(e)+1e-4, x=(r-k.x)/(.06+k.x*.05); n+=e/r*k.y*exp(-x*x)*cos(x*3.4); }
     float f=.03+.97*pow(1.-clamp(-d.y,0.,1.),5.), wide=drawn(q), l=log2(2.+.10*wide*float(textureSize(uDeep,0).y)); vec3 s=vec3(0.); float w=0.;
-    vec2 off=vec2(n.x*.9,n.y*1.5)*near;
-    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=1.-.8*e*e; s+=textureLod(uDeep,vT+off+vec2(0.,e*wide),l).rgb*k; w+=k; }
+    vec2 at=vec2(vT.x+n.x*.9*near,(vT.y+n.y*1.5*near-LOW)/SPAN);
+    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=1.-.8*e*e; s+=textureLod(uDeep,at+vec2(0.,e*wide),l).rgb*k; w+=k; }
     c+=s/w*f*uWet;
   }
   o=vec4(c,1.);
 }`;
 
   const VOICE_V = `#version 300 es
-precision highp float; layout(location=0) in vec2 aQ; uniform mat4 uVP; uniform vec4 uV; uniform float uFlip,uPx; out vec2 vQ;
+precision highp float; layout(location=0) in vec2 aQ; uniform mat4 uVP; uniform vec4 uV; uniform float uFlip; uniform vec2 uPx; out vec2 vQ;
 float w(float x){ return .5*sin(x*7.+uV.x*2.3)+.3*sin(x*12.-uV.x*3.7)+.2*sin(x*23.+uV.x*5.9); }
-void main(){ float x=aQ.x*2.-1., e=1.-x*x; float y=.035+uV.y*w(x*1.3)*e*e; vec4 p=uVP*vec4(x*uV.z,y*uFlip,.02,1.), q=uVP*vec4(x*uV.z+.001,(.035+uV.y*w((x+.001/uV.z)*1.3)*e*e)*uFlip,.02,1.); vec2 t=normalize((q.xy/q.w-p.xy/p.w)*vec2(uPx,1.)); vQ=vec2(x,aQ.y*2.-1.); p.xy+=vec2(-t.y/uPx,t.x)*vQ.y*.030*p.w; gl_Position=p; }`;
+void main(){ float x=aQ.x*2.-1., e=1.-x*x; float y=.035+uV.y*w(x*1.3)*e*e; vec4 p=uVP*vec4(x*uV.z,y*uFlip,.02,1.), q=uVP*vec4(x*uV.z+.001,(.035+uV.y*w((x+.001/uV.z)*1.3)*e*e)*uFlip,.02,1.); vec2 t=normalize((q.xy/q.w-p.xy/p.w)*vec2(uPx.x,1.)); vQ=vec2(x,aQ.y*2.-1.); p.xy+=vec2(-t.y/uPx.x,t.x)*vQ.y*.030*uPx.y*p.w; gl_Position=p; }`;
   const VOICE_F = `#version 300 es
 precision highp float; uniform vec4 uV; in vec2 vQ; out vec4 o;
 void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86,.92,1.05)*(exp(-d*d*160.)*2.2+exp(-d*7.)*.22)*e*uV.w,1.); }`;
@@ -151,7 +153,7 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
     function resize(w, h) {
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
       if (sky) [soft, sky, deepSoft, deep, drawn, all, bloom].forEach(t => t.free());
-      W = canvas.width = w; Hh = canvas.height = h; const a = w >> 1, b = h >> 1;
+      W = canvas.width = w; Hh = canvas.height = h; const a = w >> 1, b = Math.ceil(h * SPAN / 2);
       soft = g.smooth(w, h); sky = g.target(w, h); deepSoft = g.smooth(a, b); deep = g.target(a, b, { mips: true }); drawn = g.target(a, b, { mips: true }); all = g.target(w, h); bloom = g.chain(w, h);
     }
 
@@ -216,19 +218,20 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
       const yaw = (st.yaw + 14 * Math.PI / 180) * .6, far = ease('far', mix(2.05, 2.2, listen), 3, dt), high = clamp(.21 + (st.pitch * 180 / Math.PI - 22) * .006 * (1 - listen), .05, .6), fov = .50, up = .25;
       const cy = Math.cos(yaw), sy = Math.sin(yaw), eye = [sy * far, high, cy * far], R = [cy, 0, -sy], B = [sy, 0, cy], n = .05, zf = 40;
       const vp = mul([1 / (fov * a), 0, 0, 0, 0, 1 / fov, 0, 0, 0, up, (zf + n) / (n - zf), -1, 0, 0, 2 * zf * n / (n - zf), 0], [R[0], 0, B[0], 0, 0, 1, 0, 0, R[2], 0, B[2], 0, 0, -high, -far, 1]);
+      const under = vp.slice(); for (let i = 0; i < 16; i += 4) under[i + 1] = vp[i + 1] / SPAN + vp[i + 3] * ((1 - 2 * LOW) / SPAN - 1);
       cam = { eye, R, B, a, fov, up };
 
       const cool = [.05, .10, .24].map(v => v * mix(.62, .30, any)), pulse = think * 1.2, head = (S.head || 0) * 2.6 - 1.3;
-      const base = { uVP: vp, uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .20 * Math.min(1, listen * 5), ld, 0], uHead: head };
-      const cloth = (to, flip) => {
-        g.into(to, true); g.add(true); gl.bindVertexArray(clothVao); const sheet = v => { P.cloth.set(Object.assign({ uFlip: flip, uPath: path, uLine: song, uCol: ink.map(v => v / 3) }, base, v)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (ROWS + 1) * 2, SIDE * 2); };
+      const base = { uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .20 * Math.min(1, listen * 5), ld, 0], uHead: head };
+      const cloth = (to, flip, uVP, tall) => {
+        g.into(to, true); g.add(true); gl.bindVertexArray(clothVao); const sheet = v => { P.cloth.set(Object.assign({ uVP, uFlip: flip, uPath: path, uLine: song, uCol: ink.map(v => v / 3) }, base, v)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (ROWS + 1) * 2, SIDE * 2); };
         const dim = mix(1, .55, listen);
         for (const d of [-1, 0, 1]) sheet({ uAt: [d * .0034, -.10, .012, 0], uGain: .26 * dim * (d ? .8 : 1.1), uDelay: 0, uSoft: d ? .8 : 0, uPulse: pulse / 3 });
         sheet({ uCol: [0, 0, 0], uAt: [.05, -1.15, .02, 0], uGain: .17 * dim, uDelay: .22, uSoft: 2.6, uPulse: 0 });
-        if (listen > .01) { gl.bindVertexArray(voiceVao); P.voice.set({ uVP: vp, uV: [time * 1.2, .012 + .085 * level, Math.min(1.05, .62 * a), listen * (.55 + .7 * level)], uFlip: flip, uPx: a }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 522); }
+        if (listen > .01) { gl.bindVertexArray(voiceVao); P.voice.set({ uVP, uV: [time * 1.2, .012 + .085 * level, Math.min(1.05, .62 * a), listen * (.55 + .7 * level)], uFlip: flip, uPx: [a * tall, tall] }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 522); }
       };
       const lens = [fov * a, fov, 0, up * fov], mips = t => { gl.bindTexture(gl.TEXTURE_2D, t.t); gl.generateMipmap(gl.TEXTURE_2D); };
-      cloth(soft, 1); soft.resolve(sky); cloth(deepSoft, -1); deepSoft.resolve(deep); g.add(false); mips(deep); g.fill(P.draw, drawn, { uDeep: deep, uRay: lens }); mips(drawn);
+      cloth(soft, 1, vp, 1); soft.resolve(sky); cloth(deepSoft, -1, under, 1 / SPAN); deepSoft.resolve(deep); g.add(false); mips(deep); g.fill(P.draw, drawn, { uDeep: deep, uRay: lens }); mips(drawn);
 
       const rings = new Float32Array(KICKS * 4); let r = 0;
       for (const t of touches) if (r < 2) rings.set([t.age * .62, .10 * smooth(0, .08, t.age) * Math.exp(-t.age * 1.3), t.x, t.z], r++ * 4);
