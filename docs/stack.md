@@ -1,6 +1,6 @@
 # Technology stack
 
-Status: approved on 24 December 2026, with the recommended answers below. Step 1 of the build order is under way.
+Status: approved on 24 December 2026, with the recommended answers below. Step 1 of the build order is done, and step 2 is under way.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
@@ -40,7 +40,7 @@ flowchart LR
   you([You]) -- speak or hum --> listening
   subgraph helium [Helium Studio, on your Mac]
     listening[Listening: words and notes]
-    mcp[MCP server: 13 tools]
+    mcp[MCP tools]
     song[Song: a list of steps]
     stage[Sound and 3D stage]
     mcp --> song --> stage
@@ -62,7 +62,7 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 
 | What | Target | Measured |
 | --- | --- | --- |
-| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second with two tracks playing, with one 33 millisecond gap in 16 seconds. The full song has not been timed on screen yet |
+| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. One 33 millisecond gap in an earlier run of 16 seconds |
 | 3D stage on a projector | 60 frames a second at the projector's own resolution | Not yet |
 | Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in 75 seconds |
 | First word on screen | Within 300 milliseconds of you saying it | Not yet |

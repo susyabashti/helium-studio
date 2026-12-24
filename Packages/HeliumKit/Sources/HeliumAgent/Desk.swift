@@ -26,7 +26,7 @@ extension Desk {
     var whenHeard: String {
         let moment = moment
         guard moment.isPlaying else { return "The song is paused, so it will be heard when it plays again." }
-        let seconds = max(landing - moment.beat, 0) / moment.beatsPerSecond
-        return "It is heard from the next bar on, in \(((seconds * 10).rounded() / 10).plain) seconds."
+        let seconds = (max(landing - moment.beat, 0) / moment.beatsPerSecond * 10).rounded() / 10
+        return "It is heard from the next bar on, in \(seconds.plain) \(seconds == 1 ? "second" : "seconds")."
     }
 }

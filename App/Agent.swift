@@ -24,7 +24,7 @@ enum Agent: String, CaseIterable, Identifiable {
         case .codex: return .copy("codex mcp add helium -- \(quoted)")
         case .gemini: return .copy("gemini mcp add --scope user helium \(quoted)")
         case .cursor:
-            let config = Data(Self.json(["command": helper]).utf8).base64EncodedString()
+            let config = Data(Self.json(["command": helper], isPretty: false).utf8).base64EncodedString()
             var link = URLComponents(string: "cursor://anysphere.cursor-deeplink/mcp/install")!
             // A plus sign in a query is read as a space unless it is escaped.
             link.percentEncodedQuery = "name=helium&config=\(config.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)"
@@ -43,8 +43,8 @@ enum Agent: String, CaseIterable, Identifiable {
 
     private static let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/helium-mcp").path
 
-    private static func json(_ value: Any) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .withoutEscapingSlashes])
+    private static func json(_ value: Any, isPretty: Bool = true) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: value, options: isPretty ? [.prettyPrinted, .withoutEscapingSlashes] : .withoutEscapingSlashes)
         return String(decoding: data ?? Data(), as: UTF8.self)
     }
 
