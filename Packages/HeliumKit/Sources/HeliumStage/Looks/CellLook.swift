@@ -192,6 +192,53 @@ struct CellLook {
         return (place.middle, (place.words - place.unit * 0.115) * 0.92)
     }
 
+    // MARK: - Necks
+
+    /// How wide the neck between two bodies is, in their radii, from 0 when they are one to 1 when they have parted. It gets thin
+    /// slowly, and never within a picture or two.
+    private static func neck(_ way: Double) -> Double {
+        let way = min(max(way, 0), 1)
+        return pow(max(cos(.pi / 2 * way), 0), 1.25) * (1 + 0.45 * pow(sin(.pi * way), 2))
+    }
+
+    /// How softly two bodies have to flow together for such a neck. `one` and `other` say how far a place is from their edges.
+    ///
+    /// `parting` goes past 1 while the tips draw back that a neck leaves, and `meeting` is how much of the way is left until they are one.
+    private static func reach(
+        from middle: SIMD2<Double>, to other: SIMD2<Double>, along way: SIMD2<Double>, radii: (Double, Double), parting: Double, meeting: Double,
+        _ edges: (SIMD2<Double>) -> (Double, Double)
+    ) -> Double {
+        let far = length(middle - other), radius = min(radii.0, radii.1), apart = min(far / (radii.0 + radii.1), 1)
+        let least = (1 - apart * apart).squareRoot() * (1 + 0.12 * min(1, 2 * apart)), width = max(neck(min(parting, meeting)), least) * radius
+        let waist = middle + way * (far + radii.0 - radii.1) / 2, across = SIMD2(-way.y, way.x) * width
+        let there = edges(waist + across), here = edges(waist - across)
+        return max(there.0 + there.1 + here.0 + here.1, 0) * max(1 - smooth(1, 1.35, parting), smooth(1, 0.9, meeting))
+    }
+
+    /// The necks of the first two cells, of the other two, and between the halves.
+    private func necks(of cells: [GlassCell], in form: Form, first: (Double, Double), second: (Double, Double), isTall: Bool) -> SIMD3<Double> {
+        func edge(_ cell: Int, _ place: SIMD2<Double>) -> Double { length(place - SIMD2<Double>(cells[cell].middle)) - Double(cells[cell].radius) }
+        func way(_ from: SIMD2<Double>, _ to: SIMD2<Double>) -> SIMD2<Double> { normalize(form.upright(to - from, isTall)) }
+        var pairs = SIMD2(0.0, 0.0)
+        for half in 0..<2 {
+            guard let one = form.cells[half * 2], let other = form.cells[half * 2 + 1] else { continue }
+            let radius = Double(cells[half * 2].radius), number = half * 2
+            pairs[half] = Self.reach(
+                from: SIMD2<Double>(cells[number].middle), to: SIMD2<Double>(cells[number + 1].middle), along: way(one, other), radii: (radius, radius),
+                parting: second.0, meeting: second.1
+            ) { (edge(number, $0), edge(number + 1, $0)) }
+        }
+        guard form.cells[2] != nil else { return [pairs.x, pairs.y, 0] }
+        /// A half, also while it divides.
+        func half(_ number: Int, _ place: SIMD2<Double>) -> Double { form.isShared(number * 2) ? joined(edge(number * 2, place), edge(number * 2 + 1, place), pairs[number]) : edge(number * 2, place) }
+        let middles = [0, 1].map { number in form.isShared(number * 2) ? SIMD2<Double>(cells[number * 2].middle + cells[number * 2 + 1].middle) / 2 : SIMD2<Double>(cells[number * 2].middle) }
+        let whole = Self.reach(
+            from: middles[0], to: middles[1], along: way(form.halves[0], form.halves[1]), radii: (Double(cells[0].radius), Double(cells[2].radius)),
+            parting: first.0, meeting: first.1
+        ) { (half(0, $0), half(1, $0)) }
+        return [pairs.x, pairs.y, whole]
+    }
+
     // MARK: - One picture
 
     mutating func picture(of moment: LookMoment) -> CellPicture {
@@ -214,7 +261,7 @@ struct CellLook {
         let last = cast, (cast, share, light) = follow(moment), left = cast.left, on = share * (1 - smooth(0, 0.5, open)), form = on > 0.001 ? cast.form : .drop
         if let last, !last.chord.isStill(cast.chord) || cast.beats < last.beats { for index in presses.indices { presses[index].cell = nil } }
         let first = land(cast.age, speed: 11.5, damping: 0.52) * (1 - smooth(0.40, 0, left)) * on
-        let second = land(cast.age - 0.21, speed: 11.5, damping: 0.52) * (1 - smooth(0.70, 0.24, left)) * on
+        let second = land(cast.age - 0.21, speed: 11.5, damping: 0.52) * (1 - smooth(0.66, 0.20, left)) * on
         let end = smooth(0, 0.4, left), there = form.there
 
         // What turns a cell also lights it, one after the other.
@@ -245,7 +292,7 @@ struct CellLook {
             cell.angle = Float([1.0, 0, 3, 2][number] * .pi / 2 + angles[slot])
 
             // Channels run in one after the other, and heal in the same order.
-            let from = smooth(0, 1, (1.34 - left - Double(number) * 0.10) / 0.74), to = smooth(0, 1, (cast.age - 0.34 - Double(number) * 0.07) / 0.44) * smooth(0.45, 1, on)
+            let from = smooth(0, 1, (1.50 - left - Double(number) * 0.06) / 0.58), to = smooth(0, 1, (cast.age - 0.52 - Double(number) * 0.06) / 0.42) * smooth(0.45, 1, on)
             (cell.from, cell.to) = (Float(from), Float(max(from, to)))
             cell.lift = Float((0.10 * strikes[slot] + 0.16 * lifts[slot]) * on * motion)
             cell.struck = Float(min(strikes[slot] * max(struck, 0.55) + lifts[slot], 1.6) * on)
@@ -264,12 +311,10 @@ struct CellLook {
             cells.append(cell)
         }
         fill(&uniforms.cells, with: cells)
-        /// How much of a neck there is between two cells that are this far apart.
-        func neck(_ way: Double) -> Float { way <= 0 || way >= 1 ? 0 : Float(0.92 * pow(4 * way * (1 - way), 0.55)) }
-        uniforms.joins = [neck(second), neck(second), neck(first)]
+        uniforms.joins = SIMD3<Float>(necks(of: cells, in: form, first: (cast.age / 0.34, (left - 0.06) / 0.5), second: ((cast.age - 0.21) / 0.34, (left - 0.25) / 0.6), isTall: place.isTall))
         // While they are one body, their colours and their light run into each other.
-        let loose = 1 - smooth(0.5, 0.98, min(first, 1) * 0.5 + min(second, 1) * 0.5)
-        uniforms.keep = Float(mix(36, 2.5, loose))
+        let loose = max(1 - smooth(0.10, 0.62, cast.age), smooth(1, 0.45, left), 1 - on)
+        uniforms.keep = Float(36 * pow(0.07, loose))
         uniforms.blend = [Float(mix(0.05, 0.9, loose)), Float(mix(2.8, 1.5, loose))]
 
         // Around somebody's words it is only a ring, and the agent runs along it.
@@ -287,7 +332,7 @@ struct CellLook {
             let tick = ticks.filter { Int(($0.0.beat * 2).rounded()) % 2 == index % 2 }.reduce(0) { max($0, $1.0.strength * $1.1 * blow($1.0.age, fall: 5.5)) } * live
             let middle = form.upright(gap, place.isTall) * form.size * second * pulse
             let size = form.size * (0.030 + 0.075 * min(tick, 1)) * min(max(second * 1.6 - 0.6, 0), 1) * isTicking * smooth(0.4, 1, on)
-            return SIMD4<Float>(Float(middle.x), Float(middle.y), Float(size), Float((0.55 + 1.6 * tick) * smooth(0, 0.02, size)))
+            return SIMD4<Float>(Float(middle.x), Float(middle.y), Float(size), Float((0.55 + 1.6 * tick) * smooth(0.005, 0.03, size)))
         })
 
         // The arpeggio rolls through the channels, one bead for each note.

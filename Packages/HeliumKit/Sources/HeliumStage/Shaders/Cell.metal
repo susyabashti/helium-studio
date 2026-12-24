@@ -5,32 +5,52 @@
 
 #include "Shared.h"
 
-/// The outline of the whole body, without channels.
-static float bodyAt(float2 p, constant CellUniforms &u) {
+/// The glass is not quite still: a voice trembles in it, and the bass squeezes it.
+static float2 swayed(float2 p, constant CellUniforms &u) {
+    float angle = atan2(p.y, p.x), wave = .5 * sin(angle * 3 + u.time) + .3 * sin(angle * 5 - u.time * 1.7) + .2 * sin(angle * 8 + u.time * 2.9);
+    return p * u.squash * (1 + u.voice * wave + u.sway * .5 * sin(angle * 2 + u.time * .31));
+}
+
+/// The outline of the whole body, without channels, and with its corners rounded off.
+static float bodyAt(float2 p, float round, constant CellUniforms &u) {
     float4 edges = 1e3;
+    float3 joins = max(u.joins, round);
+    p = swayed(p, u);
     for (int i = 0; i < CellCount; i++) if (u.cells[i].radius > 0) edges[i] = length(p - u.cells[i].middle) - u.cells[i].radius;
-    return max(joined(joined(edges.x, edges.y, u.joins.x), joined(edges.z, edges.w, u.joins.y), u.joins.z), u.hole - length(p));
+    return max(joined(joined(edges.x, edges.y, joins.x), joined(edges.z, edges.w, joins.y), joins.z), u.hole - length(p));
 }
 
 // MARK: - The drawing
 
+/// The channels through a cell of size 1: two arcs and a line that open from one side, and close behind each other. While they are
+/// closed they wait outside. The first number is how far away their middle is. The second is that of the light in them, which stays
+/// back a little where they still move.
+static float2 channelsAt(float2 p, float from, float to) {
+    const float out = .25;
+    float x = clamp(p.x, mix(-1 - out, 1 + out, from), mix(-1 - out, 1 + out, to));
+    float2 v = float2(p.x, abs(p.y)) - 1;
+    float turn = clamp(atan2(-v.y, -v.x), mix(-out, M_PI_2_F + out, from), mix(-out, M_PI_2_F + out, to));
+    float line = length(float2(p.x - x, p.y)), arc = length(v + float2(cos(turn), sin(turn)));
+    float along = line < arc ? (x + 1 + out) / (2 + 2 * out) : (turn + out) / (M_PI_2_F + 2 * out);
+    float lit = smoothstep(0.0, .18, along - from + .18 * (1 - smoothstep(0.0, .06, from))) * smoothstep(0.0, .18, to - along + .18 * smoothstep(.94, 1.0, to));
+    return float2(joined(line, arc, .10), min(line, arc) + .07 * (1 - lit));
+}
+
 /// How far away the edge of the glass is, how far the middle of a channel, how far the cell has come forward, and how bright it is.
 fragment float4 cellDrawingFragment(ScreenVertex v [[stage_in]], constant CellUniforms &u [[buffer(LookBufferUniforms)]]) {
-    float2 p = (v.uv * 2 - 1) * u.box;
-    float angle = atan2(p.y, p.x);
-    p *= u.squash * (1 + u.voice * (.5 * sin(angle * 3 + u.time) + .3 * sin(angle * 5 - u.time * 1.7) + .2 * sin(angle * 8 + u.time * 2.9)) + u.sway * .5 * sin(angle * 2 + u.time * .31));
+    float2 p = swayed((v.uv * 2 - 1) * u.box, u);
     float4 edges = 1e3;
     float2 raised = 0;
     float wire = 9, all = 1e-9;
     for (int i = 0; i < CellCount; i++) {
         GlassCell cell = u.cells[i];
         if (cell.radius <= 0) continue;
-        float edge = length(p - cell.middle) - cell.radius, open = cell.to - cell.from, share = exp(-edge * u.keep);
-        float way = open < .004 ? 9 : channelAt(rotated(p - cell.middle, -cell.angle) / cell.radius, cell.from, cell.to) * cell.radius;
-        edges[i] = -joined(-edge, way - .125 * cell.radius * min(1.0, open * 5), .05);
+        float edge = length(p - cell.middle) - cell.radius, share = exp(-edge * u.keep);
+        float2 way = channelsAt(rotated(p - cell.middle, -cell.angle) / cell.radius, cell.from, cell.to) * cell.radius;
+        edges[i] = -joined(-edge, way.x - .125 * cell.radius, .05);
         raised += float2(cell.lift, cell.struck) * share;
         all += share;
-        wire = min(wire, length(float2(way, max(edge, 0.0))));
+        wire = min(wire, length(float2(way.y, max(edge, 0.0))));
     }
     float piece = max(joined(joined(edges.x, edges.y, u.joins.x), joined(edges.z, edges.w, u.joins.y), u.joins.z), u.hole - length(p));
     if (u.drop.z > .004) piece = joined(piece, length(p - u.drop.xy) - u.drop.z, .22);
@@ -59,8 +79,8 @@ static float3 colorAt(float2 p, constant CellUniforms &u) {
     return color / all;
 }
 
-/// A melody runs along the wall behind the glass.
-static float3 lineAt(float2 p, int index, CellRoom room) {
+/// A melody runs along the wall behind the glass. `pixel` is how much of the wall one pixel sees.
+static float3 lineAt(float2 p, int index, float pixel, CellRoom room) {
     const float tall = .30, loop = 12;
     LookLine line = room.lines[index];
     float s = line.phase + (p.x - room.u.head) / loop, ahead = p.x - room.u.head;
@@ -68,7 +88,7 @@ static float3 lineAt(float2 p, int index, CellRoom room) {
     float high = p.y - line.place - at.height * tall;
     if (abs(high) > .9) return 0;
     float rise = clamp((pathAt(room.path, s + .0035, line.row).height - pathAt(room.path, s - .0035, line.row).height) * tall / (.007 * loop), -3.5, 3.5);
-    float away = abs(high) / sqrt(1 + rise * rise), near = length(float2(max(ahead, 0.0), high / sqrt(1 + min(rise * rise, 1.5)))), width = max(.017 * line.width, room.pixel);
+    float away = abs(high) / sqrt(1 + rise * rise), near = length(float2(max(ahead, 0.0), high / sqrt(1 + min(rise * rise, 1.5)))), width = max(.017 * line.width, pixel);
     float3 light = line.color * at.light * (.35 + 1.5 * (1 - smoothstep(-.05, .25, ahead))) + float3(1, .97, .95) * at.heat * 1.6 * (1 - smoothstep(-.02, .02, ahead));
     light *= bump(away / width) * .017 * line.width / width;
     light += (line.color * .4 + .6) * mix(at.heat, room.u.sung[index].y, smoothstep(-.15, 0.0, ahead)) * .10 * exp(-near / .09);
@@ -77,18 +97,20 @@ static float3 lineAt(float2 p, int index, CellRoom room) {
 }
 
 /// What is behind the glass: its glow, outlines that run outward with every kick, and the melody. `p` is where the ray meets the wall,
-/// and `front` where it came through the glass.
-static float3 behind(float2 p, float2 front, CellRoom room) {
+/// `front` where it came through the glass, and `pixel` how wide it is by then.
+static float3 behind(float2 p, float2 front, float pixel, CellRoom room) {
     constant CellUniforms &u = room.u;
-    float edge = bodyAt(p, u), nearest = bodyAt(front, u), away = max(nearest, 0.0);
-    float3 color = colorAt(p, u), light = colorAt(front, u) * (u.halo.x * exp(-away / .13) + u.halo.y * exp(-away / .70)) * smoothstep(-.05, .02, nearest);
+    float edge = bodyAt(p, .9, u), nearest = bodyAt(front, 0, u), away = max(nearest, 0.0);
+    float3 color = colorAt(p, u), light = colorAt(front, u) * (u.halo.x * exp(-away / .13) + u.halo.y * exp(-away / .70));
+    light += float3(1, 1.02, 1.1) * u.lamp.z * .22 * exp(-distance_squared(front, u.lamp.xy) / .045);
+    light *= smoothstep(-.12, .02, nearest);
     if (length(p) >= u.hole) {
         for (int i = 0; i < u.echoCount; i++) {
-            float width = max(.013, room.pixel);
+            float width = max(.013, pixel);
             light += mix(color, float3(.55, .60, .80), .35) * u.echoes[i].y * bump((edge - u.echoes[i].x) / width) * .013 / width;
         }
     }
-    for (int i = 0; i < u.lineCount; i++) light += lineAt(p, i, room);
+    for (int i = 0; i < u.lineCount; i++) light += lineAt(p, i, pixel, room);
     return light;
 }
 
@@ -119,6 +141,11 @@ static float solidAt(float3 p, CellRoom room) {
     return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - round;
 }
 
+/// Which way the glass faces: `side` is how far out on the round edge it is, and `up` how far up.
+static float3 normalAt(float side, float up, float2 slope, float2 dome, float z) {
+    return normalize(float3(slope * side * side * (2 - side) + dome, (z < 0 ? -1 : 1) * up + 1e-3));
+}
+
 /// The light that comes from a point of the glass.
 static float3 glassAt(float3 p, float3 ray, CellRoom room) {
     constant CellUniforms &u = room.u;
@@ -131,8 +158,7 @@ static float3 glassAt(float3 p, float3 ray, CellRoom room) {
 
     // Its faces are a little round over every cell, and flow into its edges.
     float z = p.z - at.z, all = 1e-9;
-    float2 w = max(float2(at.x, abs(z) - u.deep) / round + 1, 0.0), dome = 0;
-    w.x *= w.x * (2 - w.x);
+    float2 w = saturate(float2(at.x, abs(z) - u.deep) / round + 1), dome = 0;
     for (int i = 0; i < CellCount; i++) {
         if (u.cells[i].radius <= 0) continue;
         float2 from = p.xy - u.cells[i].middle;
@@ -140,9 +166,17 @@ static float3 glassAt(float3 p, float3 ray, CellRoom room) {
         dome += from / u.cells[i].radius * share;
         all += share;
     }
-    float3 normal = normalize(float3(slope * w.x + dome / all * .13 * u.dome, (z < 0 ? -1 : 1) * w.y + 1e-3)), color = colorAt(p.xy, u);
-    float facing = max(-dot(normal, ray), 0.0), mirrored = .04 + .96 * pow(1 - facing, 5.0);
-    float3 light = studioAt(u.pose * reflect(ray, normal), 1.3 * room.pixel / round) * min(.6, mirrored * 1.5);
+    dome *= .13 * u.dome / all;
+    float3 normal = normalAt(w.x, w.y, slope, dome, z), color = colorAt(p.xy, u), light = 0;
+    float mirrored = .04 + .96 * pow(1 - max(-dot(normal, ray), 0.0), 5.0);
+
+    // The lamps of the studio are thin lines in the round edges, so each pixel looks four times.
+    for (int i = 0; i < 4; i++) {
+        float x = saturate(w.x + (i * .25 - .375) * 1.3 * room.pixel / round);
+        float3 way = normalAt(x, sqrt(1 - x * x), slope, dome, z);
+        light += studioAt(u.pose * reflect(ray, way), .4 * room.pixel / round) * min(.6, .06 + 1.44 * pow(1 - max(-dot(way, ray), 0.0), 5.0)) * .25;
+    }
+    light *= mix(.25, 1.0, smoothstep(.12, .45, at.y));                                     // but not in the walls of the channels
 
     // Inside, every note burns as a small lamp, and the glass around it glows with its colour.
     float3 through = refract(ray, normal, 1 / 1.44), from = float3(p.xy, z);
@@ -171,7 +205,7 @@ static float3 glassAt(float3 p, float3 ray, CellRoom room) {
         float3 bent = refract(ray, normal, 1 / (1.36 + .07 * i));
         if (bent.z > -.08) continue;
         float3 back = from + bent * min((-u.deep - z) / bent.z, 1.6), on = normalize(mix(bent, ray, .45));
-        seen[i] = behind(back.xy - on.xy / on.z * (wall - u.deep), p.xy, room)[i];
+        seen[i] = behind(back.xy - on.xy / on.z * (wall - u.deep), p.xy, room.pixel * (1 + 4 * w.x), room)[i];
     }
     return light + (1 - mirrored) * (inside + seen * mix(float3(1), color, .35) * .85);
 }
@@ -228,7 +262,7 @@ fragment float4 cellFragment(ScreenVertex v [[stage_in]], constant CellUniforms 
         }
     }
     float3 place = eye + ray * along;
-    float3 light = isGlass ? glassAt(place, ray, room) : behind((eye + ray * (-wall - eye.z) / ray.z).xy, middle, room);
+    float3 light = isGlass ? glassAt(place, ray, room) : behind((eye + ray * (-wall - eye.z) / ray.z).xy, middle, room.pixel, room);
     if (!isGlass || place.z < 0) light += openAt(middle, room);
     if (edge > 0) light = mix(light, glassAt(eye + ray * edgeAlong, ray, room), smoothstep(0.0, 1.0, edge));
     return float4(light * u.light, 1);
