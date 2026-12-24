@@ -42,8 +42,10 @@ final class Keys {
             guard press != nil else { return false }
             release()
             return true
-        case (.keyDown, _) where event.window is PlugInPanel || event.window?.isSettings == true:
+        case (.keyDown, _) where event.window is PlugInPanel:
             return false                                                       // Space still plays, as in any studio
+        case (.keyDown, _) where event.window?.isSettings == true:
+            return view(for: event) != nil                                     // or the menu would switch the view behind them
         case (.keyDown, 53) where isOnStage(event):
             if conversation.isListening {
                 conversation.dropWords()
@@ -83,9 +85,15 @@ final class Keys {
         return true
     }
 
+    /// 1, 2 and 3 stand for the views.
+    private func view(for event: NSEvent) -> Studio.View? {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]), let key = event.charactersIgnoringModifiers else { return nil }
+        return ["1": .stage, "2": .studio, "3": .projector][key]
+    }
+
     private func edits(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift]), isFar = modifiers == .shift
-        if modifiers.isEmpty, let key = event.charactersIgnoringModifiers, let view: Studio.View = ["1": .stage, "2": .studio, "3": .projector][key] {
+        if let view = view(for: event) {
             studio.view = view
             return true
         }

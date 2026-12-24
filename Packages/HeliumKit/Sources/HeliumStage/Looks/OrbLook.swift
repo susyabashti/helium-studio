@@ -127,7 +127,7 @@ struct OrbLook {
 
         // In front there is a low, wide light that glitters with the arpeggio, and one overhead that the piano plays.
         let key = (0.42 + 0.26 * some + 0.62 * light(.arpeggio) + 0.30 * light(.shaker)) * (1 - 0.86 * quiet), over = (0.34 + 0.20 * some) * (1 - 0.7 * quiet)
-        hang(270 + turn * 0.12, 64 + tip, [0.50, 0.060], [0.11, 0.045], [0.03, 0.84, 1.75], 2.5 * key * dim)
+        hang(270 + turn * 0.12, 64 + tip, [0.42, 0.055], [0.30, 0.055], [0.03, 0.84, 1.75], 2.5 * key * dim)
         hang(270 + turn * 0.12, 66 + tip, [1.25, 0.040], [0.55, 0.060], [0.05, 0.10, 0.95], 0.9 * key * dim)
         hang(84 + turn * 0.6, 70 - tip, [0.85, 0.16], [0.40, 0.16], [0.01, 0.10, 1.25], 1.35 * (over + 0.5 * light(.stabs)) * dim)
         hang(80 + turn * 0.6, 66 - tip, [0.20, 0.07], [0.10, 0.09], [0.02, 0.85, 1.5], (0.25 * some + 2.1 * light(.stabs)) * dim)
@@ -141,7 +141,7 @@ struct OrbLook {
         uniforms.hoops.0 = OrbHoop(color: SIMD3<Float>(Self.house * 0.15 * (1 - 0.35 * some) * (1 - 0.6 * listen)), waves: .zero, reach: 0.60, width: 0.05, soft: 0.11, tremble: 0)
         uniforms.hoops.1 = OrbHoop(
             color: SIMD3<Float>(Self.white * (0.62 * listen + 0.80 * level)), waves: [Self.turn(wave.x), Self.turn(wave.y), Self.turn(wave.z)],
-            reach: 0.66, width: Float(0.062 + 0.030 * level), soft: 0.050, tremble: Float(0.10 * level * motion)
+            reach: 0.66, width: Float(0.062 + 0.030 * level), soft: 0.050, tremble: Float(0.07 * level * motion)
         )
 
         // The silk. Its folds get deeper with the bass, and the front clears behind words.
@@ -192,8 +192,8 @@ struct OrbLook {
         var sung: [Float] = []
         for (index, line) in moment.lines.enumerated() {
             if index == heads.count { heads.append(Ease()) }
-            let sound = heads[index].glow(to: Double(line.point(at: moment.beat).width) * live, speed: 14, in: moment), count = picture.lines.all.count
-            picture.lines.add(line, at: moment, strength: 1 - quiet, place: line.isVoice ? -0.42 : 0)
+            let sound = heads[index].glow(to: Double(line.point(at: line.beat).width) * live, speed: 14, in: moment), count = picture.lines.all.count
+            picture.lines.add(line, strength: 1 - quiet, place: line.isVoice ? -0.34 : 0)
             if picture.lines.all.count > count { sung.append(Float(sound * (0.6 + 0.5 * light(line.isVoice ? .voice : .melody)))) }
         }
         uniforms.lineCount = fill(&uniforms.sung, with: sung)

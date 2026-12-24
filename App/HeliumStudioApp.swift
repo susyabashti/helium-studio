@@ -18,7 +18,7 @@ struct HeliumStudioApp: App {
         .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
 
         Settings { LookSettings(studio: delegate.studio) }
-            .defaultPosition(.bottom)                                          // so that the stage can be seen above it
+            .defaultPosition(UnitPoint(x: 0.5, y: 0.94))                       // low, so that the stage can be seen above it
     }
 }
 
@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let editor: NoteEditor
     let plugIns: PlugInWindows
     private let keys: Keys
-    private var observer: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
 
     override init() {
         studio = Studio()
@@ -43,11 +43,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if UserDefaults.standard.bool(forKey: "projectOnLaunch") { _ = studio.project(true) }
-        // A panel that is open is no reason not to quit.
-        observer = NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
-            // It is a sheet only once it has begun.
-            Task { @MainActor in for window in NSApp.windows where window.isSheet { window.preventsApplicationTerminationWhenModal = false } }
-        }
+        observers = [
+            // A panel that is open is no reason not to quit.
+            NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
+                // It is a sheet only once it has begun.
+                Task { @MainActor in for window in NSApp.windows where window.isSheet { window.preventsApplicationTerminationWhenModal = false } }
+            },
+            // Neither are the settings. They close with the studio, and Helium quits when no window is left.
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+                let closing = note.object as? NSWindow
+                MainActor.assumeIsolated {
+                    guard closing?.isStudio == true else { return }
+                    for window in NSApp.windows where window.isSettings { window.close() }
+                }
+            },
+        ]
     }
 
     /// The agent, the music and what is still being written each get a moment to come to an end.
@@ -85,11 +95,9 @@ struct StudioCommands: Commands {
             }
             Divider()
             Menu("Look") {
-                Picker("Look", selection: Binding { studio.look } set: { studio.show($0) }) {
-                    ForEach(Look.allCases) { Text($0.name).tag($0) }
+                ForEach(Look.allCases) { look in
+                    Toggle(look.name, isOn: Binding { studio.look == look } set: { _ in studio.show(look) })
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
                 Divider()
                 Button("Next Look") { studio.show(studio.look.next()) }
                     .keyboardShortcut("l")

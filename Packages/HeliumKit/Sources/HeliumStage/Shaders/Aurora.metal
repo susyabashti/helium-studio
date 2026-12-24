@@ -14,6 +14,13 @@ constexpr sampler endless(filter::linear, mip_filter::linear, address::repeat);
 /// How much higher a melody gets with every row.
 constant float auroraRow = .034;
 
+/// Which moment a melody shows, `ago` as a part of the length of the cloth. Both halves of it meet in the middle, where it goes round a
+/// small bend instead of a corner.
+static float momentAt(float ago, float phase, constant AuroraUniforms &u) {
+    const float bend = .009;
+    return phase - (sqrt(ago * ago + bend * bend) - bend) * AURORA_REACH / u.loop;
+}
+
 // MARK: - The light on the cloth
 
 struct AuroraSpot {
@@ -51,7 +58,7 @@ vertex AuroraSpot auroraGlowVertex(uint vertexID [[vertex_id]], uint index [[ins
 fragment float4 auroraGlowFragment(AuroraSpot v [[stage_in]], constant AuroraUniforms &u [[buffer(LookBufferUniforms)]],
                                    device const LookLine *lines [[buffer(LookBufferLines)]], device const StagePathPoint *path [[buffer(LookBufferPath)]]) {
     LookLine line = lines[v.index];
-    StagePathPoint point = pathAt(path, line.phase - v.at.x / u.loop, line.row);
+    StagePathPoint point = pathAt(path, momentAt(v.at.x / AURORA_REACH, line.phase, u), line.row);
     float y = v.at.y - line.place - point.height * auroraRow;
     float light = point.light * line.strength * (line.isVoice ? .3 : 1.0);
     return float4(line.color * light * (.20 * exp(-max(y, 0.0) / .24) * smoothstep(-.02, .02, y) + .10 * exp(-y * y / 1.6e-3)), 1);
@@ -85,13 +92,14 @@ static float4 seenAt(float3 place, constant AuroraUniforms &u) {
     return float4(x, y, away - .05, away);
 }
 
-/// Only in the middle of a pixel that the cloth really covers. A fold seen edge-on would hand over places beyond its ends otherwise.
+/// Only in the middle of what the cloth really covers of a pixel. A fold seen edge-on would hand over places beyond its ends otherwise.
 struct AuroraVertex {
     float4 position [[position]];
     float side [[centroid_perspective]];    // from -1 at one end to 1 at the other
     float height [[centroid_perspective]];
     float3 normal [[centroid_perspective]];
     float3 place [[centroid_perspective]];
+    float2 steps;                           // side and height again, in the middle of the whole pixel: these change evenly from one to the next
     int sheet [[flat]];
 };
 
@@ -106,6 +114,7 @@ vertex AuroraVertex auroraVertex(uint vertexID [[vertex_id]], uint instance [[in
     float2 normal = float2(sin(hangs.z), cos(hangs.z)), at = hangs.xy + normal * sheet.forward - float2(0, sheet.back);
     v.side = float(index) / (AuroraStripCount / 2) - 1;
     v.height = up * AURORA_TALL;
+    v.steps = float2(v.side, v.height);
     v.normal = float3(normal.x, 0, normal.y);
     v.place = float3(at.x, (v.height + sheet.up) * (1 - 2 * u.isBelow), at.y);
     v.position = seenAt(v.place, u);
@@ -115,7 +124,7 @@ vertex AuroraVertex auroraVertex(uint vertexID [[vertex_id]], uint instance [[in
 /// A melody on the cloth, `ago` as a part of its length. How steep it is counts, or it would get thicker where it climbs.
 static float3 strokeAt(float ago, float y, float pixel, LookLine line, constant AuroraUniforms &u, device const StagePathPoint *path) {
     const float step = .003;
-    float s = line.phase - ago * AURORA_REACH / u.loop;
+    float s = momentAt(ago, line.phase, u);
     StagePathPoint point = pathAt(path, s, line.row);
     float rise = (point.height - pathAt(path, s - step, line.row).height) * auroraRow / (step * u.loop) * (AURORA_REACH / AURORA_LONG);
     float away = abs(y - line.place - point.height * auroraRow) / sqrt(1 + rise * rise), width = max(.0038 * line.width, pixel);
@@ -128,10 +137,12 @@ fragment float4 auroraFragment(AuroraVertex v [[stage_in]], constant AuroraUnifo
                                texture2d<float> notes [[texture(0)]], texture2d<float> rays [[texture(1)]]) {
     AuroraSheet sheet = u.sheets[v.sheet];
     float ago = min(abs(v.side), 1.0), y = clamp(v.height, 0.0, AURORA_TALL), along = v.side * AURORA_LONG;
-    float fold = 1 / max(abs(dot(normalize(v.normal), normalize(u.eye - v.place))), .17);  // where the cloth is seen edge-on, there is more of it
+    float2 pixel = fwidth(v.steps);
+    // Where the cloth is seen edge-on, there is more of it. At the very edge of a fold the light runs out, or the edge would be a hard one.
+    float toward = abs(dot(normalize(v.normal), normalize(u.eye - v.place))), fold = smoothstep(0.0, .15, toward) / max(toward, .17);
 
     // Fine rays stand in the cloth and wander along it, two sets at different speeds.
-    float detail = log2(max(fwidth(along) * .5 * AuroraRaysWidth, 1.0)), lean = y * .022;
+    float detail = log2(max(pixel.x * AURORA_LONG * .5 * AuroraRaysWidth, 1.0)), lean = y * .022;
     float broad = rays.sample(endless, float2(along * .55 - u.wander.x + lean, .13 + y * .05), level(detail)).r;
     float fine = rays.sample(endless, float2(along * .42 + u.wander.y + lean * 1.3, .61 + y * .04), level(detail)).g;
     float tall = smoothstep(.02, .34, y), rough = smoothstep(0.0, .03, ago);
@@ -140,16 +151,15 @@ fragment float4 auroraFragment(AuroraVertex v [[stage_in]], constant AuroraUnifo
     float3 light = (notes.sample(soft, at, level(sheet.soft)).rgb * .78 + notes.sample(soft, at, level(sheet.soft + 3.4)).rgb * .30) * sheet.light * shine;
     light += u.cool * exp(-y * 3.4) * (.35 + .9 * broad) * smoothstep(-.005, .012, y);
 
-    float pixel = fwidth(y) * .9;
     if (sheet.lines > 0) for (int i = 0; i < u.lineCount; i++) {
-        if (abs(y - lines[i].place) < .36) light += strokeAt(ago, y, pixel, lines[i], u, path) * sheet.lines;
+        if (abs(y - lines[i].place) < .36) light += strokeAt(ago, y, pixel.y * .9, lines[i], u, path) * sheet.lines;
     }
-    // The agent is a light that runs along the hem.
-    light += float3(1, 1.05, 1.15) * sheet.agent * bump((v.side - u.head) * 17) * (3.2 * exp(-y / .045) + .26 * exp(-y / .24));
+    // The agent is a light that runs along the hem, just as bright on every fold.
+    float3 agent = float3(1, 1.05, 1.15) * sheet.agent * bump((v.side - u.head) * 14) * (2.6 * exp(-y / .040) + .75 * broad * exp(-y / .20)) * (.35 + broad);
 
     float far = exp(-ago * 1.55) * (1 - smoothstep(.78, 1.0, ago)), top = 1 - smoothstep(.72, 1.0, y / AURORA_TALL);
     float part = smoothstep(u.open, u.open + u.edge, abs(v.place.x));                       // drawn aside to make room for words
-    return float4(min(light * fold * far * top * part, 24.0), 1);
+    return float4(min((light * fold + agent) * far * top * part, 24.0), 1);
 }
 
 // MARK: - The voice between its halves
@@ -229,5 +239,6 @@ fragment float4 auroraWaterFragment(ScreenVertex v [[stage_in]], constant Aurora
         light += below.sample(soft, at + float2((i % 2 == 0 ? -.5 : .5) * side, step * wide), level(detail)).rgb * share;
         sum += share;
     }
-    return float4(light / sum * (.03 + .97 * powr(1 - saturate(-way.y), 5.0)), 0);
+    // It gets dark toward your feet, so that nothing bright is cut off there.
+    return float4(light / sum * (.03 + .97 * powr(1 - saturate(-way.y), 5.0)) * mix(.12, 1.0, smoothstep(0.0, .20, point.y)), 0);
 }

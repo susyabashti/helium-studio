@@ -194,12 +194,14 @@ struct HeardLine {
     var strength: Double
     var width: Double
     var isVoice: Bool
+    /// The beat it was heard on. While the music rings out, it stays there.
+    var beat: Double
     /// The height of each point is in rows, a few above and below 0. Its steps are rounded off and its ends taper.
     var points: [StagePathPoint]
 
     /// `age` answers how many seconds ago a point of the loop was played.
     init(_ melody: Melody, middle: Double, span: Double, color: SIMD3<Float>, strength: Double, width: Double, share: Double, isVoice: Bool, written: Double, live: Double, at moment: Moment) {
-        (self.color, self.strength, self.width, self.isVoice) = (color, strength, width, isVoice)
+        (self.color, self.strength, self.width, self.isVoice, beat) = (color, strength, width, isVoice, moment.beat)
         let count = melody.pitch.count
         var heights = melody.pitch.map { Float((Double($0) - middle) / span) }
         var ages = [Double](repeating: 0, count: count), lit = ages.map { Float($0) }

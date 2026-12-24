@@ -68,7 +68,7 @@ final class Projector {
 
     private func lookAround() {
         let windows = [NSApp?.mainWindow].compactMap(\.self) + (NSApp?.windows ?? [])
-        let studio = windows.first { $0.canBecomeMain && !$0.isSettings }?.screen ?? .main
+        let studio = windows.first(where: \.isStudio)?.screen ?? .main
         let found = NSScreen.screens.map { Screen(id: $0.identifier, name: $0.localizedName, frame: $0.frame, isStudio: $0 == studio) } + [Self.pretend].compactMap(\.self)
         let sorted = found.filter { !$0.isStudio } + found.filter(\.isStudio)
         if screens != sorted { screens = sorted }

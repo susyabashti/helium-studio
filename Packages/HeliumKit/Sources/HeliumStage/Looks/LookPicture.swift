@@ -58,11 +58,11 @@ struct LookLines {
     private(set) var all: [LookLine] = []
     private(set) var path: [StagePathPoint] = []
 
-    mutating func add(_ line: HeardLine, at moment: LookMoment, strength: Double, place: Double = 0) {
+    mutating func add(_ line: HeardLine, strength: Double, place: Double = 0) {
         let strength = strength * line.strength
         guard strength > 0.003, all.count < Int(LookLineCount) else { return }
         all.append(LookLine(
-            color: line.color, phase: Float((moment.beat / Song.beats).wrapped(to: 1)), strength: Float(strength),
+            color: line.color, phase: Float((line.beat / Song.beats).wrapped(to: 1)), strength: Float(strength),
             width: Float(line.width), row: Float(all.count), place: Float(place), isVoice: line.isVoice ? 1 : 0
         ))
         path += line.points

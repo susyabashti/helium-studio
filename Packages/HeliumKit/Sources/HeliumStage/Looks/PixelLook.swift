@@ -172,7 +172,7 @@ struct PixelLook {
 
         // Melodies are written across the sky, and voices are northern lights above them.
         (uniforms.head, uniforms.loop) = (Float(min(0.30, wide * 0.30)), 1.36)
-        for line in moment.lines { picture.lines.add(line, at: moment, strength: 1 - listen, place: line.isVoice ? 0.47 : 0.30) }
+        for line in moment.lines { picture.lines.add(line, strength: 1 - listen, place: line.isVoice ? 0.47 : 0.30) }
         uniforms.lineCount = Int32(picture.lines.all.count)
 
         // A flock flies past while the sun is up. The birds beat their wings with the tambourine, or once a beat.

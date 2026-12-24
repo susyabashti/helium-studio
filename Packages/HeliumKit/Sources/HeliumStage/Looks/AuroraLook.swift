@@ -42,8 +42,8 @@ struct AuroraLook {
 
     private static let violet = SIMD3<Float>(0.36, 0.10, 1.0), blue = SIMD3<Float>(0.05, 0.26, 1.0)
 
-    private static let kick = Hanging(height: 0, tail: 0.075, rise: 0.012, fall: 0.10, held: 1, light: 0.26, flash: 4.2, cooled: [0.62, 0.05, 0.70], cools: 0.8)
-    private static let clap = Hanging(height: 0.020, tail: 0.240, rise: 0.010, fall: 0.10, held: 1, light: 0.06, flash: 1.6, cooled: violet, cools: 0.9)
+    private static let kick = Hanging(height: 0, tail: 0.075, rise: 0.030, fall: 0.12, held: 1, light: 0.26, flash: 4.2, cooled: [0.62, 0.05, 0.70], cools: 0.8)
+    private static let clap = Hanging(height: 0.020, tail: 0.240, rise: 0.022, fall: 0.11, held: 1, light: 0.06, flash: 1.6, cooled: violet, cools: 0.9)
     private static let hat = Hanging(height: 0.012, tail: 0.040, rise: 0.008, fall: 0.06, held: 1, light: 0.10, flash: 0.9)
     private static let bass = Hanging(height: 0.070, middle: 45, step: 0.0050, tail: 0.055, rise: 0.022, fall: 0.10, held: 0.9, light: 0.13, flash: 1.3, cooled: [0.80, 0.06, 0.30], cools: 0.6)
     private static let chords = Hanging(height: 0.165, middle: 60, step: 0.0062, tail: 0.055, rise: 0.100, fall: 0.30, held: 0.15, light: 0.075, flash: 0.3)
@@ -175,12 +175,13 @@ struct AuroraLook {
         picture.edges = hang(open: open, loose: mix(1, 1.15, listen), back: mix(0.62, 0.80, listen), tilt: (1 - listen) * sway, folds)
         (uniforms.open, uniforms.edge) = (Float(open - 0.001), Float(0.001 + 0.20 * min(1, listen * 5)))
 
-        // Three layers hang close together, so light has a little depth. Another one far behind shows what was played before.
+        // Three layers hang close together, so light has a little depth. A line is only on the one in the middle, or its bends would be
+        // seen three times. Another layer far behind shows what was played before.
         let dim = mix(1, 0.55, listen)
         var sheets = [AuroraSheet(forward: 0.05, back: 1.15, up: 0.02, light: Float(0.17 * dim), soft: 2.6, late: 0.22, lines: 0, agent: 0)]
         for side in [-1.0, 0, 1] {
             let light = 0.26 * dim * (side == 0 ? 1.1 : 0.8)
-            sheets.append(AuroraSheet(forward: Float(side * 0.0034), back: 0.10, up: 0.012, light: Float(light), soft: side == 0 ? 0 : 0.8, late: 0, lines: 1, agent: Float(0.4 * think)))
+            sheets.append(AuroraSheet(forward: Float(side * 0.0034), back: 0.10, up: 0.012, light: Float(light), soft: side == 0 ? 0 : 0.8, late: 0, lines: side == 0 ? 3 : 0, agent: Float(0.4 * think)))
         }
         fill(&uniforms.sheets, with: sheets)
         uniforms.cool = SIMD3<Float>(0.05, 0.10, 0.24) * Float(mix(0.62, 0.30, moment.isAnything))
@@ -189,7 +190,7 @@ struct AuroraLook {
 
         // The light on it.
         picture.notes = Self.notes(in: moment)
-        for line in moment.lines { picture.lines.add(line, at: moment, strength: 1, place: line.isVoice ? Self.voice : Self.melody) }
+        for line in moment.lines { picture.lines.add(line, strength: 1, place: line.isVoice ? Self.voice : Self.melody) }
         (uniforms.loop, uniforms.lineCount) = (Float(Song.beats * moment.secondsPerBeat), Int32(picture.lines.all.count))
 
         // Somebody's voice is a ribbon between its two halves.
