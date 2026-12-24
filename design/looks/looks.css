@@ -2,7 +2,7 @@
 #screen { isolation: isolate; opacity: 0; transition: opacity 1.2s; }
 .lit #screen { opacity: 1; }
 #screen canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-#orb, #aurora, #bloom { pointer-events: none; visibility: hidden; }
+#screen canvas:not(#stage) { pointer-events: none; visibility: hidden; }
 
 header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
 #looks { grid-column: 2; transition: opacity .4s; }
