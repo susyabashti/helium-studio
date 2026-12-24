@@ -40,6 +40,10 @@ struct LookSettings: View {
             }
         }
         .onAppear { isFocused = true }
+        .onChange(of: studio.look) { pointed = nil }                           // what was just chosen is what matters now
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .containerBackground(.thickMaterial, for: .window)
         .preferredColorScheme(.dark)
     }
 }
@@ -86,4 +90,7 @@ private struct LookCard: View {
 extension NSWindow {
     /// This is what SwiftUI calls the window with the settings.
     var isSettings: Bool { identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
+
+    /// The window that Helium is about. All others are panels, or the settings.
+    var isStudio: Bool { canBecomeMain && !isSettings }
 }
