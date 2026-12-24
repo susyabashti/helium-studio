@@ -71,6 +71,18 @@ struct Melody {
         self.sung = turned(light)
     }
 
+    /// A sound file. Nobody knows its pitches, so its line lies in the middle, and it is as thick as the file is loud. It shows the part
+    /// that plays in the round that begins with `first`, which can be in the middle of the loop.
+    init(_ file: Audio, _ clip: Clip, _ reel: Arrangement.Reel, tempo: Double, from first: Double, middle: Double, count: Int) {
+        pitch = [Float](repeating: Float(middle), count: count)
+        sung = (0..<count).map { index in
+            let beat = first + (Double(index) / Double(count) * Song.beats - first).wrapped(to: Song.beats)
+            guard let place = reel.place(at: beat), place >= 0 else { return 0 }
+            let second = clip.from + place * 60 / (clip.tempo ?? tempo)
+            return second < clip.to ? Float(HeliumStage.smooth(Audio.silence, 1, file.loudness(at: second))) : 0
+        }
+    }
+
     /// `way` is 0 for this line, and 1 for the other one.
     mutating func settle(onto other: Melody, by way: Float) {
         for index in pitch.indices {
@@ -90,33 +102,16 @@ struct Melody {
     }
 }
 
-// MARK: - Recorded voices
+// MARK: - Who sings
 
-/// The line of one person in a recording, or in what was made of it.
+/// One line of light: a melody, a sound file, or one person in a recording or in what was made of it.
 struct VoiceLook {
     var melody: Melody
     var light: Float = 1
     /// How thick it is. A big throat makes a thick line.
     var width: Float = 1
-
-    /// The people a recording is turned into, and the lowest and the highest of what they sing.
-    static func all(of vocal: Vocal, _ hum: Hum, in harmony: Harmony, near middle: Double, count: Int) -> (voices: [VoiceLook], low: Double, high: Double) {
-        let octaves = Hum.octaves(hum.readings.compactMap(\.pitch), to: middle), lines = vocal.lines(from: hum, in: harmony)
-        // People who sing the same are drawn next to each other, or else they would look like one.
-        let sung = lines.map { line in line.pitches.map { $0.map { $0 + line.pan * 1.4 } } }
-        let pitches = sung.joined().compactMap(\.self).sorted()
-        guard !pitches.isEmpty else { return ([], middle, middle) }
-        // A single moment that was misheard should not make everything else smaller, and it stays in the glass.
-        let low = pitches[pitches.count / 100], high = pitches[pitches.count - 1 - pitches.count / 100]
-        let voices = lines.enumerated().map { index, line in
-            let readings = zip(hum.readings, sung[index]).map { Hum.Reading(beat: $0.beat, pitch: $1.map { min(max($0, low - 0.5), high + 0.5) }, loudness: $0.loudness) }
-            return VoiceLook(
-                melody: Melody(readings, octaves: octaves, start: hum.start, until: .infinity, count: count),
-                light: Float(pow(10, line.level / 30)) * (vocal.voice == .whisper ? 0.5 : 1), width: Float(line.size * line.size) * (index == 0 ? 1 : 0.5)
-            )
-        }
-        return (voices, low + Double(octaves), high + Double(octaves))
-    }
+    /// It is a sound file, and swells as much as there is room for.
+    var isFile = false
 
     /// One line becomes many, or many become one. Those without a counterpart come out of the first one, or go into it.
     static func blend(_ from: [VoiceLook], _ to: [VoiceLook], by way: Float) -> [VoiceLook] {
@@ -132,42 +127,134 @@ struct VoiceLook {
     }
 }
 
-/// Everybody who sings on a track. When somebody turns them into other people, they move there.
-struct Choir {
-    private struct Key: Equatable {
+/// The people that a recording is turned into, and how their lane looks with them in it.
+struct Score {
+    struct Key: Hashable {
         var vocal: Vocal
         var harmony: Harmony
+        var lane: Lane
+
+        init(_ vocal: Vocal, in harmony: Harmony, on lane: Lane) {
+            (self.vocal, self.lane) = (vocal, lane)
+            self.harmony = vocal.voice.followsSong ? harmony : Harmony()
+        }
     }
 
-    private var key: Key?
-    private var before: [VoiceLook] = [], goal: [VoiceLook] = []
+    let key: Key
+    private(set) var voices: [VoiceLook] = []
+    private(set) var look: LaneLook
+
+    init(_ key: Key, _ hum: Hum, count: Int) {
+        (self.key, look) = (key, key.lane.look)
+        let octaves = Hum.octaves(hum.readings.compactMap(\.pitch), to: look.middle), lines = key.vocal.lines(from: hum, in: key.harmony)
+        // People who sing the same are drawn next to each other, or else they would look like one.
+        let sung = lines.map { line in line.pitches.map { $0.map { $0 + line.pan * 1.4 } } }
+        let pitches = sung.joined().compactMap(\.self).sorted()
+        guard !pitches.isEmpty else {
+            look = look.fitting(low: look.middle - 0.6, high: look.middle + 0.6)
+            return
+        }
+        // A single moment that was misheard should not make everything else smaller, and it stays in the glass.
+        let low = pitches[pitches.count / 100], high = pitches[pitches.count - 1 - pitches.count / 100]
+        voices = lines.enumerated().map { index, line in
+            let readings = zip(hum.readings, sung[index]).map { Hum.Reading(beat: $0.beat, pitch: $1.map { min(max($0, low - 0.5), high + 0.5) }, loudness: $0.loudness) }
+            return VoiceLook(
+                melody: Melody(readings, octaves: octaves, start: hum.start, until: .infinity, count: count),
+                light: Float(pow(10, line.level / 30)) * (key.vocal.voice == .whisper ? 0.5 : 1), width: Float(line.size * line.size) * (index == 0 ? 1 : 0.5)
+            )
+        }
+        look = look.fitting(low: low + Double(octaves) - 0.6, high: high + Double(octaves) + 0.6)
+    }
+}
+
+/// Everybody who sings on a track. When somebody turns them into other people, they move there.
+struct Choir {
+    private var score: Score?
+    private var before: [VoiceLook] = []
     /// How far they are on the way there, and what part of the pitches is in the glass.
     private var way = Spring(1), middle = Spring(0), span = Spring(1)
-    private var goals = (middle: 0.0, span: 1.0)
     private(set) var voices: [VoiceLook] = []
 
     /// How the lane looks with them in it.
-    func look(of lane: Lane) -> LaneLook {
-        var look = lane.look
+    var look: LaneLook? {
+        guard var look = score?.look else { return nil }
         (look.middle, look.span) = (middle.value, span.value)
         return look
     }
 
     /// Without `seconds` they are there at once.
-    mutating func sing(_ vocal: Vocal, _ hum: Hum, in harmony: Harmony, on lane: Lane, over seconds: Double?) {
-        let new = Key(vocal: vocal, harmony: vocal.voice.followsSong ? harmony : Harmony()), isMore = seconds != nil && key?.vocal.take == vocal.take
-        if key != new {
-            let (voices, low, high) = VoiceLook.all(of: vocal, hum, in: new.harmony, near: lane.look.middle, count: Int(StagePathLength)), look = lane.look.fitting(low: low - 0.6, high: high + 0.6)
-            (before, goal, key) = (self.voices, voices, new)
+    mutating func sing(_ new: Score, over seconds: Double?) {
+        if score?.key != new.key {
+            before = voices
             // Another recording is written by the needle, like new notes.
-            if isMore { way = Spring(0) } else { (way, middle, span) = (Spring(1), Spring(look.middle), Spring(look.span)) }
-            goals = (look.middle, look.span)
+            if seconds != nil, score?.key.vocal.take == new.key.vocal.take { way = Spring(0) } else { (way, middle, span) = (Spring(1), Spring(new.look.middle), Spring(new.look.span)) }
+            score = new
         }
         if let seconds {
             way.move(to: 1, speed: 6, over: seconds)
-            middle.move(to: goals.middle, speed: 6, over: seconds)
-            span.move(to: goals.span, speed: 6, over: seconds)
+            middle.move(to: new.look.middle, speed: 6, over: seconds)
+            span.move(to: new.look.span, speed: 6, over: seconds)
         }
-        voices = VoiceLook.blend(before, goal, by: Float(way.value))
+        voices = VoiceLook.blend(before, new.voices, by: Float(way.value))
+    }
+}
+
+// MARK: - All the lines of a song
+
+/// Works out what is drawn as lines of light. That takes a while, so it is kept for as long as somebody asks for it.
+struct Lines {
+    private var melodies = Memory<[Note], Melody>(), scores = Memory<Score.Key, Score>()
+    private var choirs: [Lane: Choir] = [:]
+
+    /// The same, for another song. Nobody walks over from one to the other.
+    var withoutPeople: Lines {
+        var lines = self
+        lines.choirs = [:]
+        return lines
+    }
+
+    mutating func melody(of notes: [Note]) -> Melody { melodies.value(for: notes) { Melody(notes, count: Int(StagePathLength)) } }
+
+    /// Finds the lines on every page of a track. Without `seconds`, people who were turned into others are there at once.
+    mutating func gather(_ track: inout TrackState, _ input: StageInput, in scenery: Scenery, tempo: Double, over seconds: Double?) {
+        let lane = track.lane, song = input.arrangement
+        track.page.lines = lines(on: track.page, of: lane, input, in: scenery, tempo: tempo)
+        if let score = score(on: track.page, of: lane, input, in: song.harmony(at: scenery.now)) {
+            choirs[lane, default: Choir()].sing(score, over: seconds)
+            (track.page.lines, track.page.look) = (choirs[lane]!.voices, choirs[lane]!.look!)
+        }
+        // What was there before keeps the chords it had, and what comes next has its own.
+        for (page, beat) in [(\TrackState.before, track.arrival.nextDown), (\.next, track.next?.from ?? 0)] {
+            guard var other = track[keyPath: page] else { continue }
+            other.lines = lines(on: other, of: lane, input, in: scenery, tempo: tempo)
+            if let score = score(on: other, of: lane, input, in: song.harmony(at: beat)) { (other.lines, other.look) = (score.voices, score.look) }
+            track[keyPath: page] = other
+        }
+    }
+
+    private mutating func lines(on page: TrackState.Page, of lane: Lane, _ input: StageInput, in scenery: Scenery, tempo: Double) -> [VoiceLook] {
+        if let clip = page.track.clip, let reel = page.reel, let file = input.audio[clip.audio] {
+            return [VoiceLook(melody: Melody(file, clip, reel, tempo: tempo, from: scenery.start, middle: page.look.middle, count: Int(StagePathLength)), width: 1.6, isFile: true)]
+        }
+        return lane.isLine && !page.track.notes.isEmpty ? [VoiceLook(melody: melody(of: page.track.notes))] : []
+    }
+
+    private mutating func score(on page: TrackState.Page, of lane: Lane, _ input: StageInput, in harmony: Harmony) -> Score? {
+        guard let vocal = page.track.vocal, let hum = input.takes[vocal.take] else { return nil }
+        let key = Score.Key(vocal, in: harmony, on: lane)
+        return scores.value(for: key) { Score(key, hum, count: Int(StagePathLength)) }
+    }
+}
+
+/// Remembers what took a while to work out, until nobody has asked for it for a long time.
+struct Memory<Key: Hashable, Value> {
+    private var new: [Key: Value] = [:], old: [Key: Value] = [:]
+
+    mutating func value(for key: Key, _ make: () -> Value) -> Value {
+        if let value = new[key] { return value }
+        if new.count >= 128 { (new, old) = ([:], new) }
+        let value = old[key] ?? make()
+        new[key] = value
+        return value
     }
 }

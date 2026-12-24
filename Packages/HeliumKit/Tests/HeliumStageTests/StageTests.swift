@@ -10,7 +10,7 @@ struct TrackStateTests {
     let session = Arrangement(DiscoSession.session, from: 0, spacing: 16)
 
     private func state(_ lane: Lane, at beat: Double) -> TrackState? {
-        TrackState(lane, in: session.parts, at: Moment(beat: beat, isPlaying: true))
+        TrackState(lane, in: session, at: Moment(beat: beat, isPlaying: true))
     }
 
     @Test func aLaneIsEmptyUntilItsStep() {
@@ -21,7 +21,7 @@ struct TrackStateTests {
     @Test func anotherInstrumentKeepsTheNotes() throws {
         let organ = try #require(state(.chords, at: 20))
         #expect(organ.arrival == 0)
-        #expect(organ.previous == nil)
+        #expect(organ.before == nil)
         #expect(abs(try #require(organ.turning) - 4 * 60 / Song.defaultTempo) < 0.001)
         #expect(try #require(state(.chords, at: 10)).turning == nil)
     }
@@ -30,7 +30,7 @@ struct TrackStateTests {
         var arrangement = Arrangement(always: DiscoSession.session.song), quieter = DiscoSession.session.song
         quieter.apply(.level(.chords, -6))
         arrangement.change(to: quieter, at: 4)
-        let chords = try #require(TrackState(.chords, in: arrangement.parts, at: Moment(beat: 5, isPlaying: true)))
+        let chords = try #require(TrackState(.chords, in: arrangement, at: Moment(beat: 5, isPlaying: true)))
         #expect(chords.arrival == -.infinity)
         #expect(chords.turning == .infinity)
         #expect(chords.presence == 1)
@@ -45,16 +45,16 @@ struct TrackStateTests {
     @Test func newNotesAreWrittenOverTheOldOnes() throws {
         let bass = try #require(state(.bass, at: 50))
         #expect(bass.arrival == 48)
-        #expect(bass.previous == DiscoSession.session.song(after: 3).tracks[.bass]?.notes)
-        #expect(try #require(state(.bass, at: 64)).previous == nil)
+        #expect(bass.before?.track.notes == DiscoSession.session.song(after: 3).tracks[.bass]?.notes)
+        #expect(try #require(state(.bass, at: 64)).before == nil)
     }
 
     @Test func aRemovedTrackFadesOut() throws {
         var arrangement = Arrangement(always: DiscoSession.session.song)
         arrangement.change(to: Song(), at: 4)
-        let leaving = try #require(TrackState(.piano, in: arrangement.parts, at: Moment(beat: 4.5, isPlaying: true)))
+        let leaving = try #require(TrackState(.piano, in: arrangement, at: Moment(beat: 4.5, isPlaying: true)))
         #expect(leaving.presence > 0.2 && leaving.presence < 0.6)
-        #expect(TrackState(.piano, in: arrangement.parts, at: Moment(beat: 12, isPlaying: true)) == nil)
+        #expect(TrackState(.piano, in: arrangement, at: Moment(beat: 12, isPlaying: true)) == nil)
     }
 }
 
@@ -280,7 +280,7 @@ struct StageDirectorTests {
     @Test func anOpenVoiceKeepsClearOfItsControls() throws {
         var director = StageDirector(), input = singing()
         input.view = .timeline
-        input.hasVocals = true
+        input.lanes = Lane.families
         direct(&director, input, from: 16, to: 20)
         func line() throws -> (low: Float, high: Float, glass: Float) {
             let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength)
@@ -375,7 +375,7 @@ struct TimelineTests {
         let director = unroll(size: size), layout = TimelineLayout(in: size, shares: TimelineLayout.shares(open: nil))
         #expect(director.frame.uniforms.unroll > 0.999)
         for glass in director.frame.glass {
-            let lane = layout.lane(try #require(Lane(rawValue: Int(glass.lane))))
+            let lane = layout.lane(Lane.families[Int(glass.lane)])
             let left = seen(-0.5, glass.offset, 0, in: director, size: size), right = seen(0.5, glass.offset, 0, in: director, size: size), top = seen(0, glass.offset, glass.halfHeight, in: director, size: size)
             #expect(isNear(left.x, lane.minX) && isNear(right.x, lane.maxX) && isNear(left.y, lane.midY) && isNear(right.y, lane.midY))
             #expect(isNear(top.y, lane.midY - lane.height * 0.4))
@@ -463,15 +463,15 @@ struct TimelineTests {
         #expect(kit.range.count == Drum.allCases.count && hat.drum == .hat && hat.length == Drum.hat.length && !kit.hasLengths)
         #expect(kit.moved(hat, to: 0).drum == .kick)
         #expect(Lane.allCases.map { TimelineLayout.shares(open: $0).reduce(0, +) }.allSatisfy { abs($0 - 1) < 1e-9 })
-        #expect(TimelineLayout.shares(open: nil)[Lane.vocals.rawValue] == 0 && TimelineLayout.shares(open: nil, hasVocals: true) == [Double](repeating: 1 / 8, count: 8))
+        #expect(TimelineLayout.shares()[Lane.vocals.place] == 0 && Lane.families.allSatisfy { TimelineLayout.shares(of: Lane.families)[$0.place] == 1 / 8 })
     }
 
     @Test func anEditIsNotWrittenAnew() throws {
         var arrangement = Arrangement(always: song), track = song.tracks[.bass]!
         track.notes[0].pitch += 2
         arrangement.change(.bass, to: track, at: 5, isEdit: true)
-        let bass = try #require(TrackState(.bass, in: arrangement.parts, at: Moment(beat: 5.5, isPlaying: true)))
-        #expect(bass.arrival == -.infinity && bass.previous == nil && bass.track.notes == track.notes)
+        let bass = try #require(TrackState(.bass, in: arrangement, at: Moment(beat: 5.5, isPlaying: true)))
+        #expect(bass.arrival == -.infinity && bass.before == nil && bass.track.notes == track.notes)
         #expect(arrangement.parts.count == 8)
     }
 }

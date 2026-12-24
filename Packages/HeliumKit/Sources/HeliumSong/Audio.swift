@@ -30,6 +30,7 @@ public struct Audio: Identifiable, Codable, Sendable {
     public static let loudnessRate = 40.0
     /// Anything below this is silence to a listener.
     static let quiet: UInt8 = 45
+    public static let silence = Double(quiet) / 255
 
     public init(id: String, name: String, kind: String, seconds: Double, tempo: Double? = nil, bar: Double? = nil, key: String? = nil, loudness: Data = Data(), gain: Double = 0, source: String? = nil, credit: String? = nil) {
         self.id = id

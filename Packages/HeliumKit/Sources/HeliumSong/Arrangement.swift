@@ -35,6 +35,16 @@ public struct Arrangement: Hashable, Sendable {
         public var name: String
         /// Its place in the order.
         public var turn: Int
+        public var arrival = Arrival.first
+
+        public enum Arrival: Hashable, Sendable {
+            /// It is what the music began with.
+            case first
+            /// Somebody went there from another section.
+            case chosen
+            /// This is how the song goes.
+            case planned
+        }
     }
 
     /// From `from` on, the song goes at this speed.
@@ -49,7 +59,8 @@ public struct Arrangement: Hashable, Sendable {
         public var harmony: Harmony
     }
 
-    public private(set) var parts: [Part] = []
+    /// One part after another on each lane.
+    private var lanes = [[Part]](repeating: [], count: Lane.count)
     public private(set) var paces = [Pace(from: -.infinity, tempo: Song.defaultTempo)]
     public private(set) var moods = [Mood(from: -.infinity, harmony: Harmony())]
     public private(set) var stretches: [Stretch] = []
@@ -66,7 +77,7 @@ public struct Arrangement: Hashable, Sendable {
         moods = [Mood(from: -.infinity, harmony: song.harmony)]
         for lane in Lane.allCases {
             guard let track = song.tracks[lane].map(\.heard) else { continue }
-            parts.append(Part(lane: lane, track: track, from: -.infinity, to: .infinity, reel: track.clip.map { Reel(start: $0.beat, period: $0.period(at: song.tempo)) }))
+            lanes[lane.rawValue] = [Part(lane: lane, track: track, from: -.infinity, to: .infinity, reel: track.clip.map { Reel(start: $0.beat, period: $0.period(at: song.tempo)) })]
         }
     }
 
@@ -122,7 +133,7 @@ public struct Arrangement: Hashable, Sendable {
                 }
             }
             change(to: song, at: from, isEdit: isEdit && from == beat, reels: reels)
-            note(Stretch(from: from, section: section.id, name: section.name, turn: turn))
+            note(Stretch(from: from, section: section.id, name: section.name, turn: turn, arrival: from == start + beats.lowerBound ? .planned : .first))
         }
         var silence = Song()
         silence.tempo = form.tempo
@@ -130,8 +141,13 @@ public struct Arrangement: Hashable, Sendable {
     }
 
     private mutating func note(_ stretch: Stretch) {
+        var stretch = stretch
         stretches.removeAll { $0.from >= stretch.from }
-        if stretches.last.map({ ($0.section, $0.name, $0.turn) == (stretch.section, stretch.name, stretch.turn) }) != true { stretches.append(stretch) }
+        if let last = stretches.last {
+            if (last.section, last.name, last.turn) == (stretch.section, stretch.name, stretch.turn) { return }
+            if stretch.arrival == .first { stretch.arrival = .chosen }
+        }
+        stretches.append(stretch)
     }
 
     /// From `beat` on, play this loop instead. Tracks that stay the same carry on untouched.
@@ -146,14 +162,15 @@ public struct Arrangement: Hashable, Sendable {
 
     /// Changes a single track, and leaves the others to what they are doing.
     public mutating func change(_ lane: Lane, to track: Track?, at beat: Double, isEdit: Bool = false, reel: Reel? = nil) {
-        parts.removeAll { $0.lane == lane && $0.from >= beat }
-        let playing = parts.lastIndex { $0.lane == lane && $0.to >= beat }, track = track.map(\.heard)
-        let reel = track?.clip.map { clip in reel ?? self.reel(for: clip, at: beat, after: playing.map { parts[$0] }) }
+        let index = lane.rawValue, track = track.map(\.heard)
+        lanes[index].removeAll { $0.from >= beat }
+        let playing = lanes[index].last.flatMap { $0.to >= beat ? $0 : nil }, reel = track?.clip.map { reel ?? self.reel(for: $0, at: beat, after: playing) }
         if let playing {
-            if parts[playing].track == track, parts[playing].reel == reel { return parts[playing].to = .infinity }
-            parts[playing].to = beat
+            let carriesOn = playing.track == track && playing.reel == reel
+            lanes[index][lanes[index].count - 1].to = carriesOn ? .infinity : beat
+            if carriesOn { return }
         }
-        if let track { parts.append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit, reel: reel)) }
+        if let track { lanes[index].append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit, reel: reel)) }
     }
 
     /// A file that plays already runs on, whatever else changes about its track. Another one begins with the loop: with this
@@ -168,7 +185,7 @@ public struct Arrangement: Hashable, Sendable {
 
     /// Forgets what can no longer be heard or seen, so a long evening doesn't slow the song down.
     public mutating func forget(before beat: Double) {
-        parts.removeAll { $0.to < beat }
+        for index in lanes.indices { lanes[index].removeAll { $0.to < beat } }
         let current = paces.lastIndex { $0.from <= beat } ?? 0
         paces.removeFirst(current)
         moods.removeFirst(moods.lastIndex { $0.from <= beat } ?? 0)
@@ -177,12 +194,22 @@ public struct Arrangement: Hashable, Sendable {
 
     // MARK: - What plays when
 
+    /// Everything that is played, lane by lane.
+    public var parts: [Part] { lanes.flatMap(\.self) }
+    public subscript(lane: Lane) -> [Part] { lanes[lane.rawValue] }
+
     /// The section that plays at one moment.
     public func stretch(at beat: Double) -> Stretch? { stretches.last { $0.from <= beat } }
 
+    /// How the section came that begins on this beat, if one does. The end of a song is planned too.
+    public func arrival(at beat: Double) -> Stretch.Arrival? { beat == end ? .planned : stretches.first { $0.from == beat }?.arrival }
+
+    /// What voices sing along to at one moment.
+    public func harmony(at beat: Double) -> Harmony { moods.last { $0.from <= beat }?.harmony ?? Harmony() }
+
     /// The tracks heard at one moment.
     public func tracks(at beat: Double) -> [Lane: Track] {
-        parts.reduce(into: [:]) { if $1.from <= beat, beat < $1.to { $0[$1.lane] = $1.track } }
+        lanes.joined().reduce(into: [:]) { if $1.from <= beat, beat < $1.to { $0[$1.lane] = $1.track } }
     }
 
     /// The next bar line that is at least `ahead` beats away.

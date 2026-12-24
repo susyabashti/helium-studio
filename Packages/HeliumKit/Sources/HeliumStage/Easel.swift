@@ -26,7 +26,7 @@ final class Easel {
         self.device = device
         commands = try made(device.makeCommandBuffer(), "a command buffer")
         allocators = try (0..<Self.framesInFlight).map { _ in try made(device.makeCommandAllocator(), "a command allocator") }
-        arenas = try (0..<Self.framesInFlight).map { _ in try made(Arena(device, size: 1 << 21), "a frame buffer") }
+        arenas = try (0..<Self.framesInFlight).map { _ in try made(Arena(device, size: 1 << 22), "a frame buffer") }
         arena = arenas[0]
 
         let bindings = MTL4ArgumentTableDescriptor()

@@ -26,22 +26,26 @@ public struct TimelineLayout: Equatable, Sendable {
     /// All of the lanes together.
     public let frame: CGRect
     let size: CGSize
-    private let shares: [Double]
+    /// How much of the height is below each lane, by its place. The last number is what is below the top.
+    private let floors: [Double]
 
     /// `shares` says how much of the height each lane has.
     public init(in size: CGSize, shares: [Double]) {
         let isLow = size.height < 560, isNarrow = size.width <= 660
         let left: CGFloat = isNarrow ? 150 : size.width < 900 ? 196 : 226, right: CGFloat = StageLayout.hasRoomForSteps(in: size) ? 326 : isNarrow ? 12 : 24
-        let top: CGFloat = isLow ? 96 : 118, bottom: CGFloat = isLow ? 88 : 106
+        let top: CGFloat = isLow ? 134 : 160, bottom: CGFloat = isLow ? 88 : 106
         frame = CGRect(x: left, y: top, width: max(size.width - left - right, 120), height: max(size.height - top - bottom, 70))
-        (self.size, self.shares) = (size, shares)
+        self.size = size
+        floors = shares.reduce(into: [0]) { $0.append($0.last! + $1) }
     }
 
-    /// An open track takes more than half of the room, and the others make way for it. There is only room for vocals once
-    /// somebody sings.
-    public static func shares(open: Lane?, hasVocals: Bool = false) -> [Double] {
-        let hasVocals = hasVocals || open == .vocals, count = Double(hasVocals ? Lane.allCases.count : Lane.played.count), wide = 0.56
-        return Lane.allCases.map { $0 == .vocals && !hasVocals ? 0 : open == nil ? 1 / count : $0 == open ? wide : (1 - wide) / (count - 1) }
+    /// The lanes there is room for. Without any tracks these are the usual ones, without a voice.
+    public static func lanes(for tracks: some Collection<Lane>) -> [Lane] { Lane.needed(for: tracks, usual: Lane.band) }
+
+    /// An open track takes more than half of the room, and the others make way for it.
+    public static func shares(of lanes: [Lane] = lanes(for: []), open: Lane? = nil) -> [Double] {
+        let lanes = Set(lanes + (open.map { [$0] } ?? [])), wide = 0.56
+        return Lane.allCases.map { !lanes.contains($0) ? 0 : open == nil ? 1 / Double(lanes.count) : $0 == open ? wide : (1 - wide) / Double(lanes.count - 1) }
     }
 
     /// How fast a lane opens: the speed of a spring that comes to rest without swinging. Whatever moves along with the
@@ -49,7 +53,7 @@ public struct TimelineLayout: Equatable, Sendable {
     public static let speed = 7.0
 
     public func lane(_ lane: Lane) -> CGRect {
-        let below = shares[..<lane.rawValue].reduce(0, +) * frame.height, height = shares[lane.rawValue] * frame.height
+        let below = floors[lane.place] * frame.height, height = (floors[lane.place + 1] - floors[lane.place]) * frame.height
         return CGRect(x: frame.minX, y: frame.maxY - below - height, width: frame.width, height: height)
     }
 

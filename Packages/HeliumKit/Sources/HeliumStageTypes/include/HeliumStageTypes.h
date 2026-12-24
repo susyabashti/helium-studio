@@ -8,8 +8,8 @@
 /// The radius the curve is measured along.
 #define STAGE_RADIUS 0.8f
 
-/// The light map holds how bright each lane is at each angle, one row per lane.
-enum { StageLightWidth = 384, StageLightRows = 8 };
+/// The light map holds how bright each lane is at each angle, one row per lane, the outermost first.
+enum { StageLightWidth = 384, StageLightRows = 24 };
 
 /// Samples in a drawn line, once round the loop.
 enum { StagePathLength = 1024 };
@@ -50,7 +50,7 @@ typedef struct {
 /// One strip of glass.
 typedef struct {
     float offset, height, halfHeight, alpha;
-    float lane;
+    float lane;                             // its row in the light map; those next to it light it too
 } StageGlass;
 
 typedef struct {

@@ -1,12 +1,13 @@
 import HeliumSong
 import simd
 
-/// How a lane looks. Each takes one line of helium's emission spectrum, longest wavelength outermost. The voices in the middle
-/// have the light of all of them together, which is white.
+/// How a lane looks. Each family takes one line of helium's emission spectrum, longest wavelength outermost, and its second and
+/// third ring have the colours on the way to the next line. The voices in the middle have the light of all of them together,
+/// which is white.
 struct LaneLook {
     /// Linear light, in Display P3.
     var color: SIMD3<Float>
-    /// The ring's radius.
+    /// The ring's radius, for as long as there is only one of each family. See `Nest` for more of them.
     var radius: Float
     /// Half the height of its glass, and the height of one row of notes.
     var halfHeight: Float
@@ -65,9 +66,23 @@ extension Lane {
     /// The pitch in the middle of its glass.
     public var middle: Double { look.middle }
 
-    var look: LaneLook { Self.looks[rawValue] }
+    var look: LaneLook { Self.looks[place] }
 
-    private static let looks = [
+    /// By their place, from the outermost inwards.
+    private static let looks = first.indices.flatMap { family in
+        (0..<3).map { generation in
+            var look = first[family]
+            if family + 1 < first.count {
+                let mixed = simd_mix(look.color, first[family + 1].color, SIMD3(repeating: Float(generation) / 3))
+                look.color = mixed / mixed.max()
+            } else {
+                look.color = [look.color, [1.00, 0.860, 0.700], [0.720, 0.950, 0.860]][generation]
+            }
+            return look
+        }
+    }
+
+    private static let first = [
         LaneLook(color: [1.00, 0.070, 0.200], radius: 1.000, halfHeight: 0.040, rowHeight: 0.026, flatRow: 0.16, middle: 40, span: 6),      // 706.5 nm
         LaneLook(color: [1.00, 0.190, 0.085], radius: 0.905, halfHeight: 0.046, rowHeight: 0.026, flatRow: 0.17, middle: 45, span: 6.5),    // 667.8 nm
         LaneLook(color: [1.00, 0.500, 0.150], radius: 0.812, halfHeight: 0.050, rowHeight: 0.022, flatRow: 0.15, middle: 60, span: 5),      // 587.6 nm
@@ -78,8 +93,11 @@ extension Lane {
         LaneLook(color: [0.800, 0.840, 0.950], radius: 0.405, halfHeight: 0.070, rowHeight: 0.016, flatRow: 0.085, middle: 62, span: 1.6),
     ]
 
+    /// A lead is one line of light rather than separate notes, because that is how a voice moves.
+    var isLine: Bool { family == .lead }
+
     /// How the lane's notes look, unless the note is a drum of its own.
-    var noteLook: NoteLook { Self.noteLooks[rawValue] }
+    var noteLook: NoteLook { Self.noteLooks[family.rawValue] }
 
     private static let noteLooks: [NoteLook] = [
         .kick,

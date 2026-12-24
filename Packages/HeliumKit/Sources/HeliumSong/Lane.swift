@@ -30,6 +30,15 @@ public struct Lane: RawRepresentable, Hashable, Codable, Sendable {
     public var family: Lane { Lane(rawValue % 8) }
     /// All of its family.
     public var relatives: [Lane] { stride(from: rawValue % 8, to: Self.count, by: 8).map(Lane.init(_:)) }
+    /// Its place among all of them, counted from the outermost.
+    public var place: Int { rawValue % 8 * 3 + rawValue / 8 }
+
+    /// The rings that these tracks need, outermost first. As long as they are few, some of the `usual` ones keep their places
+    /// too, so that nothing has to move for the next track. The innermost ones make way first.
+    public static func needed(for tracks: some Collection<Lane>, usual: some Collection<Lane>) -> [Lane] {
+        let used = Set(tracks), free = usual.filter { !used.contains($0) }.prefix(max(usual.count - used.count, 0))
+        return allCases.filter { used.contains($0) || free.contains($0) }
+    }
 }
 
 extension Lane: CaseIterable {

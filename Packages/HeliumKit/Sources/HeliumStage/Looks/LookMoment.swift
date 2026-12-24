@@ -9,16 +9,15 @@ enum Role { case drums, bass, chords, stabs, shaker, arpeggio, melody, voice }
 extension TrackState {
     /// This is the only place where a look depends on which tracks there are.
     var role: Role {
-        if track.vocal != nil { return .voice }
+        if !track.instrument.playsNotes { return .voice }
         if track.instrument.isKit { return .drums }
         if track.instrument.isPercussion { return .shaker }
-        return switch lane {
+        return switch lane.family {
         case .bass: .bass
         case .chords: .chords
         case .piano: .stabs
         case .lead: .melody
-        case .vocals: .voice
-        case .drums, .tambourine, .arpeggiator: .arpeggio
+        default: .arpeggio
         }
     }
 }
@@ -138,11 +137,11 @@ struct HeardTrack {
 
     init(_ track: TrackState, presence: Double, at moment: Moment, live: Double) {
         (role, color, self.presence, self.live) = (track.role, track.look.color, presence, live)
-        (notes, older, arrival, age) = (track.track.notes, track.previous ?? [], track.arrival, max(track.age, 0))
-        for (notes, isOld) in [(older, true), (notes, false)] {
+        (notes, older, arrival, age) = (track.track.notes, track.before?.track.notes ?? [], track.arrival, track.age)
+        for (notes, leaf) in [(older, TrackState.Leaf.before), (notes, .now)] {
             for note in notes {
                 let since = (moment.beat - note.beat).wrapped(to: Song.beats), seconds = since / moment.beatsPerSecond
-                guard seconds <= Self.reach, (moment.beat - since >= track.arrival - 0.001) != isOld else { continue }
+                guard seconds <= Self.reach, track.wasHeard(leaf, at: moment.beat - since) else { continue }
                 hits.append(Hit(
                     age: seconds, length: note.length / moment.beatsPerSecond, strength: note.velocity * presence,
                     pitch: note.pitch, drum: note.drum?.beat, beat: note.beat, row: note.row ?? (Double(note.pitch) - track.look.middle) / track.look.span

@@ -203,7 +203,7 @@ struct LookDirectorTests {
         func role(_ lane: Lane, _ track: Track) throws -> Role {
             var song = Song()
             song.tracks[lane] = track
-            return try #require(TrackState(lane, in: Arrangement(always: song).parts, at: moment)).role
+            return try #require(TrackState(lane, in: Arrangement(always: song), at: moment)).role
         }
         for (lane, track) in DiscoSession.session.song.tracks {
             let expected: Role = switch lane {

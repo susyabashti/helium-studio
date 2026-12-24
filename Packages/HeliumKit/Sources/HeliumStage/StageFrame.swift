@@ -5,7 +5,8 @@ import simd
 ///
 /// What is in here itself is the ring. The other looks come with pictures of their own.
 public struct StageFrame {
-    public static let maximumNotes = 1200
+    public static let maximumNotes = 4000
+    public static let maximumLines = 64
     public static let maximumSparks = 320
 
     /// The looks that are to be seen, and how much of each. There are two while one gives way to the other.
