@@ -53,9 +53,9 @@ struct BloomLook {
             case 3: [[0.36, 0.06, 1.0], [0.95, 0.10, 0.50]]
             case 5: [[0.02, 0.22, 1.0], [0.02, 0.72, 0.74]]
             case let step:
-                [0, 1].map { layer in
-                    let turn = Double(step) / 12 * 2.2 + layer * 0.5
-                    return [Float(0.25 + 0.25 * sin(turn * 3)), Float(0.22 + 0.2 * sin(turn * 2 + 1)), 1.0]
+                [0.0, 0.5].map { layer in
+                    let turn = Double(step) / 12 * 2.2 + layer, red = 0.25 + 0.25 * sin(turn * 3), green = 0.22 + 0.2 * sin(turn * 2 + 1)
+                    return SIMD3(Float(red), Float(green), 1)
                 }
             }
         }

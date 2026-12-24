@@ -135,15 +135,16 @@ struct DreamLook {
             presses = (presses + [Press(drop: newest - max(0, Int((depth - age).rounded())), angle: atan2(seen.y, seen.x))]).suffix(3)
         }
         for press in presses {
-            sparks += (0..<4).map { step in
-                [Float(newest - press.drop + step), Float(press.angle), Float(1.5 * pow(0.75, Double(step)) * blow(press.age - Double(step) * 0.13, fall: 1.8)), 0]
+            for step in 0..<4 {
+                let light = 1.5 * pow(0.75, Double(step)) * blow(press.age - Double(step) * 0.13, fall: 1.8)
+                sparks.append(SIMD4(Float(newest - press.drop + step), Float(press.angle), Float(light), 0))
             }
         }
         uniforms.sparkCount = fill(&uniforms.sparks, with: sparks.filter { $0.x >= 0 && $0.x < Float(count) && $0.z > 0.01 }.sorted { $0.z > $1.z })
 
         // Hats and the tambourine throw pixels off the rim.
-        let ticks = (drums.beats(.hat).map { ($0, 0.8) } + shaker.hits.map { ($0, 1.0) }).filter { $0.0.age < 0.9 }.sorted { $0.0.age < $1.0.age }
-        uniforms.sprayCount = fill(&uniforms.sprays, with: ticks.map { hit, share in
+        let ticks: [(hit: Hit, share: Double)] = drums.beats(.hat).map { ($0, 0.8) } + shaker.hits.map { ($0, 1) }
+        uniforms.sprayCount = fill(&uniforms.sprays, with: ticks.filter { $0.hit.age < 0.9 }.sorted { $0.hit.age < $1.hit.age }.map { hit, share in
             SIMD4<Float>(Float(share * live * hit.strength * blow(hit.age, fall: 5) * move), Float(moment.number(of: hit) % 97), 0, 0)
         })
 

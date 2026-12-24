@@ -18,11 +18,15 @@ struct LookFadeTests {
     @Test func oneLookGivesWayToAnotherWithoutAJump() {
         var fade = LookFade(.ring), last: [Look: Double] = [.ring: 1]
         // Somebody goes through all of them faster than they can follow, and back again.
-        for (look, seconds) in [(Look.orb, 0.3), (.aurora, 0.1), (.bloom, 1.2), (.cell, 0.3), (.bloom, 0.2), (.cell, 0.1), (.ring, 2)] {
+        let way: [(Look, Double)] = [(.orb, 0.3), (.aurora, 0.1), (.bloom, 1.2), (.cell, 0.3), (.bloom, 0.2), (.cell, 0.1), (.ring, 2)]
+        for (look, seconds) in way {
             run(&fade, to: look, seconds: seconds) { shares in
                 #expect(shares.count <= 2)
                 #expect(abs(shares.values.reduce(0, +) - 1) < 1e-9)
-                for look in Look.allCases { #expect(abs(shares[look, default: 0] - last[look, default: 0]) < 0.08) }
+                for look in Look.allCases {
+                    let now = shares[look] ?? 0, before = last[look] ?? 0
+                    #expect(abs(now - before) < 0.08)
+                }
                 last = shares
             }
         }
