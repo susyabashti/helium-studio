@@ -1,5 +1,6 @@
 import Foundation
 import HeliumAgent
+import HeliumSong
 
 /// The agent Helium started. It gets one sentence at a time, and Helium's tools to answer it with.
 ///
@@ -11,6 +12,8 @@ public actor Partner {
         case reaches(tool: String, track: String?)
         /// It looks something up on the web, such as where to find a voice.
         case looksUp
+        /// What it heard in a recording.
+        case hears(String)
         /// More of what it says.
         case says(String)
     }
@@ -74,23 +77,39 @@ public actor Partner {
     /// Gets it ready to be asked. Takes a few seconds the first time, so it is best done before anybody speaks.
     public func getReady() async throws { _ = try await open() }
 
-    /// Hands it a sentence, and returns when it is done with it. `song` is what it should know about the song by now.
-    public func ask(_ sentence: String, song: String) async throws -> Reply {
+    /// Whether it understands a voice by itself. Known once it is ready.
+    public var canHear: Bool { capabilities?["promptCapabilities"]?["audio"] == true }
+
+    /// Hands it a sentence, and returns when it is done with it. `song` is what it should know about the song by now. An agent that
+    /// can hear listens to the voice itself, if there is one.
+    public func ask(_ sentence: Sentence, song: String) async throws -> Reply {
         let session = try await open()
         self.session?.briefing = nil
         self.session?.isTakenBack = false
         await ears.start()
-        let words = [session.briefing, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
+        let before = [session.briefing, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>"].compactMap(\.self)
+        let words = before + [sentence.heard.map { "<heard>\n\($0)\n</heard>" }, sentence.text].compactMap(\.self)
         let answer: JSON
         do {
-            answer = try await wire.ask("session/prompt", [
-                "sessionId": .text(session.id),
-                "prompt": .list(words.map { ["type": "text", "text": .text($0)] }),
-            ])
+            if canHear, let voice = sentence.voice {
+                do {
+                    answer = try await prompt(before + [Self.listening(sentence.text)], voice, in: session)
+                } catch let refused as Wire.Refused where refused.code == -32602 {
+                    answer = try await prompt(words, in: session)              // it can't take this one, and the words are better than nothing
+                }
+            } else {
+                answer = try await prompt(words, in: session)
+            }
         } catch let refused as Wire.Refused where refused.code == -32000 {
             throw Failure.needsSignIn
         }
         return Reply(text: await ears.said, isComplete: answer["stopReason"]?.text == "end_turn")
+    }
+
+    private func prompt(_ words: [String], _ voice: Recording? = nil, in session: Session) async throws -> JSON {
+        var parts: [JSON] = words.map { ["type": "text", "text": .text($0)] }
+        if let voice { parts.append(["type": "audio", "mimeType": "audio/wav", "data": .text(voice.file.base64EncodedString())]) }
+        return try await wire.ask("session/prompt", ["sessionId": .text(session.id), "prompt": .list(parts)])
     }
 
     /// Tells it to drop what it is doing. `ask` returns soon after.
@@ -187,6 +206,15 @@ public actor Partner {
 
     static let takenBack = "They took back what they asked for before this. Leave it undone, unless they ask for it again now."
 
+    /// Goes in front of a recording, in place of the sentence.
+    static func listening(_ words: String) -> String {
+        """
+        The recording is what they just said to you, maybe with the music behind it. This Mac understood \(words.quoted), but you \
+        hear better, so go by the recording. First write what they said, without filler words, as <said>add a bass line</said>. Then \
+        do it.
+        """
+    }
+
     static let briefing = """
         You are the musician inside Helium Studio, a live music studio on this person's Mac. They talk to you while the music \
         plays, and everyone in the room hears what you do. The helium tools are your instrument. There are no files to read. You \
@@ -194,7 +222,7 @@ public actor Partner {
 
         - Each message starts with the song as it is now, so you don't have to read it. Ask for notes only when you need them.
         - The sentence after it was spoken and turned into text, so a word may be wrong. "Base" is the bass, "cords" are chords. \
-        Go with what makes sense in a studio.
+        Go with what makes sense in a studio. <heard> is the same sentence word for word, before it was tidied up.
         - Make the change right away. Don't ask back and don't announce it. When a request is vague, choose what sounds good.
         - In a song with sections they mean the one that plays, unless they name another one or the whole song.
         - When they want to sing or hum a line, call hum_get with listen set to true at once. It counts them in.
@@ -239,6 +267,11 @@ private actor Ears {
         case "agent_message_chunk":
             guard let text = update["content"]?["text"]?.text else { return }
             said += text
+            // What it heard is no part of its answer.
+            if let heard = said.firstMatch(of: /\s*<said>((?s).*?)<\/said>\s*/) {
+                said.removeSubrange(heard.range)
+                onEvent(.hears(heard.1.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
             onEvent(.says(said))
         case "tool_call", "tool_call_update":
             note(update)

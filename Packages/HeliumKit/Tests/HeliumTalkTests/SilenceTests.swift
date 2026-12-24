@@ -19,12 +19,12 @@ struct SilenceTests {
 
     @Test func aPauseEndsTheSentence() throws {
         let over = try #require(end([(-60, 0.4, false), (-22, 1.5, true), (-60, 3, false)]))
-        #expect(abs(over - 2.9) < 0.2)
+        #expect(abs(over - 3.2) < 0.2)
     }
 
     @Test func musicInTheRoomDoesNotKeepItOpen() throws {
         let over = try #require(end([(-40, 0.4, false), (-22, 1.5, true), (-40, 3, false)]))
-        #expect(abs(over - 2.9) < 0.2)
+        #expect(abs(over - 3.2) < 0.2)
     }
 
     @Test func loudMusicOnlyTakesLonger() throws {
@@ -33,7 +33,7 @@ struct SilenceTests {
     }
 
     @Test func thinkingForAMomentDoesNotEndIt() {
-        #expect(end([(-22, 1.5, true), (-60, 0.6, false), (-24, 1.5, true)]) == nil)
+        #expect(end([(-22, 1.5, true), (-60, 0.9, false), (-24, 1.5, true)]) == nil)
         #expect(end([(-60, 5, false)]) == nil)
     }
 
@@ -41,10 +41,18 @@ struct SilenceTests {
         var silence = Silence()
         for _ in 0..<50 { silence.hear(-22, for: 0.02) }
         silence.hearWords(isOpen: true)
-        for _ in 0..<100 { silence.hear(-60, for: 0.02) }
+        for _ in 0..<115 { silence.hear(-60, for: 0.02) }
         #expect(!silence.isOver)
         for _ in 0..<35 { silence.hear(-60, for: 0.02) }
         #expect(silence.isOver)
+    }
+
+    @Test func theLogSaysNothingThatWasSaid() {
+        let hearing = Hearing()
+        hearing.hear(-20, for: 0.02)
+        hearing.hear(-50, for: 0.02)
+        hearing.hear("mute the drums")
+        #expect(hearing.story.wholeMatch(of: /sound \d+ ms, words \d+ ms, 3 words, -50 to -20 dB/) != nil)
     }
 
     @Test func sayingNothingEndsItToo() throws {

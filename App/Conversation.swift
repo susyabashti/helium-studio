@@ -67,12 +67,24 @@ final class Conversation {
     let ear = Ear(UserDefaults.standard.string(forKey: "microphone").map { .file(URL(filePath: $0)) } ?? .microphone)
     private var listening: (task: Task<Void, Never>, isDone: Flag)?
 
+    /// Who makes sense of a voice. This Mac listens in any case, for the words on the stage and for short commands.
+    enum Dictation: String { case mac, agent }
+
+    /// Remembered between launches. An agent only gets to hear somebody who wants it to, because their voice leaves the Mac then.
+    var dictation = Studio.settings.string(forKey: "dictation").flatMap(Dictation.init) ?? .mac {
+        didSet { Studio.settings.set(dictation.rawValue, forKey: "dictation") }
+    }
+
+    /// Whether the chosen agent can listen to a voice. Nil until it has started and said so.
+    var canAgentHear: Bool? { musician.flatMap { hearing[$0.id] } }
+    private var hearing: [Musician.ID: Bool] = [:]
+
     /// Listens until `stopTalking`, or until the person has been quiet for a moment.
     func talk(untilQuiet: Bool = false) {
         guard listening == nil, !singalong.isOn else { return }
         guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
-        let isDone = Flag()
+        let isDone = Flag(), session = studio.session, turn = studio.turn
         words = ""
         isListening = true
         show(nil)
@@ -80,15 +92,22 @@ final class Conversation {
         listening = (Task {
             do {
                 let end: Ear.End = untilQuiet ? .quiet { isDone.isSet } : .when { isDone.isSet }
-                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: studio.form)) { words in
-                    Task { @MainActor in if !isDone.isDropped { self.words = words } }
+                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: session.form), keepingVoice: dictation == .agent) {
+                    Phrases.order(for: $0, in: session, turn: turn) != nil
+                } onWords: { words in
+                    Task { @MainActor in if self.listening?.isDone === isDone { self.words = words } }
                 }
                 guard !isDone.isDropped else { return }
                 studio.stepBack(false)
-                words = sentence
-                if !sentence.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }                  // to see it was understood
-                endListening(isDone)
-                say(sentence)
+                words = sentence.text
+                if sentence.text.isEmpty {
+                    endListening(isDone)
+                    show("Didn’t catch that", briefly: true)
+                } else {
+                    say(sentence)
+                    try? await Task.sleep(for: .milliseconds(300))            // to see it was understood
+                    endListening(isDone)
+                }
             } catch {
                 guard !isDone.isDropped else { return }
                 endListening(isDone)
@@ -157,24 +176,23 @@ final class Conversation {
     // MARK: - What was said
 
     /// Said, or typed. Short commands are carried out at once, and everything else is for the agent.
-    func say(_ sentence: String) {
-        let sentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sentence.isEmpty else { return }
+    func say(_ sentence: Sentence) {
+        guard !sentence.text.isEmpty else { return }
         if !hasTalked {
             hasTalked = true
             Studio.settings.set(true, forKey: "hasTalked")
         }
-        switch Phrases.order(for: sentence, in: studio.session, turn: studio.turn) {
+        switch Phrases.order(for: sentence.text, in: studio.session, turn: studio.turn) {
         case .neverMind:
             stopWorking()
         case .hum(let track):
-            hum(for: track, said: sentence)
+            hum(for: track, said: sentence.text)
         case .sing(let track, let isAnother):
-            sing(on: track, isAnother: isAnother, said: sentence)
+            sing(on: track, isAnother: isAnother, said: sentence.text)
         case .nothingToDo(let why):
             show(why, briefly: true)
         case .use(let tool, let arguments):
-            studio.saying = sentence
+            studio.saying = sentence.text
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
             studio.saying = nil
             if answer.isError, tool == "stage_set" {
@@ -203,8 +221,10 @@ final class Conversation {
     private var workshop: Task<Workshop, Never>?
     private var partner: Task<Partner, any Error>?
     /// What the agent is working on, and what comes after it.
-    private var sentence: String?
-    private var queue: [(sentence: String, isSecondTry: Bool)] = []
+    private var sentence: Sentence?
+    /// The last step before the agent went to work on it.
+    private var lastStep = 0
+    private var queue: [(sentence: Sentence, isSecondTry: Bool)] = []
     private var work: Task<Void, Never>?
 
     /// Which agents are on this Mac.
@@ -230,9 +250,10 @@ final class Conversation {
         partner = starting
         Task {
             do {
-                _ = try await starting.value
+                let canHear = try await starting.value.canHear
                 guard partner == starting else { return }
                 readiness[musician.id] = .ready
+                hearing[musician.id] = canHear
                 Studio.settings.set(true, forKey: "hasMetAgent")
                 if !queue.isEmpty { isChoosing = false }
                 playNext()
@@ -286,8 +307,8 @@ final class Conversation {
         if case .ready = readiness[musician.id], !isWorking { show(Self.invitation, briefly: hasTalked) }
     }
 
-    private func hand(over sentence: String) {
-        if hasListener { return tellListener(sentence) }
+    private func hand(over sentence: Sentence) {
+        if hasListener { return tellListener(sentence.text) }
         queue.append((sentence, false))
         guard let musician else { return needSomebody() }
         getReady(musician)
@@ -307,7 +328,7 @@ final class Conversation {
         }
     }
 
-    private func play(_ sentence: String, isSecondTry: Bool, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
+    private func play(_ sentence: Sentence, isSecondTry: Bool, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
         self.sentence = sentence
         lane = nil
         show("\(musician.name) is on it")
@@ -316,8 +337,9 @@ final class Conversation {
             lane = nil
         }
         let steps = studio.session.steps
+        lastStep = steps.last?.id ?? 0
         do {
-            let reply = try await starting.value.ask(sentence, song: summary(for: sentence))
+            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text))
             // What changed is in the caption already. An answer to a question is not.
             let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
             show(studio.session.steps == steps && reply.isComplete && !text.isEmpty ? text : nil, briefly: true)
@@ -354,6 +376,11 @@ final class Conversation {
             show("\(musician.name) is on it")
             let song = studio.session.song
             if let name, let track = Phrases.find(name, in: song) { lane = Lane.allCases.first { song.tracks[$0]?.name == track.name } }
+        case .hears(let words):
+            guard !words.isEmpty, let heard = sentence?.text else { return }
+            // It hears better, so the steps should say this. Some agents only tell when they are done, and the steps are there by then.
+            sentence?.text = words
+            studio.correct(said: heard, to: words, after: lastStep)
         case .says:
             break
         }
@@ -398,14 +425,14 @@ final class Conversation {
             Studio.settings.set(true, forKey: "hasMetAgent")
         }
         // Only what is done at once belongs to the sentence. Nothing else can come in between.
-        studio.saying = Tools.waits(call.tool) ? nil : isPartner ? sentence : listenerSentence?.text
+        studio.saying = Tools.waits(call.tool) ? nil : isPartner ? sentence?.text : listenerSentence?.text
         defer { studio.saying = nil }
         let steps = studio.session.steps
         let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
-            try await singalong.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
+            try await singalong.hum(for: $0, said: isPartner ? sentence?.text : listenerSentence?.text)
         } sing: { [self] name in
             // A name that no track has yet is one for a new track.
-            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
+            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence?.text : listenerSentence?.text)
         }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer

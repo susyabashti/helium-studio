@@ -429,7 +429,7 @@ private struct TypeField: View {
             .onAppear { isFocused = true }
             .onSubmit {
                 conversation.isTyping = false
-                conversation.say(text)
+                conversation.say(Sentence(text))
             }
             .onExitCommand { conversation.isTyping = false }
     }

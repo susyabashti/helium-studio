@@ -29,7 +29,13 @@ Hold Space and say what you want, such as "a late-night house loop with a warm b
 | [Codex](https://openai.com/codex) 0.166 or later | Node.js 22 or later |
 | [Antigravity CLI](https://antigravity.google/download) 1.5 or later | Nothing else. The Antigravity app doesn't bring it |
 
-Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
+Your Mac turns your voice into words. If you speak English, it tidies them up while you go on: an "um" and a word said twice go, and a misheard word turns into the right one. For that it asks Apple's language model on your Mac, which needs Apple Intelligence to be on. None of this leaves your Mac.
+
+The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
+
+If you'd rather have your agent listen to your voice itself, press ⌘, and choose it under **Dictation**. It then gets a recording of each sentence, which takes a few seconds longer. Antigravity CLI can do this from version 1.5.27. Claude and Codex listen well in their own apps, but don't let another app use that, so they always get the words from your Mac.
+
+With wireless headphones on, Helium listens with your Mac's own microphone. Theirs would make the music stutter and sound like a phone call.
 
 Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "loop the chorus", "no drums in the intro", "play the whole song", "undo", "stop".
 
@@ -149,7 +155,7 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | 1, 2 and 3 | Show the stage, the studio with its timeline, or the projector |
 | ⇧⌘P | Put the ring on the projector, or take it off |
 | ⌘L and ⇧⌘L | Next look, and the one before |
-| ⌘, | Settings, with a picture of every look |
+| ⌘, | Settings: how it looks, and who listens to you |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | ⇧⌘R | Record your voice. Space keeps what you have so far |

@@ -370,6 +370,15 @@ final class Studio: Desk {
         return step
     }
 
+    /// It turns out that somebody said something else. The song stays as it is, and so do the steps up to a certain one.
+    func correct(said wrong: String, to right: String, after step: Step.ID) {
+        guard session.steps.contains(where: { $0.id > step && $0.said == wrong }) else { return }
+        session.correct(said: wrong, to: right, after: step)
+        for index in past.indices { past[index].session.correct(said: wrong, to: right, after: step) }
+        for index in future.indices { future[index].session.correct(said: wrong, to: right, after: step) }
+        save()
+    }
+
     func setStep(_ id: Step.ID, isOn: Bool) {
         guard let step = session.steps.first(where: { $0.id == id }) else { return }
         let did = isOn ? step.did : "Without \(step.did.quoted)"

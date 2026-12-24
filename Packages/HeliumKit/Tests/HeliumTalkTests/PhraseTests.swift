@@ -213,6 +213,15 @@ import Testing
         #expect(Phrases.expected(in: disco.form).contains("Tambourine"))
     }
 
+    @Test(arguments: [
+        ("At a cowbell.", "Add a cowbell."), ("and some strings in the chorus", "add some strings in the chorus"), ("I a high hat on the off-beats", "Add a hi-hat on the off-beats"),
+        ("Disco chords in the minor.", "Disco chords in D minor."), ("The organ, no weight, the piano", "The organ, no wait, the piano"), ("I won’t the bus louder", "I want the bass louder"), ("And do that.", "Undo that."),
+        ("The cake and the leg on the of beats", "The kick and the lead on the off-beats"), ("More codes and some river in the course", "More chords and some reverb in the chorus"), ("I wanted to sound more likely ballad", "I want it to sound more like a ballad"),
+    ]) func theEarHasItsHabits(heard: String, said: String) { #expect(Phrases.corrected(heard) == said) }
+
+    @Test(arguments: ["At the end, add a clap", "At some point the drums come in", "at a slower tempo", "And do that again in the chorus", "Move it to the minor key", "I won’t do that", "Play it in the minor version", "a high voice", "Send it to the drum bus", "Of course", "A song about a birthday cake", "It sounds like a river", "Most likely in the chorus"])
+    func whatMakesSenseStays(sentence: String) { #expect(Phrases.corrected(sentence) == sentence) }
+
     @Test func someWordsAreNeverTheLast() {
         for sentence in ["Add a", "Make the", "Drums and", "Let’s", "a piano with"] { #expect(Phrases.isOpen(sentence), "\(sentence)") }
         for sentence in ["Turn the drums on", "Give me a little more", "bring it back in", ""] { #expect(!Phrases.isOpen(sentence), "\(sentence)") }

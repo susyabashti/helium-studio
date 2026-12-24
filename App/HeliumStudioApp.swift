@@ -17,7 +17,7 @@ struct HeliumStudioApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
 
-        Settings { LookSettings(studio: delegate.studio) }
+        Settings { SettingsView(studio: delegate.studio, conversation: delegate.conversation) }
             .defaultPosition(UnitPoint(x: 0.5, y: 0.94))                       // low, so that the stage can be seen above it
     }
 }

@@ -53,8 +53,10 @@ struct Words: View {
     /// Where the picture hangs, if it is on a wall. The words hang there with it.
     var wall: Corners?
 
-    private struct Word: Hashable {
-        var index: Int
+    /// The same word stays the same when another one goes or is put right, so it only moves over.
+    private struct Word: Identifiable {
+        struct ID: Hashable { var letters: String, count: Int }
+        var id: ID
         var text: Substring
     }
 
@@ -62,7 +64,7 @@ struct Words: View {
         GeometryReader { view in
             let picture = (wall ?? .full).size(on: view.size), room = StageLayout.words(in: picture, onWall: wall != nil, look: look), size = letterSize(in: room)
             Lines(gap: size * 0.26, height: size * 1.16) {
-                ForEach(words, id: \.self) { word in
+                ForEach(words) { word in
                     Text(word.text)
                         .transition(.blurReplace.combined(with: .offset(y: size * 0.18)))
                 }
@@ -87,7 +89,12 @@ struct Words: View {
     }
 
     private var words: [Word] {
-        conversation.words.split(separator: " ").enumerated().map { Word(index: $0, text: $1) }
+        var counts: [String: Int] = [:]
+        return conversation.words.split(separator: " ").map { word in
+            let letters = word.lowercased().filter { $0.isLetter || $0.isNumber }
+            counts[letters, default: 0] += 1
+            return Word(id: .init(letters: letters, count: counts[letters]!), text: word)
+        }
     }
 
     /// As large as there is room for. It changes in steps, so the words don't shrink with every new one.

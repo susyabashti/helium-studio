@@ -1,7 +1,7 @@
 import HeliumSong
 import SwiftUI
 
-/// The settings: what the stage looks like. A click changes it at once, in the window behind this one and on the wall.
+/// What the stage looks like. A click changes it at once, in the window behind the settings and on the wall.
 struct LookSettings: View {
     let studio: Studio
 
@@ -27,8 +27,6 @@ struct LookSettings: View {
                 .animation(.smooth(duration: 0.25), value: told)
                 .accessibilityHidden(true)
         }
-        .padding(EdgeInsets(top: 20, leading: 28, bottom: 24, trailing: 28))
-        .fixedSize()
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -41,10 +39,6 @@ struct LookSettings: View {
         }
         .onAppear { isFocused = true }
         .onChange(of: studio.look) { pointed = nil }                           // what was just chosen is what matters now
-        .toolbar(removing: .title)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .containerBackground(.thickMaterial, for: .window)
-        .preferredColorScheme(.dark)
     }
 }
 
@@ -85,12 +79,4 @@ private struct LookCard: View {
         .accessibilityHint(look.about)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
-}
-
-extension NSWindow {
-    /// This is what SwiftUI calls the window with the settings.
-    var isSettings: Bool { identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }
-
-    /// The window that Helium is about. All others are panels, or the settings.
-    var isStudio: Bool { canBecomeMain && !isSettings }
 }

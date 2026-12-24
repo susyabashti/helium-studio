@@ -167,6 +167,61 @@ private final class Events: Sendable {
         #expect(agent.heard.first { $0["method"]?.text == "session/prompt" }?["params"]?["prompt"]?.list?.count == 2)
     }
 
+    // MARK: - Voices
+
+    private static let greetingWithEars = greeting.replacing(#""agentCapabilities": {"#, with: #""agentCapabilities": {"promptCapabilities": {"audio": True}, "#)
+    private static let spoken = Sentence("Add a cowbell", heard: "At a cow bell.", voice: Recording(samples: [1, -2, 3], rate: 16_000))
+
+    /// What came with a request, in order. A voice is written as its number of bytes.
+    private static func parts(_ request: JSON) -> [String] {
+        (request["params"]?["prompt"]?.list ?? []).map { part in part["text"]?.text ?? "\(part["mimeType"]?.text ?? "?"), \(Data(base64Encoded: part["data"]?.text ?? "")?.count ?? 0) bytes" }
+    }
+
+    @Test func anAgentThatCanHearGetsTheVoice() async throws {
+        let agent = try ScriptedAgent(Self.greetingWithEars + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            m = hear()
+            for text in ["<said>Add a", " cow bell</said>\\n", "Let me see."]: update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": text})
+            update(sessionUpdate="tool_call", toolCallId="a", title="mcp__helium__track_add", rawInput={"name": "Cowbell"})
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "There is a cowbell now."})
+            answer(m, {"stopReason": "end_turn"})
+            m = hear()
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "<said>What key is this in?</said> D minor."})
+            answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let events = Events(), partner = try agent.partner { events.add($0) }
+        try await partner.getReady()
+        #expect(await partner.canHear)
+        #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "There is a cowbell now.")
+        #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "D minor.")
+        await partner.stop()
+        #expect(events.all.filter { if case .hears = $0 { true } else { false } } == [.hears("Add a cow bell"), .hears("What key is this in?")])
+        let request = try #require(agent.heard.first { $0["method"]?.text == "session/prompt" })
+        #expect(Self.parts(request) == ["<song>\n122 BPM\n</song>", Partner.listening("Add a cowbell"), "audio/wav, 50 bytes"])
+    }
+
+    /// Some can't take every recording, and most can't take any.
+    @Test(arguments: [true, false]) func otherwiseItGetsTheWords(canHear: Bool) async throws {
+        let agent = try ScriptedAgent((canHear ? Self.greetingWithEars : Self.greeting) + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            if \(canHear ? "True" : "False"): m = hear(); send({"id": m["id"], "error": {"code": -32602, "message": "Unsupported audio"}})
+            m = hear()
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Done."})
+            answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let partner = try agent.partner()
+        #expect(try await partner.ask(Self.spoken, song: "") == Partner.Reply(text: "Done.", isComplete: true))
+        #expect(await partner.canHear == canHear)
+        await partner.stop()
+        let requests = agent.heard.filter { $0["method"]?.text == "session/prompt" }
+        #expect(requests.count == (canHear ? 2 : 1))
+        #expect(Self.parts(try #require(requests.last)) == ["<song>\n\n</song>", "<heard>\nAt a cow bell.\n</heard>", "Add a cowbell"])
+    }
+
+    // MARK: - Trouble
+
     @Test func aQuestionWaitsForWhatWasSaidBefore() async throws {
         let agent = try ScriptedAgent("""
             m = hear()

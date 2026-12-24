@@ -14,7 +14,7 @@ Moving between them is one movement of the same shape. There is never a cut to a
 
 ## How a change looks
 
-1. You speak, and your words appear in the ring.
+1. You speak, and your words appear in the ring. While you go on, a misheard word turns into the right one, and an "um" goes again.
 2. A light runs around the track the agent is about to change.
 3. The new notes are written at the needle over one full turn, with sparks where they land.
 4. The change joins the list of steps as "what you said" and "what was done". Any step can be switched off later without losing the ones after it.

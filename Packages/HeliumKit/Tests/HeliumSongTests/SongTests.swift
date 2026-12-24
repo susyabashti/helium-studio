@@ -83,6 +83,13 @@ struct SessionTests {
         #expect(!Change.write(.bass, [], from: 0, to: 16).isLike(.write(.bass, [], from: 0, to: 4)) && !Change.level(.bass, 0).isLike(.level(.lead, 0)))
     }
 
+    @Test func whatSomebodySaidCanBePutRight() {
+        var session = Session(title: "Test")
+        for (said, did) in [("More reward", "Long ago"), ("More reward", "More reverb"), (nil, "By hand"), ("More reward", "Longer reverb"), ("Undo", "Next")] { session.add(said: said, did: did, []) }
+        session.correct(said: "More reward", to: "More reverb", after: 1)
+        #expect(session.steps.map(\.said) == ["More reward", "More reverb", nil, "More reverb", "Undo"])
+    }
+
     @Test func aNumberIsNeverUsedTwice() {
         var session = Session(title: "Test")
         #expect(session.add(did: "One", []).id == 1)

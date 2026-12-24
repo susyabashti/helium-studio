@@ -112,6 +112,11 @@ public struct Session: Hashable, Codable, Sendable {
         steps[last].changes.append(change)
     }
 
+    /// Puts right what somebody said, in the steps after a certain one that these words have led to.
+    public mutating func correct(said wrong: String, to right: String, after step: Step.ID) {
+        for index in steps.indices where steps[index].id > step && steps[index].said == wrong { steps[index].said = right }
+    }
+
     /// Leaves a step out of the song, or puts it back. The steps after it stay as they are.
     public mutating func setStep(_ id: Step.ID, isOn: Bool) {
         guard let index = steps.firstIndex(where: { $0.id == id }) else { return }

@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreAudio
+import CoreGraphics
 import Synchronization
 
 /// The microphone, or a recording that stands in for it, in the format that speech recognition wants.
@@ -60,10 +62,33 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
 
     // MARK: - Microphone
 
-    /// Whichever microphone is chosen in System Settings at this moment.
+    /// Whichever microphone is chosen in System Settings at this moment, with one exception. Wireless headphones can't play music
+    /// well while their own microphone is on, and the music stops for a moment when it turns on or off. So the Mac listens itself,
+    /// as long as its lid is open.
+    private static var microphone: AVCaptureDevice? {
+        let chosen = AVCaptureDevice.default(for: .audio)
+        guard chosen?.connection.isWireless == true, playsWirelessly, hasOpenScreen else { return chosen }
+        let all = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
+        return all.first { $0.connection == kAudioDeviceTransportTypeBuiltIn } ?? chosen
+    }
+
+    private static var playsWirelessly: Bool {
+        func read(_ selector: AudioObjectPropertySelector, of object: AudioObjectID) -> UInt32 {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+            return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : 0
+        }
+        return read(kAudioDevicePropertyTransportType, of: read(kAudioHardwarePropertyDefaultOutputDevice, of: AudioObjectID(kAudioObjectSystemObject))).isWireless
+    }
+
+    /// A Mac that is closed turns off its screen and its microphone.
+    private static var hasOpenScreen: Bool {
+        var screens = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        return CGGetOnlineDisplayList(16, &screens, &count) == .success && screens.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) != 0 }
+    }
+
     private func open() throws {
         guard !isStopped else { return }
-        guard let microphone = AVCaptureDevice.default(for: .audio) else { throw Ear.Failure.noMicrophone }
+        guard let microphone = Self.microphone else { throw Ear.Failure.noMicrophone }
         let input = try AVCaptureDeviceInput(device: microphone), output = AVCaptureAudioDataOutput()
         output.audioSettings = format.settings
         output.setSampleBufferDelegate(self, queue: queue)
@@ -123,6 +148,15 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     }
 }
 
+extension AVCaptureDevice {
+    /// How it is connected to the Mac.
+    fileprivate var connection: UInt32 { UInt32(bitPattern: transportType) }
+}
+
+extension UInt32 {
+    fileprivate var isWireless: Bool { [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(self) }
+}
+
 extension AVAudioPCMBuffer {
     convenience init?(silence seconds: Double, format: AVAudioFormat) {
         let count = AVAudioFrameCount(seconds * format.sampleRate)
@@ -132,6 +166,14 @@ extension AVAudioPCMBuffer {
     }
 
     var seconds: Double { Double(frameLength) / format.sampleRate }
+
+    /// The first channel.
+    var samples: [Int16] {
+        let places = Swift.stride(from: 0, to: Int(frameLength) * stride, by: stride)
+        if let samples = int16ChannelData?[0] { return places.map { samples[$0] } }
+        guard let samples = floatChannelData?[0] else { return [] }
+        return places.map { Int16(max(-1, min(1, samples[$0])) * 32767) }
+    }
 
     /// The average over the buffer, in decibels below full scale.
     var loudness: Double {
