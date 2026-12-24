@@ -99,6 +99,7 @@ final class Studio: Desk {
         hasStarted = true
         stage.isIdle = false
         stage.take += 1
+        (room, stage.singer) = (nil, nil)
         sound.seek(to: -Self.countIn)
         apply()
         resume()
@@ -116,7 +117,7 @@ final class Studio: Desk {
         follower?.cancel()
     }
 
-    /// The music makes room for somebody who talks.
+    /// The music makes room for somebody who talks or hums.
     func stepBack(_ isBack: Bool) { sound.stepBack(isBack) }
 
     private static var howToTalk: String { "Hold Space and" }
@@ -182,15 +183,78 @@ final class Studio: Desk {
         }
     }
 
-    /// Plays the session as it is now from the next bar on. In the count-in that is the very first beat.
-    private func land(_ did: String) {
+    /// Plays the session as it is now from the next bar on, or from another one. In the count-in that is the very first beat.
+    private func land(_ did: String, at bar: Double? = nil) {
         let beat = clock.now.beat
-        landing = Arrangement.nextBar(after: beat)
+        landing = bar ?? Arrangement.nextBar(after: beat)
         arrangement.forget(before: beat - 2 * Song.beats)
-        arrangement.change(to: session.song, at: landing)
+        arrangement.change(to: heard, at: landing)
         captions = Array(captions.filter { $0.beat < landing }.suffix(4)) + [(landing, did), (landing + Song.beats, session.title)]
         isComplete = true
         if !isPlaying { caption = did }
+        apply()
+    }
+
+    // MARK: - Humming along
+
+    /// The track that is silent while somebody hums what it should play.
+    private var room: Lane?
+
+    /// What plays: the song, or the song with room for somebody who hums.
+    private var heard: Song {
+        var song = session.song
+        guard let room else { return song }
+        song.tracks[room] = nil
+        let hasBeat = song.tracks.values.contains { $0.instrument.isKit && !$0.mix.isMuted }
+        if !hasBeat, room != .drums, song.tracks[.drums]?.instrument.isKit != false { song.tracks[.drums] = Self.ticks }
+        return song
+    }
+
+    /// Something to keep time by, for a song that has no beat yet.
+    private static let ticks = Track(name: "Ticks", instrument: .discoKit, notes: (0..<16).map { Note(.rim, beat: Double($0), length: 0.12, velocity: $0 % 4 == 0 ? 1 : 0.5) })
+
+    /// Counts somebody in, and takes the track they hum for out of the music from that bar on. What they sing is moved by
+    /// whole octaves to be close to `middle`.
+    func makeRoom(on lane: Lane, near middle: Double) -> StageInput.Singer {
+        if !isPlaying { play() }
+        let beat = clock.now.beat, from = Arrangement.nextBar(after: beat, ahead: 2.2)
+        room = lane
+        arrangement.forget(before: beat - 2 * Song.beats)
+        arrangement.change(to: heard, at: from)
+        captions = Array(captions.filter { $0.beat < from }.suffix(4)) + [(from, session.title)]
+        isComplete = true
+        let singer = StageInput.Singer(hum: LiveHum(start: from.truncatingRemainder(dividingBy: Song.beats)), lane: lane, from: from, middle: middle)
+        stage.singer = singer
+        apply()
+        stepBack(true)
+        return singer
+    }
+
+    /// Has the song ready for the moment the humming ends, so that the melody carries on without a gap.
+    func prepare(_ changes: [Change], at bar: Double) {
+        var song = session.song
+        for change in changes { song.apply(change) }
+        arrangement.change(to: song, at: bar)
+        apply()
+    }
+
+    /// The hum becomes a step of the song. Its notes play from `bar` on, which may have begun a moment ago.
+    func add(_ hum: Hum, did: String, _ changes: [Change], at bar: Double) -> Step {
+        room = nil
+        stepBack(false)
+        session.hum = hum
+        let step = session.add(said: saying, did: did, changes)
+        save()
+        land(did, at: bar)
+        return step
+    }
+
+    /// Nothing came of it. The song goes on as it was.
+    func closeRoom() {
+        stepBack(false)
+        guard room != nil else { return }
+        (room, stage.singer) = (nil, nil)
+        arrangement.change(to: session.song, at: Arrangement.nextBar(after: clock.now.beat))
         apply()
     }
 
@@ -239,6 +303,7 @@ final class Studio: Desk {
         stage.arrangement = arrangement
         stage.isIdle = true
         stage.take += 1
+        (room, stage.singer) = (nil, nil)
     }
 
     private func save() {

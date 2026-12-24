@@ -12,6 +12,8 @@ public enum Phrases {
         case use(tool: String, JSON)
         /// Drop what the agent is doing.
         case neverMind
+        /// Listen to a melody, for this track if they said which.
+        case hum(track: String?)
     }
 
     public static func order(for sentence: String, in session: Session) -> Order? {
@@ -41,6 +43,9 @@ public enum Phrases {
     /// may be words such as "a little" or "much". "The" is never heard.
     private static let phrases: [(Meaning, [String])] = [
         (neverMind, ["never mind", "nevermind|cancel", "cancel|forget|scratch it|that"]),
+        (hum, ["let|have me|us", "i'll|i'd|i", "i want|wanna to?", "i'd like to", "can i", "listen to me|this", "hear me", ""].flatMap { opening in
+            ["hum|sing it|this|something? to? you?", "hum|sing you? a|my new? melody|tune|line|part|solo?", "hum|sing you? a|my? new? TRACK"].map { "\(opening) \($0)" }
+        }),
         (play, ["play|start|resume it|song|music?", "start|keep playing|going", "continue"]),
         (pause, ["pause|stop it|song|music|playing?", "hold on"]),
         (startOver, ["start over", "play|take? it|song? from top|start|beginning", "play it|song? again"]),
@@ -66,6 +71,7 @@ public enum Phrases {
     }
 
     private static let neverMind: Meaning = { _, _ in .neverMind }
+    private static let hum: Meaning = { match, _ in .hum(track: match.track?.name) }
     private static let play = playback("play"), pause = playback("pause"), startOver = playback("start_over")
 
     private static func playback(_ action: String) -> Meaning {

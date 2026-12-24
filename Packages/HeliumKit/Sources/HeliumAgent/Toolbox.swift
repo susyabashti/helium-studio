@@ -2,12 +2,23 @@ import Foundation
 import HeliumSong
 
 extension Tools {
-    /// Carries out what an agent asks for. `nextSentence` waits for the person to say something, for so many seconds.
+    /// Carries out what an agent asks for. `nextSentence` waits for the person to say something, for so many seconds, and
+    /// `hum` listens to them for one time round the loop and puts the melody on a track.
     @MainActor
-    public static func answer(_ call: ToolCall, on desk: any Desk, nextSentence: (Double) async -> String?) async -> ToolAnswer {
-        guard call.tool == "voice_next" else { return run(call, on: desk) }
+    public static func answer(_ call: ToolCall, on desk: any Desk, nextSentence: (Double) async -> String?, hum: (String?) async throws -> Step) async -> ToolAnswer {
+        guard waits(call.tool) else { return run(call, on: desk) }
         do {
-            let seconds = try Arguments(call.arguments).number("wait_seconds", in: 1...50) ?? 50
+            let arguments = try Arguments(call.arguments)
+            if call.tool == "hum_get" {
+                guard try arguments.flag("listen") == true else { return run(call, on: desk) }
+                let step = try await hum(try arguments.text("track"))
+                guard let lane = step.changes.first?.lane, let track = desk.session.song.tracks[lane] else { return ToolAnswer("The melody is gone already.", isError: true) }
+                return ToolAnswer("""
+                    Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrument.name), plays them now. There is nothing left to do unless they asked for another instrument or feel.
+                    notes: [\(NoteList.write(track.notes, for: track.instrument))]
+                    """)
+            }
+            let seconds = try arguments.number("wait_seconds", in: 1...50) ?? 50
             guard let sentence = await nextSentence(seconds) else {
                 return ToolAnswer("Nobody has said anything yet. Call voice_next again to keep listening, unless the person wants to stop.")
             }
@@ -40,6 +51,7 @@ extension Tools {
             case "tempo_set": return ToolAnswer(try tempoSet(arguments, desk))
             case "playback_set": return ToolAnswer(try playbackSet(arguments, desk))
             case "undo": return ToolAnswer(try undo(arguments, desk))
+            case "hum_get": return ToolAnswer(try humGet(arguments, desk))
             default: throw Refusal("There is no tool called \(call.tool). The tools are: \(all.map(\.name).joined(separator: ", ")).")
             }
         } catch let refusal as Refusal {
@@ -85,6 +97,22 @@ extension Tools {
             lines += session.steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
         }
         return lines.joined(separator: "\n")
+    }
+
+    @MainActor
+    private static func humGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
+        guard let hum = desk.session.hum else { throw Refusal("Nobody has hummed anything in this song yet. Call hum_get with listen set to true when the person is ready to hum.") }
+        var song = desk.session.song, middle = 70.0, instrument = Instrument.softLead, place = ""
+        let named = try arguments.text("track").map { try find($0, in: song) }
+        if let lane = named, let track = song.tracks[lane], !track.instrument.isKit, !track.instrument.isPercussion {
+            let pitches = track.notes.map(\.pitch).sorted()
+            if !pitches.isEmpty { middle = Double(pitches[pitches.count / 2]) }
+            (instrument, place) = (track.instrument, ", moved to where \(track.name) plays")
+            song.tracks[lane] = nil
+        }
+        let feel = try arguments.choice("feel", Hum.Feel.self) ?? .tight, notes = hum.notes(in: song, feel: feel, near: middle)
+        guard !notes.isEmpty else { throw Refusal("There was no clear melody in the last hum. Ask the person to try again, a little louder.") }
+        return "The person hummed \(count(notes)). This is a \(feel.rawValue) reading\(place). Nothing has changed; use notes_write or track_add to play it.\nnotes: [\(NoteList.write(notes, for: instrument))]"
     }
 
     // MARK: - Tracks

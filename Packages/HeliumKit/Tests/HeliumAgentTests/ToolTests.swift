@@ -173,7 +173,7 @@ struct ToolTests {
             let schema = try #require(try JSONSerialization.jsonObject(with: Data(tool.schema.utf8)) as? [String: Any], "\(tool.name)")
             let properties = try #require(schema["properties"] as? [String: Any]), required = try #require(schema["required"] as? [String])
             #expect(required.allSatisfy { properties[$0] != nil })
-            #expect(await !Tools.answer(ToolCall(tool: tool.name, [:]), on: desk) { _ in nil }.text.contains("There is no tool"))
+            #expect(await !Tools.answer(ToolCall(tool: tool.name, [:]), on: desk) { _ in nil } hum: { _ in throw CancellationError() }.text.contains("There is no tool"))
         }
     }
 
@@ -202,18 +202,42 @@ struct VoiceTests {
         let answer = await Tools.answer(ToolCall(tool: "voice_next", ["wait_seconds": 20]), on: desk) {
             asked.append($0)
             return "make the bass livelier"
-        }
+        } hum: { _ in throw CancellationError() }
         #expect(asked == [20])
         #expect(!answer.isError && answer.text.contains("“make the bass livelier”") && answer.text.contains("- Bass: analog bass"))
-        #expect(await Tools.answer(ToolCall(tool: "voice_next", [:]), on: desk) { _ in nil }.text.contains("Call voice_next again"))
-        #expect(await Tools.answer(ToolCall(tool: "voice_next", ["wait_seconds": 90]), on: desk) { _ in nil }.isError)
+        #expect(await Tools.answer(ToolCall(tool: "voice_next", [:]), on: desk) { _ in nil } hum: { _ in throw CancellationError() }.text.contains("Call voice_next again"))
+        #expect(await Tools.answer(ToolCall(tool: "voice_next", ["wait_seconds": 90]), on: desk) { _ in nil } hum: { _ in throw CancellationError() }.isError)
     }
 
     @Test func everythingElseIsDoneAtOnce() async {
         desk.session = DiscoSession.session
-        let answer = await Tools.answer(ToolCall(tool: "mix_set", ["track": "Bass", "level": -3]), on: desk) { _ in nil }
+        let answer = await Tools.answer(ToolCall(tool: "mix_set", ["track": "Bass", "level": -3]), on: desk) { _ in nil } hum: { _ in throw CancellationError() }
         #expect(!answer.isError)
         #expect(desk.session.song.tracks[.bass]?.mix.level == -3)
+    }
+
+    @Test func anAgentCanListenToAHum() async throws {
+        desk.session = DiscoSession.session
+        #expect(desk.call("hum_get").text.contains("Nobody has hummed anything"))
+
+        // The person hums D, E and F, an octave lower than the lead plays.
+        let hum = Hum(stride(from: 0.0, to: 6, by: 0.02).map { beat in
+            Hum.Reading(beat: beat, pitch: beat.truncatingRemainder(dividingBy: 2) < 1.8 ? [62, 64, 65][Int(beat / 2)] : nil, loudness: -20)
+        })
+        var asked: [String?] = []
+        let answer = await Tools.answer(ToolCall(tool: "hum_get", ["listen": true, "track": "Lead"]), on: desk) { _ in nil } hum: { [desk] track in
+            asked.append(track)
+            desk.session.hum = hum
+            return desk.session.add(did: "Lead plays what you hummed", [.write(.lead, hum.notes(in: Song(), near: 74), from: 0, to: Song.beats)])
+        }
+        #expect(asked == ["Lead"])
+        #expect(!answer.isError && answer.text.contains("hummed 3 notes") && answer.text.contains("\"D5\""), "\(answer.text)")
+
+        let steps = desk.session.steps, bass = desk.call("hum_get", #"{"track":"bass","feel":"loose"}"#)
+        #expect(!bass.isError && bass.text.contains("loose") && bass.text.contains("\"D2\""), "\(bass.text)")
+        #expect(desk.session.steps == steps)
+        let failed = await Tools.answer(ToolCall(tool: "hum_get", ["listen": true]), on: desk) { _ in nil } hum: { _ in throw Refusal("No clear melody") }
+        #expect(failed.isError && failed.text == "No clear melody")
     }
 
     /// It is handed every sentence, so waiting for one would keep it from answering.

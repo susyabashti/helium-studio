@@ -85,6 +85,10 @@ struct StudioCommands: Commands {
                 conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
             }
             .keyboardShortcut("t")
+            Button(conversation.humming.isOn ? "Stop Humming" : "Hum a Melody") {
+                conversation.humming.isOn ? conversation.humming.finish() : conversation.hum()
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
             Button("Type Instead") { conversation.isTyping = true }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
             Button("Never Mind") { conversation.stopWorking() }

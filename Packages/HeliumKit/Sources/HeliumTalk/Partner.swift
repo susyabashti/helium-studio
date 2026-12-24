@@ -177,6 +177,7 @@ public actor Partner {
         - The sentence after it was spoken and turned into text, so a word may be wrong. "Base" is the bass, "cords" are chords. \
         Go with what makes sense in a studio.
         - Make the change right away. Don't ask back and don't announce it. When a request is vague, choose what sounds good.
+        - When they want to sing or hum a line, call hum_get with listen set to true at once. It counts them in.
         - Do what was asked and nothing else.
         - Then say what you did in at most eight words, without Markdown. It is shown on one line. If you were asked a question, \
         answer it in one short sentence.

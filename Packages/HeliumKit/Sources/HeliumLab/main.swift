@@ -1,9 +1,10 @@
 // helium-lab frames <folder> <width> <height> <beat> [<beat> ...]    pictures of the session at those beats
 // helium-lab idle <folder> <width> <height> <seconds>                the finished song, turning in silence
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
-// helium-lab poses <folder> <width> <height>                         while somebody talks, and while an agent works
+// helium-lab poses <folder> <width> <height>                         while somebody talks or hums, and while an agent works
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
+// helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
 //
 // All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
 
@@ -14,6 +15,7 @@ import HeliumSound
 import HeliumStage
 import HeliumTalk
 import Metal
+import QuartzCore
 
 let given = Array(CommandLine.arguments.dropFirst())
 let hasSong = given.count > 1 && given[0] == "--song"
@@ -162,6 +164,41 @@ case "poses":
     try pictures("working", of: finished, .agent(.bass), at: [0.3, 1.5])
     try pictures("empty", of: Arrangement(), .music, at: [1.5])
 
+    // Somebody hums a new lead for one loop from beat 8 on, and their voice settles onto the notes.
+    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3)))
+    let tune: [(beat: Double, pitch: Double)] = [(0, 62), (1.5, 65), (2, 69), (4, 72), (5.5, 70), (6, 69), (8, 65), (9, 67), (10, 69), (11.5, 67), (12, 64), (14, 62)]
+    let live = LiveHum(start: 8), end = 8 + Song.beats
+    var quiet = played.song, answer = played.song
+    quiet.tracks[.lead] = nil
+    stage.input.arrangement = finished
+    stage.input.isIdle = false
+    stage.input.voice = { 0.5 }
+    var beat = 0.0
+    for wanted in [7.5, 12, 17, 23.5, end + 0.3, end + 1, end + 3, end + 12] {
+        while beat < wanted {
+            beat += beatsPerFrame
+            if beat > 4, stage.input.singer == nil {
+                stage.input.arrangement.change(to: quiet, at: 8)
+                stage.input.singer = StageInput.Singer(hum: live, lane: .lead, from: 8, middle: 74)
+                stage.input.attention = .hum
+            }
+            let sung = beat - 8
+            if stage.input.attention == .hum, sung < Song.beats {
+                let note = tune.last { $0.beat <= sung }, next = tune.first { $0.beat > sung }?.beat ?? Song.beats
+                let slide = 0.7 * exp(-(sung - (note?.beat ?? 0)) * 6), shake = 0.25 * sin(sung * 17)
+                live.add(Hum.Reading(beat: sung, pitch: next - sung > 0.2 ? note.map { $0.pitch - slide + shake } : nil, loudness: note == nil ? -60 : -20))
+            }
+            if beat > end + 0.25, stage.input.attention == .hum {
+                answer.tracks[.lead] = Track(name: "Lead", instrument: .softLead, notes: live.hum.notes(in: quiet, near: 74))
+                stage.input.arrangement.change(to: answer, at: end)
+                stage.input.attention = .music
+            }
+            stage.advance(to: beat)
+        }
+        stage.draw()
+        try stage.save(URL(filePath: arguments[1]).appending(path: "humming-\(wanted).png"))
+    }
+
 case "hear":
     for path in arguments.dropFirst() {
         let ear = Ear(.file(URL(filePath: path)))
@@ -176,11 +213,24 @@ case "hear":
         print(time(), "= \(clicked) (clicked)")
     }
 
+case "hum":
+    for path in arguments.dropFirst() {
+        let live = LiveHum(start: 0), start = CACurrentMediaTime() + 0.2, beatsPerSecond = played.song.tempo / 60, end = start + Song.beats / beatsPerSecond
+        try await Ear(.file(URL(filePath: path))).hum(from: start, until: { CACurrentMediaTime() > end + 0.12 }) { time, pitch, loudness in
+            live.add(Hum.Reading(beat: (time - start) * beatsPerSecond, pitch: pitch, loudness: loudness))
+        }
+        print(path)
+        for feel in Hum.Feel.allCases {
+            let notes = live.hum.notes(in: played.song, feel: feel)
+            print("\(feel.rawValue):", notes.map { "\(Pitch.name($0.pitch)) at \($0.beat.formatted(.number.precision(.fractionLength(0...2)))) for \($0.length.formatted(.number.precision(.fractionLength(0...2))))" }.joined(separator: ", "))
+        }
+    }
+
 case "sound":
     guard arguments.count > 1 else { fail("Which file?") }
     let beats = arguments.count > 2 ? number(2) : Double(played.steps.count + 1) * Song.beats
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
-    fail("Use: helium-lab frames | idle | speed | poses | sound | hear")
+    fail("Use: helium-lab frames | idle | speed | poses | sound | hear | hum")
 }

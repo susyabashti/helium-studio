@@ -41,7 +41,7 @@ final class SpaceKey {
         case (.keyDown, 53) where isOnStage(event):
             if conversation.isListening {
                 conversation.dropWords()
-            } else if conversation.isWorking {
+            } else if conversation.isWorking || conversation.humming.isOn {
                 conversation.stopWorking()
             } else {
                 return false
@@ -69,6 +69,7 @@ final class SpaceKey {
         guard let press else { return }
         self.press = nil
         press.talk.cancel()
+        if conversation.humming.isOn { return conversation.humming.finish() }
         let time = press.start.duration(to: .now)
         if time < Self.hold {
             conversation.isListening ? conversation.stopTalking() : studio.togglePlaying()

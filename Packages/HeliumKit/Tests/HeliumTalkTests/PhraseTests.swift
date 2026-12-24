@@ -52,6 +52,14 @@ import Testing
         #expect(use(sentence) == wanted)
     }
 
+    @Test(arguments: [
+        ("Let me hum a melody", nil), ("I'll hum it", nil), ("I want to hum something.", nil), ("Hum", nil), ("Okay, let me sing you a new tune", nil),
+        ("I'll sing it to you", nil), ("Let me hum the bass line", "Bass"), ("can I hum the lead", "Lead"),
+    ] as [(String, String?)])
+    func itListensToAHum(_ sentence: String, _ track: String?) {
+        #expect(Phrases.order(for: sentence, in: disco) == .hum(track: track))
+    }
+
     @Test func theBassIsNoBase() {
         #expect(Phrases.corrected("Make the base livelier.") == "Make the bass livelier.")
         #expect(Phrases.corrected("Base, cords and a new baseline!") == "Bass, chords and a new bass line!")

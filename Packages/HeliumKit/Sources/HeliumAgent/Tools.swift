@@ -19,6 +19,9 @@ public enum Tools {
         - Vary velocity: strong beats near 1, ghost notes near 0.4.
         - Change one thing when asked for one thing, and keep what already works.
 
+        When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. Helium \
+        counts them in, and what they hum plays the moment they stop.
+
         Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
         """
 
@@ -139,7 +142,19 @@ public enum Tools {
             schema: object([("wait_seconds", #"{"type":"number","description":"How long to wait, 1 to 50. 50 if you leave it out."}"#)]),
             isReadOnly: true
         ),
+        Tool(
+            name: "hum_get", title: "Listen to a hum",
+            about: "Listens while the person hums a melody, or reads the last one they hummed.\n\nWith listen, Helium counts them in, listens for one time round the loop, and puts the melody on a track by itself, as a step. It answers when they are done, which takes about 15 seconds. Without listen, it gives you the notes of the last hum and changes nothing. Use that to read it again with another feel, or to give it to another instrument with notes_write.",
+            schema: object([
+                ("listen", #"{"type":"boolean","description":"true when the person is about to hum. false is the default."}"#),
+                ("track", #"{"type":"string","description":"The track it is for. With listen, a track by that name is changed, or added if there is none. Lead if you leave it out. The notes are moved by whole octaves to where that track plays."}"#),
+                ("feel", #"{"type":"string","enum":["tight","natural","loose"],"description":"How closely the notes keep to the beat. tight puts them on the grid and is the default, natural leaves some of how it was sung, loose leaves all of it."}"#),
+            ])
+        ),
     ]
+
+    /// These wait for the person, and other calls can come in meanwhile.
+    public static func waits(_ tool: String) -> Bool { tool == "voice_next" || tool == "hum_get" }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }

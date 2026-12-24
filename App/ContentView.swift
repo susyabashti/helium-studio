@@ -71,10 +71,18 @@ private struct Pill: View {
             Button(action: talk) {
                 Image(systemName: "microphone.fill")
                     .foregroundStyle(conversation.isListening ? .black : .primary)
-                    .background { VoiceLight(conversation: conversation) }
+                    .background { VoiceLight(level: conversation.ear.level, isOn: conversation.isListening) }
             }
             .help("Talk, or hold Space")
             .accessibilityLabel(conversation.isListening ? "Stop listening" : "Talk")
+
+            Button(action: hum) {
+                Image(systemName: "waveform")
+                    .foregroundStyle(conversation.humming.isOn ? .black : .primary)
+                    .background { VoiceLight(level: conversation.ear.level, isOn: conversation.humming.isOn) }
+            }
+            .help("Hum a melody")
+            .accessibilityLabel(conversation.humming.isOn ? "Stop humming" : "Hum a melody")
 
             if conversation.isTyping {
                 TypeField(conversation: conversation)
@@ -102,10 +110,14 @@ private struct Pill: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var line: String { conversation.isListening ? "Listening" : conversation.notice ?? studio.caption }
+    private var line: String { conversation.isListening ? "Listening" : conversation.humming.caption ?? conversation.notice ?? studio.caption }
 
     private func talk() {
         conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
+    }
+
+    private func hum() {
+        conversation.humming.isOn ? conversation.humming.finish() : conversation.hum()
     }
 }
 
@@ -128,19 +140,20 @@ private struct PillButton: ButtonStyle {
     }
 }
 
-/// The white disc behind the microphone. It grows with the voice.
+/// The white disc behind a button that listens. It grows with the voice.
 private struct VoiceLight: View {
-    let conversation: Conversation
+    let level: Level
+    let isOn: Bool
 
     var body: some View {
-        TimelineView(.animation(paused: !conversation.isListening)) { _ in
+        TimelineView(.animation(paused: !isOn)) { _ in
             Circle()
                 .fill(.white)
                 .frame(width: 34, height: 34)
-                .scaleEffect(conversation.isListening ? 0.9 + conversation.ear.level.value * 0.25 : 0.6)
-                .opacity(conversation.isListening ? 1 : 0)
+                .scaleEffect(isOn ? 0.9 + level.value * 0.25 : 0.6)
+                .opacity(isOn ? 1 : 0)
         }
-        .animation(.smooth(duration: 0.2), value: conversation.isListening)
+        .animation(.smooth(duration: 0.2), value: isOn)
     }
 }
 

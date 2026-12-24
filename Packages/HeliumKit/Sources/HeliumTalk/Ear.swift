@@ -133,7 +133,7 @@ public actor Ear {
             if let nothing = AVAudioPCMBuffer(silence: seconds, format: skill.format) { tap.yield(AnalyzerInput(buffer: nothing)) }
         }
         rest(0.5)
-        let recorder = Recorder(source, format: skill.format) { buffer in
+        let recorder = Recorder(source, format: skill.format) { buffer, _ in
             let loudness = buffer.loudness
             level.hear(loudness)
             if quiet.hear(loudness, for: buffer.seconds) { Self.log.debug("The first sound came after \(begin.milliseconds) ms") }
@@ -188,6 +188,33 @@ public actor Ear {
         } onCancel: {
             tap.finish()
         }
+    }
+}
+
+extension Ear {
+    // MARK: - Humming
+
+    /// Follows a voice that hums, until `isOver` says so. `onReading` gets a reading a hundred times a second, with the
+    /// time it is from, in seconds on the clock of `CACurrentMediaTime`. A recording starts at `time`.
+    public nonisolated func hum(from time: Double, until isOver: @escaping @Sendable () -> Bool, onReading: @escaping @Sendable (_ time: Double, _ pitch: Double?, _ loudness: Double) -> Void) async throws {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false) else { return }
+        let level = level, pitch = Pitch(PitchFinder(rate: format.sampleRate))
+        defer { level.value = 0 }
+        let recorder = Recorder(source, format: format) { buffer, end in
+            guard let samples = buffer.floatChannelData?[0] else { return }
+            level.hear(buffer.loudness)
+            let sound = Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+            let (readings, heard) = pitch.finder.withLock { ($0.hear(sound), $0.heard) }
+            for reading in readings { onReading(end - heard + reading.seconds, reading.pitch, reading.loudness) }
+        }
+        try await recorder.start(at: time)
+        while !Task.isCancelled, !isOver() { try? await Task.sleep(for: .milliseconds(20)) }
+        recorder.stop()
+    }
+
+    private final class Pitch: Sendable {
+        let finder: Mutex<PitchFinder>
+        init(_ finder: PitchFinder) { self.finder = Mutex(finder) }
     }
 }
 

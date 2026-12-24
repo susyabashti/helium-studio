@@ -4,7 +4,6 @@ import HeliumSong
 import HeliumStage
 import HeliumTalk
 import Observation
-import Synchronization
 
 /// What the person says, and who answers with music.
 @MainActor @Observable
@@ -13,6 +12,7 @@ final class Conversation {
 
     init(with studio: Studio) {
         self.studio = studio
+        humming = Humming(in: studio, with: ear)
         let settings = Studio.settings
         musician = Musician.all.first { $0.id == settings.string(forKey: "musician") }
         hasTalked = settings.bool(forKey: "hasTalked")
@@ -20,10 +20,10 @@ final class Conversation {
         // Both take a moment, and nobody should have to wait for them in the middle of a song.
         if ear.isAllowed == true { Task { try? await ear.getReady() } }
         if let musician { getReady(musician) }
-        if UserDefaults.standard.bool(forKey: "talkOnLaunch") {
+        for (key, start) in [("talkOnLaunch", { self.talk(untilQuiet: true) }), ("humOnLaunch", { self.hum() })] where UserDefaults.standard.bool(forKey: key) {
             Task {
                 try? await Task.sleep(for: .seconds(2))
-                talk(untilQuiet: true)
+                start()
             }
         }
     }
@@ -38,11 +38,11 @@ final class Conversation {
     /// The track the agent has its hands on.
     private var lane: Lane?
 
-    var attention: StageInput.Attention { isListening ? .voice : isWorking ? .agent(lane) : .music }
+    var attention: StageInput.Attention { isListening ? .voice : humming.isOn ? .hum : isWorking ? .agent(lane) : .music }
     /// There is a field to write in, for a room that is too loud or too quiet to talk.
     var isTyping = false
     /// Nothing is going on, so the controls may step aside.
-    var isQuiet: Bool { !isListening && notice == nil }
+    var isQuiet: Bool { !isListening && !humming.isOn && notice == nil }
     /// The agent is working on something the person said.
     var isWorking: Bool { sentence != nil }
 
@@ -69,7 +69,7 @@ final class Conversation {
 
     /// Listens until `stopTalking`, or until the person has been quiet for a moment.
     func talk(untilQuiet: Bool = false) {
-        guard listening == nil else { return }
+        guard listening == nil, !humming.isOn else { return }
         guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
         let isDone = Flag()
@@ -129,6 +129,20 @@ final class Conversation {
         studio.stepBack(false)
     }
 
+    // MARK: - Humming
+
+    let humming: Humming
+
+    /// Counts the person in and turns what they hum into a track.
+    func hum(for track: String? = nil, said words: String? = nil) {
+        dropWords()
+        Task {
+            do { _ = try await humming.hum(for: track, said: words) } catch Humming.Failure.dropped {} catch { show(error.localizedDescription, briefly: true) }
+        }
+    }
+
+    // MARK: - What was said
+
     /// Said, or typed. Short commands are carried out at once, and everything else is for the agent.
     func say(_ sentence: String) {
         let sentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -140,6 +154,8 @@ final class Conversation {
         switch Phrases.order(for: sentence, in: studio.session) {
         case .neverMind:
             stopWorking()
+        case .hum(let track):
+            hum(for: track, said: sentence)
         case .use(let tool, let arguments):
             studio.saying = sentence
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
@@ -315,6 +331,7 @@ final class Conversation {
 
     /// Never mind.
     func stopWorking() {
+        humming.drop()
         queue = []
         show(nil)
         guard isWorking, let partner else { return }
@@ -351,10 +368,12 @@ final class Conversation {
             Studio.settings.set(true, forKey: "hasMetAgent")
         }
         // Only what is done at once belongs to the sentence. Nothing else can come in between.
-        studio.saying = call.tool == "voice_next" ? nil : isPartner ? sentence : listenerSentence?.text
+        studio.saying = Tools.waits(call.tool) ? nil : isPartner ? sentence : listenerSentence?.text
         defer { studio.saying = nil }
         let steps = studio.session.steps
-        let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) }
+        let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
+            try await humming.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
+        }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer
     }
@@ -402,16 +421,7 @@ final class Conversation {
     func close() async {
         server?.stop()
         dropWords()
+        humming.drop()
         await leave().value
     }
-}
-
-/// Raised on the main thread, and seen by the ones that listen.
-private nonisolated final class Flag: Sendable {
-    private let state = Mutex((isSet: false, isDropped: false))
-
-    var isSet: Bool { state.withLock { $0.isSet } }
-    var isDropped: Bool { state.withLock { $0.isDropped } }
-    func set() { state.withLock { $0.isSet = true } }
-    func drop() { state.withLock { $0 = (true, true) } }
 }

@@ -5,7 +5,7 @@ import Synchronization
 final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let source: Ear.Source
     private let format: AVAudioFormat
-    private let onSound: @Sendable (AVAudioPCMBuffer) -> Void
+    private let onSound: @Sendable (AVAudioPCMBuffer, Double) -> Void
     private let queue = DispatchQueue(label: "Helium microphone", qos: .userInteractive)
     /// Only used on the queue.
     private let session = AVCaptureSession()
@@ -13,7 +13,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     /// Only used on the thread that plays it, once that has started.
     private var recording: AVAudioPCMBuffer?
 
-    init(_ source: Ear.Source, format: AVAudioFormat, onSound: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
+    /// `onSound` also gets the time at which the sound in the buffer ended, in seconds on the clock of `CACurrentMediaTime`.
+    init(_ source: Ear.Source, format: AVAudioFormat, onSound: @escaping @Sendable (AVAudioPCMBuffer, Double) -> Void) {
         self.source = source
         self.format = format
         self.onSound = onSound
@@ -32,7 +33,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     /// A recording has come to its end.
     var isOver: Bool { state.withLock { $0.isOver } }
 
-    func start() async throws {
+    /// A recording can wait for its moment, and the microphone starts right away.
+    func start(at time: Double? = nil) async throws {
         switch source {
         case .microphone:
             guard Self.isAllowed == true else { throw Ear.Failure.notAllowed }
@@ -42,7 +44,7 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
             }
         case .file(let file):
             recording = try Self.read(file, as: format)
-            Thread.detachNewThread { self.play() }
+            Thread.detachNewThread { self.play(from: time ?? Self.now) }
         }
     }
 
@@ -75,8 +77,11 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
         guard !isStopped, count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
         buffer.frameLength = count
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count), into: buffer.mutableAudioBufferList) == noErr else { return }
-        onSound(buffer)
+        let clock = CMClockGetHostTimeClock(), time = CMSyncConvertTime(sample.presentationTimeStamp, from: session.synchronizationClock ?? clock, to: clock)
+        onSound(buffer, (time.isNumeric ? time.seconds : Self.now) + buffer.seconds)
     }
+
+    static var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
     // MARK: - Recording
 
@@ -98,9 +103,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
         return sound
     }
 
-    private func play() {
+    private func play(from start: Double) {
         guard let sound = recording else { return }
-        let size = Int(format.sampleRate / 50), bytes = Int(format.streamDescription.pointee.mBytesPerFrame), start = ContinuousClock.now
+        let size = Int(format.sampleRate / 50), bytes = Int(format.streamDescription.pointee.mBytesPerFrame)
         for (index, first) in stride(from: 0, to: Int(sound.frameLength), by: size).enumerated() where !isStopped {
             let count = min(size, Int(sound.frameLength) - first)
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { break }
@@ -108,9 +113,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
             for (from, to) in zip(UnsafeMutableAudioBufferListPointer(sound.mutableAudioBufferList), UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)) {
                 if let from = from.mData, let to = to.mData { to.copyMemory(from: from + first * bytes, byteCount: count * bytes) }
             }
-            let due = start + .milliseconds(20 * (index + 1)) - .now
-            if due > .zero { Thread.sleep(forTimeInterval: due / .seconds(1)) }
-            onSound(buffer)
+            let end = start + 0.02 * Double(index + 1)
+            if end > Self.now { Thread.sleep(forTimeInterval: end - Self.now) }
+            onSound(buffer, end)
         }
         state.withLock { $0.isOver = true }
     }

@@ -139,4 +139,10 @@ public struct SongClock: Sendable {
         }
         return Moment(beat: beat, beatsPerSecond: clock.beatsPerSecond, isPlaying: clock.playing)
     }
+
+    /// When a beat will be heard, or was, if the song goes on as it does now. In seconds on the same clock.
+    public func time(of beat: Double) -> Double {
+        let time = Double(mach_absolute_time()) * Self.secondsPerTick, moment = read(at: time)
+        return time + (beat - moment.beat) / moment.beatsPerSecond
+    }
 }
