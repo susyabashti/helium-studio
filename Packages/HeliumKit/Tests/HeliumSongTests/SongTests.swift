@@ -112,6 +112,19 @@ struct SongbookTests {
         #expect(book.file(for: "..").lastPathComponent == "Song.helium")
     }
 
+    @Test func aHumIsKeptWithItsSong() throws {
+        let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: book.folder) }
+        var session = Session(title: "Hummed")
+        session.hum = Hum(start: 4, stride(from: -2.0, to: 16, by: 0.02).map { Hum.Reading(beat: $0, pitch: $0 > 0 && $0.truncatingRemainder(dividingBy: 4) < 3 ? 62.04 : nil, loudness: $0 < 0 ? -60 : -21) })
+        let file = book.file(for: session.title)
+        try book.save(session, to: file)
+        let hum = try #require(try book.open(file).hum)
+        #expect(hum.notes() == session.hum?.notes() && hum.notes().count == 4)
+        let size = try Data(contentsOf: file).count
+        #expect(size < 20_000, "\(size)")
+    }
+
     /// People keep these files, so what is in them can't change by accident.
     @Test func filesSayWhatChanged() throws {
         let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

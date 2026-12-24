@@ -4,6 +4,8 @@ public struct Session: Hashable, Codable, Sendable {
     /// Beats per minute, until a step changes it.
     public var tempo: Double
     public private(set) var steps: [Step] = []
+    /// The last line somebody hummed. It is kept as it was sung, so that it can be read again, closer to the beat or further from it.
+    public var hum: Hum?
 
     public init(title: String, tempo: Double = Song.defaultTempo) {
         self.title = title

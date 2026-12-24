@@ -156,6 +156,7 @@ enum NoteList {
     private static func line(_ notes: [Note], for instrument: Instrument) -> String? {
         guard !instrument.isKit, !instrument.isPercussion, notes.count > 1 else { return nil }
         let fits = { (time: Double, grid: Double) in abs(time / grid - (time / grid).rounded()) < 0.001 }
+        guard notes.allSatisfy({ $0.beat + $0.length <= Song.beats }) else { return nil }
         guard let grid = [1, 0.5, 0.25, 0.125].first(where: { grid in notes.allSatisfy { fits($0.beat, grid) && fits($0.length, grid) } }) else { return nil }
 
         var steps: [String] = [], velocities: [Double] = []
