@@ -361,8 +361,8 @@ struct CellLook {
         var sounds: [SIMD4<Float>] = []
         for (index, line) in moment.lines.enumerated() {
             if index == heads.count { heads.append(Eases()) }
-            let point = line.point(at: moment.beat - 0.03), sound = heads[index].glow(to: SIMD2<Float>(point.width, point.heat), speed: 26, in: moment), count = picture.lines.all.count
-            picture.lines.add(line, at: moment, strength: 1 - listen, place: line.isVoice ? -1 : 0)
+            let point = line.point(at: line.beat - 0.03), sound = heads[index].glow(to: SIMD2<Float>(point.width, point.heat), speed: 26, in: moment), count = picture.lines.all.count
+            picture.lines.add(line, strength: 1 - listen, place: line.isVoice ? -1 : 0)
             if picture.lines.all.count > count { sounds.append([sound.x, sound.y, 0, 0]) }
         }
         uniforms.lineCount = fill(&uniforms.sung, with: sounds)

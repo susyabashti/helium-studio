@@ -147,7 +147,7 @@ struct BloomLook {
         (uniforms.head, uniforms.think) = (Float(.pi / 2 - moment.head * 2 * .pi - turn), Float(think * 2.6))
 
         // Voices lie further out than the melody.
-        for line in moment.lines { picture.threads.add(line, at: moment, strength: free, place: line.isVoice ? 0.80 : 0.56) }
+        for line in moment.lines { picture.threads.add(line, strength: free, place: line.isVoice ? 0.80 : 0.56) }
         picture.uniforms = uniforms
         return picture
     }

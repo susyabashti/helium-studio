@@ -149,7 +149,7 @@ struct DreamLook {
 
         // Melodies run outward between the cells, and voices between those.
         uniforms.arms = Float((0.52 * now + roll).remainder(dividingBy: 2 * .pi))
-        if !moment.isCalm { for line in moment.lines { picture.lines.add(line, at: moment, strength: 1 - listen, place: line.isVoice ? .pi / 3 : 0) } }
+        if !moment.isCalm { for line in moment.lines { picture.lines.add(line, strength: 1 - listen, place: line.isVoice ? .pi / 3 : 0) } }
         uniforms.lineCount = Int32(picture.lines.all.count)
 
         // The lens shakes with a clap and with a new chord.

@@ -155,15 +155,18 @@ static float softness(float3 way) { return clamp(log2(max(length(fwidth(way)) * 
 /// A melody hangs inside the drop as one thread, pitch for height, and turns past the front as it is sung. `at` is how far around and how
 /// high a point is, as angles.
 static float3 threadAt(float2 at, float pixel, LookLine line, float sung, device const StagePathPoint *path) {
-    const float tall = .092, step = .004;
+    const float tall = .092, step = .004, tip = .04;
     float s = line.phase + at.x / fullTurn;
     StagePathPoint point = pathAt(path, s, line.row);
+    float fresh = smoothstep(0.0, tip, abs(at.x));                                          // its light comes up softly where it is being sung
+    point.light = mix(min(point.light, .052), point.light, fresh);
+    point.heat *= fresh;
     float rise = (pathAt(path, s + step, line.row).height - pathAt(path, s - step, line.row).height) * tall / (2 * step * fullTurn);
     float high = at.y - line.place - point.height * tall, away = abs(high) / sqrt(1 + rise * rise), width = max(.0075 * line.width, min(pixel, .05));
     float3 light = (line.color * point.light * 1.5 + float3(1, .97, .95) * point.heat * 1.3) * bump(away / width) * .0095 * line.width / width;
     float2 ahead = float2(at.x * cos(at.y), high);                                          // where the music is now
     float near = dot(ahead, ahead);
-    return (light + mix(line.color, float3(1), .6) * sung * (1.6 * exp(-near / 3.4e-4) + .16 * exp(-near / 4.0e-3))) * line.strength;
+    return (light + mix(line.color, float3(1), .6) * sung * (3.2 * exp(-near / 3.4e-4) + .16 * exp(-near / 4.0e-3))) * line.strength;
 }
 
 /// Where a ray that starts on the drop comes to its other side, and which way that faces. Its folds count for less there.
@@ -205,7 +208,7 @@ fragment float4 orbFragment(OrbVertex v [[stage_in]], constant OrbUniforms &u [[
             if (last.w > 0) through += room.sample(soft, last.xyz, level(dull + 1)).rgb * color * (1 - out.w) * .8;
         }
     }
-    float3 light = bounced / all * (.6 * smoothstep(.12, .62, middle) + .5 * rim) + through / all * (1 - rim);
+    float3 light = bounced / all * (.6 * smoothstep(.22, .80, middle) + .5 * rim) + through / all * (1 - rim);
 
     // The threads hang still in there, so only a little of the surface shakes them.
     const float inner = .62;
@@ -232,8 +235,9 @@ vertex ScreenVertex orbLensVertex(uint vertexID [[vertex_id]], constant OrbUnifo
 /// The lens is sharp at the front of the drop. The further the drop curves away, the softer it gets.
 fragment float4 orbLensFragment(ScreenVertex v [[stage_in]], constant OrbUniforms &u [[buffer(LookBufferUniforms)]], texture2d<float> drop [[texture(0)]]) {
     const int samples = 28;
-    float out = length((u.corner + v.uv * u.extent - u.middle) / u.radius), deep = 1 - sqrt(max(1 - out * out, 0.0));
-    float blur = .055 * powr(max(deep, 1e-6), 1.25), pixels = blur * u.radius.y;
+    float out = length((u.corner + v.uv * u.extent - u.middle) / u.radius), left = 1 - out * out;
+    float deep = 1 - sqrt(.5 * (left + sqrt(left * left + .01)));                           // without an edge, as `sqrt(max(left, 0))` would have
+    float blur = .060 * powr(max(deep, 1e-6), 1.25), pixels = blur * u.radius.y;
     if (pixels < .6) return float4(drop.sample(soft, v.uv, level(0)).rgb, 1);
     float3 light = 0;
     for (int i = 0; i < samples; i++) {
