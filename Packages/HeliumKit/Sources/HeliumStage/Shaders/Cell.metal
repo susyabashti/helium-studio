@@ -33,7 +33,7 @@ static float2 channelsAt(float2 p, float from, float to) {
     float line = length(float2(p.x - x, p.y)), arc = length(v + float2(cos(turn), sin(turn)));
     float along = line < arc ? (x + 1 + out) / (2 + 2 * out) : (turn + out) / (M_PI_2_F + 2 * out);
     float lit = smoothstep(0.0, .18, along - from + .18 * (1 - smoothstep(0.0, .06, from))) * smoothstep(0.0, .18, to - along + .18 * smoothstep(.94, 1.0, to));
-    return float2(joined(line, arc, .10), min(line, arc) + .07 * (1 - lit));
+    return float2(joined(line, arc, .17), min(line, arc) + .07 * (1 - lit));
 }
 
 /// How far away the edge of the glass is, how far the middle of a channel, how far the cell has come forward, and how bright it is.
@@ -47,13 +47,14 @@ fragment float4 cellDrawingFragment(ScreenVertex v [[stage_in]], constant CellUn
         if (cell.radius <= 0) continue;
         float edge = length(p - cell.middle) - cell.radius, share = exp(-edge * u.keep);
         float2 way = channelsAt(rotated(p - cell.middle, -cell.angle) / cell.radius, cell.from, cell.to) * cell.radius;
-        edges[i] = -joined(-edge, way.x - .125 * cell.radius, .05);
+        float wide = mix(-.06, .125, smoothstep(0.0, .06, cell.to - cell.from));            // one that is closed cuts nothing, wherever it is
+        edges[i] = -joined(-edge, way.x - wide * cell.radius, .05);
         raised += float2(cell.lift, cell.struck) * share;
         all += share;
         wire = min(wire, length(float2(way.y, max(edge, 0.0))));
     }
     float piece = max(joined(joined(edges.x, edges.y, u.joins.x), joined(edges.z, edges.w, u.joins.y), u.joins.z), u.hole - length(p));
-    if (u.drop.z > .004) piece = joined(piece, length(p - u.drop.xy) - u.drop.z, .22);
+    if (u.drop.z > 1e-4) piece = joined(piece, length(p - u.drop.xy) - u.drop.z, u.drop.z * 1.1);
     return float4(piece, wire, raised / all);
 }
 
@@ -101,8 +102,8 @@ static float3 lineAt(float2 p, int index, float pixel, CellRoom room) {
 static float3 behind(float2 p, float2 front, float pixel, CellRoom room) {
     constant CellUniforms &u = room.u;
     float edge = bodyAt(p, .9, u), nearest = bodyAt(front, 0, u), away = max(nearest, 0.0);
-    float3 color = colorAt(p, u), light = colorAt(front, u) * (u.halo.x * exp(-away / .13) + u.halo.y * exp(-away / .70));
-    light += float3(1, 1.02, 1.1) * u.lamp.z * .22 * exp(-distance_squared(front, u.lamp.xy) / .045);
+    float3 color = colorAt(p, u), glow = colorAt(front, u), light = glow * (u.halo.x * exp(-away / .13) + u.halo.y * exp(-away / .70));
+    light += mix(glow, float3(1), .30) * u.lamp.z * .24 * exp(-distance_squared(front, u.lamp.xy) / .045);
     light *= smoothstep(-.12, .02, nearest);
     if (length(p) >= u.hole) {
         for (int i = 0; i < u.echoCount; i++) {
