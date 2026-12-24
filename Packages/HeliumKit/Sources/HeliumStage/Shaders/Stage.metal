@@ -76,6 +76,7 @@ struct GlassVertex {
     float across [[sample_perspective]];
     float strength;
     float lane [[flat]];
+    float low [[flat]];     // 1 on the ring and in a closed lane, and less the taller the glass of an open one is
 };
 
 static float squarish(float x) { return sign(x) * pow(abs(x), .42); }
@@ -99,6 +100,7 @@ vertex GlassVertex glassVertex(uint vertexID [[vertex_id]], uint instance [[inst
     v.s = m.x;
     v.across = squarish(s);
     v.lane = strip.lane;
+    v.low = mix(1.0, min(.085 / strip.halfHeight, 1.0), u.unroll);
     float ends = mix(1.0, smoothstep(.5, .494, abs(m.x)), smoothstep(.5, 1.0, u.unroll));
     v.strength = strip.alpha * ends * fade;
     return v;
@@ -119,10 +121,11 @@ fragment half4 glassFragment(GlassVertex v [[stage_in]],
     float rim = pow(1 - abs(dot(N, V)), 4);
     float key = pow(saturate(dot(R, normalize(float3(-.35, .88, .30)))), 40);
     float fill = pow(saturate(dot(R, normalize(float3(.85, .35, -.25)))), 24);
-    float edge = smoothstep(.86, .985, abs(v.across));      // light leaves glass through its edges
+    // Light leaves glass through its edges. They stay as thin as they are when a lane opens.
+    float edge = smoothstep(1 - .14 * v.low, 1 - .015 * v.low, abs(v.across));
 
     float3 c = float3(.66, .74, .90) * (rim * .030 + key * .085 + fill * .035 + edge * .0075) * u.sheen;
-    c += laneLight(light, v.s, v.lane) * (edge * .085 + rim * .040 + .0035);
+    c += laneLight(light, v.s, v.lane) * (edge * .085 + rim * .040 + .0035 * v.low);
     c += (laneLight(light, v.s, v.lane - 1) + laneLight(light, v.s, v.lane + 1)) * (edge * .018 + rim * .022);
     return half4(half3(c * v.strength), 0);
 }

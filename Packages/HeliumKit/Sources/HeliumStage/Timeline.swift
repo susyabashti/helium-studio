@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 import HeliumSong
 import HeliumStageTypes
 
@@ -26,6 +26,13 @@ struct Timeline {
     private var unit: Float { Float(Camera.seen(height: Pose.timeline.height) / size.height) }
     /// The length of the timeline in the world.
     var length: Float { Float(layout.frame.width) * unit }
+
+    /// How far the strips reach from side to side when they are half unrolled, the lowest one the furthest.
+    var widest: Double {
+        let radius = 2 * Double(STAGE_RADIUS), turn = (.pi * Double(STAGE_RADIUS) + Double(length) / 2) / radius
+        let lowest = (Double(Lane.drums.look.radius - STAGE_RADIUS) + (layout.lane(.drums).midY - size.height / 2) * Double(unit)) / 2
+        return 2 * (radius + lowest) * sin(min(turn / 2, .pi / 2))
+    }
 
     /// Without `seconds` it is there at once.
     mutating func move(to open: StageInput.OpenTrack?, flat: Double, in size: CGSize, over seconds: Double?) {

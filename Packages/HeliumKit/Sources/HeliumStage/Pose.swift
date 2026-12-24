@@ -79,6 +79,8 @@ struct PoseSprings {
 /// The circle of light that stands for the voice, and for the agent.
 struct VoiceSprings {
     private(set) var radius = Spring(0.43), glow = Spring(0), comet = Spring(0), level = Spring(0)
+    mutating func stay(at radius: Double) { self.radius = Spring(radius) }
+
     /// Where the comet is, in turns.
     private(set) var head = 0.0
 

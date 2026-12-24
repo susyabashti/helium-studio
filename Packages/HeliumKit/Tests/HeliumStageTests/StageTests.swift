@@ -331,6 +331,17 @@ struct TimelineTests {
         #expect(end < 6)
     }
 
+    @Test(arguments: [CGSize(width: 1280, height: 800), CGSize(width: 1000, height: 700), CGSize(width: 1920, height: 1080)])
+    func theStripsStayInThePictureOnTheWay(size: CGSize) {
+        _ = unroll(seconds: 6, size: size, then: { $0.view = .ring }, each: { _, director in
+            guard director.frame.uniforms.unroll > 0.02, let lowest = director.frame.glass.map(\.offset).max() else { return }
+            for s in stride(from: -0.5, through: 0.5, by: 0.05) {
+                let point = seen(s, lowest, 0, in: director, size: size)
+                #expect(point.x > 0 && point.x < size.width && point.y > 0 && point.y < size.height)
+            }
+        })
+    }
+
     @Test func aNoteInAnOpenTrackSitsOnItsRow() throws {
         for lane in [Lane.piano, .drums, .lead] {
             let track = song.tracks[lane]!, rows = NoteRows(for: track, on: lane), director = unroll(open: lane)

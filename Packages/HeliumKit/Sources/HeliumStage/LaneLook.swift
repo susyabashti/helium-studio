@@ -70,7 +70,7 @@ extension Lane {
         LaneLook(color: [0.220, 1.00, 0.640], radius: 0.722, halfHeight: 0.050, rowHeight: 0.022, flatRow: 0.15, middle: 72, span: 4),      // 501.6 nm
         LaneLook(color: [0.300, 0.860, 1.00], radius: 0.642, halfHeight: 0.024, rowHeight: 0.020, flatRow: 0.15, middle: 54, span: 4),      // 492.2 nm
         LaneLook(color: [0.090, 0.360, 1.00], radius: 0.570, halfHeight: 0.056, rowHeight: 0.020, flatRow: 0.14, middle: 81, span: 4.2),    // 471.3 nm
-        LaneLook(color: [0.500, 0.230, 1.00], radius: 0.490, halfHeight: 0.062, rowHeight: 0.016, flatRow: 0.10, middle: 70, span: 1.6),    // 447.1 nm
+        LaneLook(color: [0.500, 0.230, 1.00], radius: 0.490, halfHeight: 0.062, rowHeight: 0.016, flatRow: 0.085, middle: 70, span: 1.6),    // 447.1 nm
     ]
 
     /// How the lane's notes look, unless the note is a drum of its own.

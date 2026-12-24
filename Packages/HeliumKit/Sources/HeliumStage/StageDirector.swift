@@ -24,6 +24,7 @@ public struct StageDirector {
     private var needle = 0.0, needleLight = Spring(0)
     private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
     private var voice = VoiceSprings()
+    private var workedOn: Lane?
     private var singing: Singing?
     /// The line that has become a track like any other.
     private var settled: LiveHum?
@@ -112,7 +113,11 @@ public struct StageDirector {
         camera.pitch += sin(time * 0.16 + 1) * 1.1 * sway
         camera.yaw += sin(time * 0.21) * 3.2 * sway
         camera.slide = (timeline.layout.frame.midX / points.width - 0.5) * now.flat
-        let view = camera.view(aspect: size.x / size.y)
+        // Half unrolled, the strips need more room than the ring or the timeline does. The camera steps back for them on the way.
+        let aspect = size.x / size.y, near = max(camera.height, camera.width / aspect)
+        let widest = timeline.widest * 1.04 / (1 - 2 * abs(camera.slide))
+        camera.height = near + max(widest / aspect - Pose.timeline.height, 0) * 4 * now.flat * (1 - now.flat)
+        let view = camera.view(aspect: aspect)
         frame.uniforms.viewProjection = view.viewProjection
         frame.uniforms.eye = view.eye
         frame.uniforms.ring = now.ring
@@ -235,8 +240,8 @@ public struct StageDirector {
         )
         if !isPrevious { shine(instance) }
         show(instance)
-        // The timeline has two ends. What crosses one of them goes on at the other.
-        guard timeline.flat > 0.001, abs(instance.position) + halfLength > 0.5 else { return }
+        // The timeline has two ends. What crosses one of them goes on at the other, and what only touches it doesn't.
+        guard timeline.flat > 0.001, abs(instance.position) + halfLength > 0.5001 else { return }
         instance.position -= instance.position < 0 ? -1 : 1
         show(instance)
     }
@@ -398,6 +403,12 @@ public struct StageDirector {
         ))
     }
 
+    /// Where the light runs that shows which track an agent works on: along the ring, or along the lower edge of a lane.
+    private func edge(of lane: Lane) -> Double {
+        let place = timeline.place(lane.look, on: lane, radius: radius(of: lane.look))
+        return Double(place.offset + place.halfHeight * place.flat + STAGE_RADIUS)
+    }
+
     /// The voice: a circle of white light that moves as you speak, or a comet on its way round while an agent works. An
     /// empty song has nothing else to show, so there it waits for you.
     private mutating func addVoice(_ input: StageInput, isEmpty: Bool, seconds: Double) {
@@ -405,10 +416,13 @@ public struct StageDirector {
         switch input.attention {
         case .music, .hum: (goal.radius, goal.glow) = (isEmpty ? 0.705 : 0.43, isEmpty ? 1 : 0)
         case .voice: (goal.radius, goal.glow) = (0.705, 1)
-        case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map { Double(timeline.place($0.look, on: $0, radius: radius(of: $0.look)).offset + STAGE_RADIUS) } ?? (isEmpty ? 0.705 : 0.43), 1, 1)
+        case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map(edge) ?? (isEmpty ? 0.705 : 0.43), 1, 1)
         }
         // The timeline has no middle for a circle to be in. Only the light on a track goes along with it.
         if input.view == .timeline, goal.comet == 0 || input.attention == .agent(nil) { goal.glow = 0 }
+        if case .agent(let lane?) = input.attention { workedOn = lane } else if goal.glow == 0, timeline.flat > 0.001, timeline.flat < 0.999, let workedOn {
+            voice.stay(at: edge(of: workedOn))                                // it goes out on its track, wherever that moves meanwhile
+        }
         voice.move(to: goal, over: seconds, isCalm: input.isCalm)
         guard voice.glow.value > 0.002 else { return }
 
@@ -502,7 +516,10 @@ private struct Melody {
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
             let note = notes.first { (beat - $0.beat + 0.02).wrapped(to: Song.beats) < $0.length + 0.02 }
-            pitch.append(Float((note ?? notes.last { $0.beat <= beat } ?? notes.last)?.pitch ?? 70))
+            // Between two notes, the line moves on half of the way, while it is dark.
+            let last = notes.last { $0.beat <= beat } ?? notes.last, next = notes.first { $0.beat > beat } ?? notes.first
+            let isPast = last.map { (beat - $0.beat).wrapped(to: Song.beats) - $0.length } ?? 0 > next.map { ($0.beat - beat).wrapped(to: Song.beats) } ?? 0
+            pitch.append(Float((note ?? (isPast ? next : last))?.pitch ?? 70))
             sung.append(note == nil ? 0 : 1)
         }
         self.pitch = Self.smooth(pitch, reach: 7)
