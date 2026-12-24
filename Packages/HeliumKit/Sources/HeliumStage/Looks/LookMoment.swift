@@ -124,6 +124,8 @@ struct HeardTrack {
     var live: Double
     /// The notes, and the ones that were there before, until all of the new ones have been played.
     var notes, older: [Note]
+    /// What the song has in store for it, and the beat that begins on.
+    var next: (notes: [Note], beat: Double)?
     /// The beat they arrived on, and seconds since then.
     var arrival, age: Double
     /// The ones that still ring, newest first.
@@ -138,6 +140,7 @@ struct HeardTrack {
     init(_ track: TrackState, presence: Double, at moment: Moment, live: Double) {
         (role, color, self.presence, self.live) = (track.role, track.look.color, presence, live)
         (notes, older, arrival, age) = (track.track.notes, track.before?.track.notes ?? [], track.arrival, track.age)
+        next = track.next.map { ($0.track.notes, $0.from) }
         for (notes, leaf) in [(older, TrackState.Leaf.before), (notes, .now)] {
             for note in notes {
                 let since = (moment.beat - note.beat).wrapped(to: Song.beats), seconds = since / moment.beatsPerSecond
@@ -384,17 +387,21 @@ struct ChordTrack {
     var presence: Double
     private var chords: [ChordShape], older: [ChordShape]
     private var arrival: Double
+    /// Those of the next section, and the beat it begins on.
+    private var coming: (chords: [ChordShape], beat: Double)?
 
-    init?(_ source: Source, _ chords: [ChordShape], older: [ChordShape] = [], arrival: Double = -.infinity, presence: Double) {
+    init?(_ source: Source, _ chords: [ChordShape], older: [ChordShape] = [], arrival: Double = -.infinity, coming: (chords: [ChordShape], beat: Double)? = nil, presence: Double) {
         guard !chords.isEmpty else { return nil }
         (self.source, self.chords, self.older, self.arrival, self.presence) = (source, chords, older, arrival, presence)
+        if let coming, !coming.chords.isEmpty { self.coming = coming }
     }
 
     /// Whether these chords were already there at a beat of the song.
     func isHere(at beat: Double) -> Bool { beat >= arrival - 0.001 }
 
+    private func index(in all: [ChordShape], at beat: Double) -> Int { all.lastIndex { $0.beat <= beat } ?? all.count - 1 }
+
     func at(_ beat: Double) -> ChordMoment {
-        func index(in all: [ChordShape], at beat: Double) -> Int { all.lastIndex { $0.beat <= beat } ?? all.count - 1 }
         let place = beat.wrapped(to: Song.beats), index = index(in: chords, at: place), now = chords[index], age = (place - now.beat).wrapped(to: Song.beats)
         var last: ChordShape?
         if beat - age > arrival + 0.1 {
@@ -402,7 +409,12 @@ struct ChordTrack {
         } else if !older.isEmpty {
             last = older[older.lastIndex { $0.beat <= (now.beat - 0.01).wrapped(to: Song.beats) } ?? older.count - 1]
         }
-        return ChordMoment(now: now, next: chords[(index + 1) % chords.count], last: last, age: age, left: now.length - age)
+        var next = chords[(index + 1) % chords.count], left = now.length - age
+        // The next section begins in the middle of this chord, or right after it.
+        if let coming, beat < coming.beat, beat + left > coming.beat - 0.1 {
+            (next, left) = (coming.chords[self.index(in: coming.chords, at: coming.beat.wrapped(to: Song.beats))], coming.beat - beat)
+        }
+        return ChordMoment(now: now, next: next, last: last, age: age, left: left)
     }
 }
 

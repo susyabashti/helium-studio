@@ -90,6 +90,20 @@ struct ChordTests {
         #expect(track.at(9).last?.root == 2 && track.at(9).age == 1)
         #expect(track.at(17).last?.root == 7)
     }
+
+    /// Shapes begin to change before the chord does, so they have to know which one the next section begins with.
+    @Test func theNextSectionIsKnownBeforeItBegins() throws {
+        func chords(_ names: [String]) -> [ChordShape] { ChordShape.all(in: Chord.notes(names.map { Chord(name: $0, beats: 4) })) }
+        let verse = chords(["Dm7", "F", "C", "G"]), chorus = chords(["Bbmaj7", "C", "Am7", "Dm"])
+        let track = try #require(ChordTrack(.chords, verse, arrival: 0, coming: (chorus, 32), presence: 1))
+        #expect(track.at(13).next.root == 2 && track.at(27).next.root == 7)
+        #expect(track.at(29).now.root == 7 && track.at(29).next.root == 10 && track.at(29).left == 3)
+        // A song can also go on somewhere else before a chord is over.
+        let short = try #require(ChordTrack(.chords, verse, arrival: 0, coming: (chorus, 22), presence: 1))
+        #expect(short.at(21).now.root == 5 && short.at(21).next.root == 0 && short.at(21).left == 1)
+        // A section in which nobody plays chords has none to look forward to.
+        #expect(try #require(ChordTrack(.chords, verse, arrival: 0, coming: ([], 32), presence: 1)).at(29).next.root == 2)
+    }
 }
 
 /// The demo's chords at every picture of a song, without anything else that plays.

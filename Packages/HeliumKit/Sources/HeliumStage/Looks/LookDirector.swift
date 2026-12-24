@@ -97,7 +97,7 @@ private struct ChordReader {
     private mutating func chords(in notes: [Note]) -> [ChordShape] {
         if let page = pages.first(where: { $0.notes == notes }) { return page.chords }
         let chords = ChordShape.all(in: notes)
-        pages = pages.suffix(3) + [(notes, chords)]
+        pages = pages.suffix(5) + [(notes, chords)]
         return chords
     }
 
@@ -105,7 +105,8 @@ private struct ChordReader {
         for (role, source) in [(Role.chords, ChordTrack.Source.chords), (.stabs, .stabs)] {
             // Of two tracks with chords, the one there is more to see of.
             guard let track = moment.tracks.filter({ $0.role == role && $0.presence > 0.004 }).max(by: { $0.presence < $1.presence }) else { continue }
-            if let chords = ChordTrack(source, chords(in: track.notes), older: chords(in: track.older), arrival: track.arrival, presence: track.presence) { return chords }
+            let next = track.next.map { (chords: chords(in: $0.notes), beat: $0.beat) }
+            if let chords = ChordTrack(source, chords(in: track.notes), older: chords(in: track.older), arrival: track.arrival, coming: next, presence: track.presence) { return chords }
         }
         if harmony?.name != moment.harmony { harmony = (moment.harmony, ChordShape.all(in: moment.harmony)) }
         return ChordTrack(.song, harmony?.chords ?? [], presence: moment.isAnything)
