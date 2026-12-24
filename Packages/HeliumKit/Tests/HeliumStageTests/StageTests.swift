@@ -4,7 +4,7 @@ import Metal
 import Testing
 
 struct TrackStateTests {
-    let session = Arrangement(steps: DiscoSession.steps, from: 0, spacing: 16)
+    let session = Arrangement(DiscoSession.session, from: 0, spacing: 16)
 
     private func state(_ lane: Lane, at beat: Double) -> TrackState? {
         TrackState(lane, in: session.parts, at: Moment(beat: beat, isPlaying: true))
@@ -19,19 +19,36 @@ struct TrackStateTests {
         let organ = try #require(state(.chords, at: 20))
         #expect(organ.arrival == 0)
         #expect(organ.previous == nil)
-        #expect(abs(organ.instrumentAge - 4 * 60 / Song.tempo) < 0.001)
+        #expect(abs(try #require(organ.turning) - 4 * 60 / Song.defaultTempo) < 0.001)
+        #expect(try #require(state(.chords, at: 10)).turning == nil)
+    }
+
+    @Test func turningATrackDownLeavesItsPictureAlone() throws {
+        var arrangement = Arrangement(always: DiscoSession.session.song), quieter = DiscoSession.session.song
+        quieter.apply(.level(.chords, -6))
+        arrangement.change(to: quieter, at: 4)
+        let chords = try #require(TrackState(.chords, in: arrangement.parts, at: Moment(beat: 5, isPlaying: true)))
+        #expect(chords.arrival == -.infinity)
+        #expect(chords.turning == .infinity)
+        #expect(chords.presence == 1)
+    }
+
+    @Test func theSessionKeepsItsLookAndHighNotesStayInTheGlass() {
+        for (lane, track) in DiscoSession.session.song.tracks { #expect(lane.look.fitting(track.notes).middle == lane.look.middle) }
+        let notes = [Note(beat: 0, length: 1, pitch: 24), Note(beat: 1, length: 1, pitch: 60)], look = Lane.bass.look.fitting(notes)
+        #expect(notes.allSatisfy { abs(look.height(of: $0)) < look.halfHeight })
     }
 
     @Test func newNotesAreWrittenOverTheOldOnes() throws {
         let bass = try #require(state(.bass, at: 50))
         #expect(bass.arrival == 48)
-        #expect(bass.previous == DiscoSession.steps[2].tracks[.bass]?.notes)
+        #expect(bass.previous == DiscoSession.session.song(after: 3).tracks[.bass]?.notes)
         #expect(try #require(state(.bass, at: 64)).previous == nil)
     }
 
     @Test func aRemovedTrackFadesOut() throws {
-        var arrangement = Arrangement(always: Song.fold(DiscoSession.steps))
-        arrangement.change(to: [:], at: 4)
+        var arrangement = Arrangement(always: DiscoSession.session.song)
+        arrangement.change(to: Song(), at: 4)
         let leaving = try #require(TrackState(.piano, in: arrangement.parts, at: Moment(beat: 4.5, isPlaying: true)))
         #expect(leaving.presence > 0.2 && leaving.presence < 0.6)
         #expect(TrackState(.piano, in: arrangement.parts, at: Moment(beat: 12, isPlaying: true)) == nil)
@@ -47,7 +64,7 @@ struct StageDirectorTests {
 
     @Test func theFullSongFitsInAFrame() {
         var director = StageDirector(), input = StageInput()
-        input.arrangement = Arrangement(always: Song.fold(DiscoSession.steps))
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
         direct(&director, input, from: 0, to: 4)
         #expect(director.frame.glass.count == 7)
         #expect(director.frame.lines.count == 1)
@@ -59,9 +76,9 @@ struct StageDirectorTests {
 
     @Test func theOldSongFadesWhenAnotherStarts() {
         var director = StageDirector(), input = StageInput()
-        input.arrangement = Arrangement(always: Song.fold(DiscoSession.steps))
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
         direct(&director, input, from: 0, to: 1)
-        input.arrangement = Arrangement(steps: DiscoSession.steps, from: 0, spacing: 16)
+        input.arrangement = Arrangement(DiscoSession.session, from: 0, spacing: 16)
         input.isIdle = false
         input.take = 1
         direct(&director, input, from: -2, to: -1.8)
@@ -72,7 +89,7 @@ struct StageDirectorTests {
 
     @Test func aMutedLaneDims() throws {
         var director = StageDirector(), input = StageInput()
-        input.arrangement = Arrangement(always: Song.fold(DiscoSession.steps))
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
         input.muted = [.lead]
         direct(&director, input, from: 0, to: 4)
         #expect(try #require(director.frame.lines.first).gain < 0.1)
@@ -93,7 +110,7 @@ struct StageRendererTests {
         renderer.use(set)
 
         var director = StageDirector(), input = StageInput()
-        input.arrangement = Arrangement(always: Song.fold(DiscoSession.steps))
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
         for _ in 0..<120 { director.update(input, clock: Moment(beat: 0, isPlaying: true), seconds: 1 / 60, size: [Double(width), Double(height)]) }
         for _ in 0..<5 { renderer.draw(director.frame, to: texture) }
         renderer.finishDrawing()

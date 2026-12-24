@@ -5,7 +5,7 @@ public struct Moment: Hashable, Sendable {
     public var beatsPerSecond: Double
     public var isPlaying: Bool
 
-    public init(beat: Double, beatsPerSecond: Double = Song.tempo / 60, isPlaying: Bool) {
+    public init(beat: Double, beatsPerSecond: Double = Song.defaultTempo / 60, isPlaying: Bool) {
         self.beat = beat
         self.beatsPerSecond = beatsPerSecond
         self.isPlaying = isPlaying

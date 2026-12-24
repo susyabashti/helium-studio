@@ -5,7 +5,9 @@ import SwiftUI
 
 struct ContentView: View {
     let studio: Studio
+    @Binding var isConnecting: Bool
 
+    @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The controls step aside when the pointer rests and nothing has changed for a while.
     @State private var isResting = false
@@ -15,19 +17,25 @@ struct ContentView: View {
         Stage(clock: studio.clock, input: input)
             .ignoresSafeArea()
             .overlay(alignment: .bottom) {
-                Pill(studio: studio)
-                    .padding(.bottom, 28)
-                    .opacity(isResting ? 0 : 1)
-                    .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
+                GlassEffectContainer {
+                    HStack(spacing: 10) {
+                        Pill(studio: studio)
+                        if !hasMetAgent { ConnectButton { isConnecting = true } }
+                    }
+                }
+                .padding(.bottom, 28)
+                .opacity(isResting ? 0 : 1)
+                .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
             }
             .background(.black)
+            .sheet(isPresented: $isConnecting) { ConnectView(studio: studio) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: studio.caption) { activity += 1 }
             .onChange(of: studio.isPlaying) { activity += 1 }
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, studio.isPlaying else { return }
+                guard !Task.isCancelled, studio.isPlaying, !isConnecting else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
@@ -65,6 +73,24 @@ private struct Pill: View {
         .animation(.smooth(duration: 0.35), value: studio.caption)
         .accessibilityLabel(studio.isPlaying ? "Pause" : "Play")
         .accessibilityValue(studio.caption)
+    }
+}
+
+/// Leads to the agents, until the first one has played.
+private struct ConnectButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 46, height: 46)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .help("Connect an agent")
+        .accessibilityLabel("Connect an agent")
     }
 }
 

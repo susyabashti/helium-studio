@@ -1,0 +1,156 @@
+import HeliumSong
+
+/// Every tool, and the few things to know before using them.
+public enum Tools {
+    public static let instructions = """
+        Helium Studio is a music studio that is open on this person's Mac. They hear and see every change as you make it, so \
+        this is a live performance: act first, talk little, and make one musical move at a time.
+
+        The song is one loop of 4 bars with 4 beats each. Time is counted in beats from 0 up to 16, so bar 1 starts at 0, bar 2 \
+        at 4, bar 3 at 8 and bar 4 at 12. Nothing depends on the tempo. A change starts on the next bar, so it never breaks the beat.
+
+        Call session_get once before your first change. After that every answer tells you what changed, so there is no need to \
+        read the session again unless the person changed something themselves. Independent changes can be made in parallel.
+
+        What makes it sound good:
+        - Give each track its own space: bass between D1 and D3, chords between C3 and C5, sparkle and melodies above that.
+        - Follow the chords. Start a phrase on a chord tone, and lead from one chord to the next.
+        - Leave gaps. Off-beats and rests make people move more than more notes do.
+        - Vary velocity: strong beats near 1, ghost notes near 0.4.
+        - Change one thing when asked for one thing, and keep what already works.
+
+        Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
+        """
+
+    public static let all: [Tool] = [
+        Tool(
+            name: "session_get", title: "Read the song",
+            about: "Reads the song: tempo, chords, tracks with their instrument, mix and effects, and the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
+            schema: object([
+                ("detail", #"{"type":"string","enum":["summary","notes"],"description":"summary is the default. notes adds what every track plays."}"#),
+                ("track", #"{"type":"string","description":"Only the notes of this track."}"#),
+            ]),
+            isReadOnly: true
+        ),
+        Tool(
+            name: "session_new", title: "Start a new song",
+            about: "Opens an empty song and starts playing it. The song that was open is kept, and the person can open it again from the Song menu. Use it only when they want to start over or make something new.",
+            schema: object([
+                ("title", #"{"type":"string","description":"A short name for the song."}"#),
+                ("bpm", #"{"type":"number","description":"Beats per minute, 40 to 240. 122 if you leave it out."}"#),
+            ], required: ["title"])
+        ),
+        Tool(
+            name: "track_add", title: "Add a track",
+            about: "Adds a track with an instrument, and its notes. There is room for 7 tracks.\n\nInstruments: " + Instrument.allCases.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
+            schema: object([
+                ("name", #"{"type":"string","description":"What to call it, such as Bass or Strings."}"#),
+                ("instrument", choice(Instrument.allCases.map(\.name))),
+                ("notes", notes),
+                ("repeat_every", repeatEvery),
+                ("caption", caption),
+            ], required: ["name", "instrument", "notes"])
+        ),
+        Tool(
+            name: "track_update", title: "Change a track’s sound",
+            about: "Changes a track's instrument, or bends its sound. The notes, mix and effects stay. See track_add for the instruments.",
+            schema: object([
+                ("track", track),
+                ("instrument", choice(Instrument.allCases.map(\.name))),
+                ("brightness", #"{"type":"number","description":"-1 is dark, 0 is as it was made, 1 is bright."}"#),
+                ("attack", #"{"type":"number","description":"Seconds a note takes to start. 0.002 is a click, 0.5 swells."}"#),
+                ("release", #"{"type":"number","description":"Seconds a note takes to die away."}"#),
+                ("caption", caption),
+            ], required: ["track"])
+        ),
+        Tool(
+            name: "track_remove", title: "Take a track out",
+            about: "Takes a track out of the song. To silence it for a while, use mix_set with mute.",
+            schema: object([("track", track), ("caption", caption)], required: ["track"])
+        ),
+        Tool(
+            name: "chords_set", title: "Set the chords",
+            about: "Sets the chords of the song and plays them as held chords on the chords track, which is added if there is none. Other tracks keep their notes, so rewrite the ones that no longer fit. For a rhythm of stabs, use notes_write.",
+            schema: object([
+                ("chords", #"{"type":"array","description":"Played in order, and repeated until the loop of 16 beats is full.","items":{"type":"object","properties":{"name":{"type":"string","description":"Such as Dm7, Fmaj7, G, Bb6, F#m7b5, Csus4 or C/E."},"beats":{"type":"number","description":"How long it lasts. One bar is 4."}},"required":["name","beats"]}}"#),
+                ("track", #"{"type":"string","description":"The track that plays them, if it isn't the one called Chords."}"#),
+                ("caption", caption),
+            ], required: ["chords"])
+        ),
+        Tool(
+            name: "notes_write", title: "Write notes",
+            about: "Writes the notes of a track. It replaces everything the track played, or only what starts between two beats, or adds to it.",
+            schema: object([
+                ("track", track),
+                ("notes", notes),
+                ("mode", #"{"type":"string","enum":["replace","add"],"description":"replace is the default."}"#),
+                ("from", #"{"type":"number","description":"With replace: the first beat to replace. 0 if you leave it out."}"#),
+                ("to", #"{"type":"number","description":"With replace: replace up to this beat. 16 if you leave it out."}"#),
+                ("repeat_every", repeatEvery),
+                ("caption", caption),
+            ], required: ["track", "notes"])
+        ),
+        Tool(
+            name: "effect_set", title: "Set an effect",
+            about: "Sets how much of an effect a track goes through. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".",
+            schema: object([
+                ("track", track),
+                ("effect", choice(Effect.allCases.map(\.rawValue))),
+                ("amount", #"{"type":"number","description":"0 to 1. Around 0.3 is subtle and 0.7 is plenty."}"#),
+                ("caption", caption),
+            ], required: ["track", "effect", "amount"])
+        ),
+        Tool(
+            name: "mix_set", title: "Set the mix",
+            about: "Sets a track's volume, its place between left and right, and whether it is heard.",
+            schema: object([
+                ("track", track),
+                ("level", #"{"type":"number","description":"In decibels, -40 to 12. 0 is as the instrument was made. 3 is a clear step."}"#),
+                ("pan", #"{"type":"number","description":"-1 is left, 0 is the middle, 1 is right."}"#),
+                ("mute", #"{"type":"boolean","description":"true silences the track, false brings it back."}"#),
+                ("solo", #"{"type":"boolean","description":"true mutes every other track, false brings them all back."}"#),
+                ("caption", caption),
+            ], required: ["track"])
+        ),
+        Tool(
+            name: "tempo_set", title: "Set the tempo",
+            about: "Changes how fast the song goes.",
+            schema: object([("bpm", #"{"type":"number","description":"Beats per minute, 40 to 240."}"#), ("caption", caption)], required: ["bpm"])
+        ),
+        Tool(
+            name: "playback_set", title: "Play or pause",
+            about: "Plays or pauses the song. The first change to a song starts it, so this is only needed when the person asks for it.",
+            schema: object([("action", #"{"type":"string","enum":["play","pause","start_over"],"description":"start_over plays the session from its first step, adding one step each time round the loop."}"#)], required: ["action"])
+        ),
+        Tool(
+            name: "undo", title: "Undo a step",
+            about: "Leaves a step out of the song, or puts it back. The steps after it stay. Without a step it undoes the last one.",
+            schema: object([
+                ("step", #"{"type":"integer","description":"The number of the step, from session_get or from the answer that made it."}"#),
+                ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),
+            ])
+        ),
+    ]
+
+    // MARK: - Arguments that several tools share
+
+    private static let track = #"{"type":"string","description":"The name of the track."}"#
+    private static let caption = #"{"type":"string","description":"Two to six words that say what changed, shown under the picture."}"#
+    private static let repeatEvery = #"{"type":"number","description":"Write one bar and pass 4 to repeat it through the loop, or 8 to repeat two bars. Every note must start before this beat."}"#
+    private static let notes = #"""
+        {"type":"array","description":"Each entry plays all of its pitches together at each of its beats, so a whole pattern fits in a few entries.","items":{"type":"object","properties":{\#
+        "beats":{"type":"array","items":{"type":"number"},"description":"When it is played, in beats from 0 up to 16. 0.5 is an eighth note and 0.25 a sixteenth."},\#
+        "pitches":{"type":"array","items":{"type":"string"},"description":"Note names such as D2, F#3 or Bb4, where C4 is middle C. For a kit: kick, snare, clap, hat, open hat, tom, low tom, high tom, rim, cowbell, crash. Leave it out for tambourine and shaker."},\#
+        "length":{"type":"number","description":"In beats. 0.25 if you leave it out."},\#
+        "velocity":{"type":"number","description":"How hard, 0 to 1. 0.8 if you leave it out."}},"required":["beats"]}}
+        """#
+
+    private static func choice(_ names: [String]) -> String {
+        #"{"type":"string","enum":[\#(names.map { "\"\($0)\"" }.joined(separator: ","))]}"#
+    }
+
+    private static func object(_ properties: [(String, String)], required: [String] = []) -> String {
+        let list = properties.map { "\"\($0)\":\($1)" }.joined(separator: ","), needed = required.map { "\"\($0)\"" }.joined(separator: ",")
+        return #"{"type":"object","properties":{\#(list)},"required":[\#(needed)]}"#
+    }
+}

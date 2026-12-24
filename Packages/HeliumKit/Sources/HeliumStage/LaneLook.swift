@@ -14,8 +14,24 @@ struct LaneLook {
     var middle: Double
     var span: Double
 
-    func row(of note: Note) -> Float {
-        Float(note.row ?? (Double(note.pitch) - middle) / span) * rowHeight
+    /// How high above the middle of the ring to draw a note.
+    func height(of note: Note) -> Float {
+        note.row.map { Float($0) * rowHeight } ?? height(of: Double(note.pitch))
+    }
+
+    func height(of pitch: Double) -> Float {
+        Float((pitch - middle) / span) * rowHeight
+    }
+
+    /// The same look, moved and squeezed only as far as it takes to keep every note inside the glass.
+    func fitting(_ notes: [Note]) -> LaneLook {
+        let pitches = notes.lazy.filter { $0.row == nil }.map(\.pitch), rows = Double(halfHeight / rowHeight)
+        guard let low = pitches.min().map(Double.init), let high = pitches.max().map(Double.init) else { return self }
+        if low >= middle - rows * span, high <= middle + rows * span { return self }
+        var look = self
+        look.middle = (low + high) / 2
+        look.span = max(span, (high - low) / 2 / (rows * 0.9))
+        return look
     }
 }
 
@@ -30,6 +46,8 @@ struct NoteLook {
     static let kick = NoteLook(radius: 0.0100, cool: 3.4, hot: 2.6, flash: 2.6)
     static let clap = NoteLook(radius: 0.0060, cool: 2.4, hot: 1.6, flash: 1.6)
     static let hat = NoteLook(radius: 0.0036, cool: 2.0, hot: 1.0, flash: 0.8)
+    static let tom = NoteLook(radius: 0.0080, cool: 2.8, hot: 2.0, flash: 2.0)
+    static let crash = NoteLook(radius: 0.0070, cool: 2.8, hot: 2.4, flash: 3.0)
 }
 
 extension Lane {
@@ -61,8 +79,10 @@ extension Lane {
     func noteLook(of note: Note) -> NoteLook {
         switch note.drum {
         case .kick: .kick
-        case .clap: .clap
-        case .hat: .hat
+        case .clap, .snare: .clap
+        case .hat, .openHat, .rim, .cowbell: .hat
+        case .tom: .tom
+        case .crash: .crash
         case nil: noteLook
         }
     }

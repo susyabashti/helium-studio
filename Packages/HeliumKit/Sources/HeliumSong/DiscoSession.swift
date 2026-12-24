@@ -1,82 +1,47 @@
 /// The session from the reference video: a disco track in D minor, built one request at a time.
 public enum DiscoSession {
-    public static let title = "Disco in D minor"
-
-    public static let steps: [Step] = [
-        Step(
-            id: "chords",
-            said: "We want some chords, kind of disco-y. D minor seven, two bars, into F major seven, into G.",
-            did: "Added chords and a disco beat",
-            tracks: [
-                .chords: Track(instrument: "Poly synth", voice: .synth, notes: chords),
-                .drums: Track(instrument: "Disco kit", voice: .kit, notes: drums),
-            ]
-        ),
-        Step(
-            id: "organ",
-            said: "Can you change it to more like an organ, but with a Leslie and a kind of phaser on it?",
-            did: "Chords are now an organ",
-            tracks: [.chords: Track(instrument: "Leslie organ", voice: .organ, notes: chords)]
-        ),
-        Step(
-            id: "bass",
-            said: "Let’s bring in a bass line.",
-            did: "Added a bass line",
-            tracks: [.bass: Track(instrument: "Analog bass", voice: .bass, notes: plainBass)]
-        ),
-        Step(
-            id: "alive",
-            said: "Make the bass line more alive.",
-            did: "Bass walks between the chords",
-            tracks: [.bass: Track(instrument: "Analog bass", voice: .bass, notes: livelyBass)]
-        ),
-        Step(
-            id: "piano",
-            said: "How about a housey piano? The classic house piano sound.",
-            did: "Added a house piano",
-            tracks: [.piano: Track(instrument: "House piano", voice: .piano, notes: piano)]
-        ),
-        Step(
-            id: "arpeggiator",
-            said: "An arpeggiator type thing, sparkling on top of everything.",
-            did: "Added an arpeggiator",
-            tracks: [.arpeggiator: Track(instrument: "Glass pluck", voice: .arpeggiator, notes: arpeggio)]
-        ),
-        Step(
-            id: "tambourine",
-            said: "Bring in a tambourine.",
-            did: "Added a tambourine",
-            tracks: [.tambourine: Track(instrument: "Hand tambourine", voice: .tambourine, notes: tambourine)]
-        ),
-        Step(
-            id: "lead",
-            said: "I want to put in a lead line. I’ll sing it to you.",
-            did: "Added the lead line",
-            tracks: [.lead: Track(instrument: "Soft lead", voice: .lead, notes: melody)]
-        ),
-    ]
+    public static let session: Session = {
+        var session = Session(title: "Disco in D minor")
+        session.add(said: "We want some chords, kind of disco-y. D minor seven, two bars, into F major seven, into G.", did: "Added chords and a disco beat", [
+            .chords(progression),
+            .add(.chords, Track(name: "Chords", instrument: .polySynth, notes: Chord.notes(progression))),
+            .add(.drums, Track(name: "Drums", instrument: .discoKit, notes: drums)),
+        ])
+        session.add(said: "Can you change it to more like an organ, but with a Leslie and a kind of phaser on it?", did: "Chords are now an organ", [
+            .instrument(.chords, .organ), .effect(.chords, .rotary, 1), .effect(.chords, .phaser, 1),
+        ])
+        session.add(said: "Let’s bring in a bass line.", did: "Added a bass line", [
+            .add(.bass, Track(name: "Bass", instrument: .analogBass, notes: plainBass)),
+        ])
+        session.add(said: "Make the bass line more alive.", did: "Bass walks between the chords", [
+            .write(.bass, livelyBass, from: 0, to: Song.beats),
+        ])
+        session.add(said: "How about a housey piano? The classic house piano sound.", did: "Added a house piano", [
+            .add(.piano, Track(name: "Piano", instrument: .housePiano, notes: piano)),
+        ])
+        session.add(said: "An arpeggiator type thing, sparkling on top of everything.", did: "Added an arpeggiator", [
+            .add(.arpeggiator, Track(name: "Arpeggiator", instrument: .glassPluck, notes: arpeggio)),
+        ])
+        session.add(said: "Bring in a tambourine.", did: "Added a tambourine", [
+            .add(.tambourine, Track(name: "Tambourine", instrument: .tambourine, notes: tambourine)),
+        ])
+        session.add(said: "I want to put in a lead line. I’ll sing it to you.", did: "Added the lead line", [
+            .add(.lead, Track(name: "Lead", instrument: .softLead, notes: melody)),
+        ])
+        return session
+    }()
 
     // MARK: - Notes
 
     static let drums: [Note] = (0..<16).flatMap { beat -> [Note] in
         let b = Double(beat)
-        var notes = [Note(beat: b, length: 0.34, pitch: 36, drum: .kick, row: 0)]
-        if beat % 2 == 1 { notes.append(Note(beat: b, length: 0.16, pitch: 39, velocity: 0.8, drum: .clap, row: 1)) }
-        notes.append(Note(beat: b + 0.5, length: 0.12, pitch: 46, velocity: 0.5, drum: .hat, row: -1))
+        var notes = [Note(.kick, beat: b, length: 0.34)]
+        if beat % 2 == 1 { notes.append(Note(.clap, beat: b, length: 0.16, velocity: 0.8)) }
+        notes.append(Note(.openHat, beat: b + 0.5, length: 0.12, velocity: 0.5))
         return notes
     }
 
-    /// Dm7 for two bars, then Fmaj7 and G.
-    static let chords: [Note] = {
-        let shapes: [(beat: Double, length: Double, pitches: [Int])] = [
-            (0, 8, [50, 57, 60, 65]), (8, 4, [53, 57, 60, 64]), (12, 4, [55, 59, 62, 67]),
-        ]
-        return shapes.flatMap { chord in
-            chord.pitches.enumerated().map { row, pitch in
-                Note(beat: chord.beat, length: chord.length - 0.3, pitch: pitch, velocity: 0.8, row: Double(row) - 1.5)
-            }
-        }
-    }()
+    static let progression = [Chord(name: "Dm7", beats: 8), Chord(name: "Fmaj7", beats: 4), Chord(name: "G", beats: 4)]
 
     static let plainBass: [Note] = {
         let roots = [[38, 38, 38, 38], [38, 38, 38, 36], [41, 41, 41, 41], [43, 43, 43, 45]]

@@ -4,7 +4,7 @@ import HeliumSong
 import Testing
 
 struct SoundTests {
-    let song = Song.fold(DiscoSession.steps)
+    let song = DiscoSession.session.song
 
     private func loudness(_ samples: some Collection<Float>) -> Double {
         20 * log10(sqrt(samples.reduce(0) { $0 + Double($1 * $1) } / Double(samples.count)) + 1e-9)
@@ -17,22 +17,72 @@ struct SoundTests {
         #expect((-15 ... -9).contains(loudness(sound.left)))
     }
 
-    @Test(arguments: Lane.allCases) func everyTrackCanBeHeard(lane: Lane) throws {
-        let sound = SoundFile.render(Arrangement(always: [lane: try #require(song[lane])]), beats: 16)
+    private func only(_ lane: Lane, _ change: (inout Track) -> Void = { _ in }) -> Arrangement {
+        var only = Song()
+        only.tracks[lane] = song.tracks[lane]
+        change(&only.tracks[lane]!)
+        return Arrangement(always: only)
+    }
+
+    @Test(arguments: Lane.allCases) func everyTrackCanBeHeard(lane: Lane) {
+        let sound = SoundFile.render(only(lane), beats: 16)
         #expect(loudness(sound.left) > -36)
         #expect(loudness(sound.right) > -36)
     }
 
+    @Test(arguments: Instrument.allCases) func everyInstrumentPlaysOnAnyRing(instrument: Instrument) {
+        for lane in [instrument.lanes[0], .piano] {
+            let notes = instrument.isKit ? song.tracks[.drums]!.notes : song.tracks[.piano]!.notes
+            var only = Song()
+            only.tracks[lane] = Track(name: "Test", instrument: instrument, notes: notes)
+            let sound = SoundFile.render(Arrangement(always: only), beats: 8)
+            #expect(sound.left.allSatisfy { $0.isFinite && abs($0) < 0.95 })
+            #expect(loudness(sound.left) > -38)
+        }
+    }
+
+    @Test(arguments: Effect.allCases) func everyEffectChangesTheSound(effect: Effect) {
+        let plain = SoundFile.render(only(.chords) { $0 = Track(name: "Test", instrument: .strings, notes: $0.notes) }, beats: 8).left
+        let changed = SoundFile.render(only(.chords) {
+            $0 = Track(name: "Test", instrument: .strings, notes: $0.notes)
+            $0.effects[effect] = 1
+        }, beats: 8).left
+        #expect(changed.allSatisfy { $0.isFinite && abs($0) < 0.95 })
+        if effect == .pump { return }                                         // there is no kick to duck under here
+        #expect(loudness(zip(plain, changed).map { $0 - $1 }) > loudness(plain) - 20)
+    }
+
+    @Test func aMutedTrackIsSilentAndLevelIsInDecibels() {
+        #expect(loudness(SoundFile.render(only(.bass) { $0.mix.isMuted = true }, beats: 4).left) < -100)
+        let quiet = loudness(SoundFile.render(only(.lead) { $0.mix.level = -12 }, beats: 16).left)
+        #expect(abs(quiet + 12 - loudness(SoundFile.render(only(.lead), beats: 16).left)) < 1)
+    }
+
+    @Test func theSpeedChangesOnTheBar() {
+        let synth = Synth(sampleRate: 48_000)
+        var left = [Float](repeating: 0, count: 480), right = left
+        var arrangement = Arrangement(always: song), faster = song
+        faster.tempo = 180
+        arrangement.change(to: faster, at: 4)
+        synth.setArrangement(arrangement)
+        synth.seek(to: 0)
+        synth.play()
+        for _ in 0..<190 { synth.render(left: &left, right: &right, frames: 480, hostTime: 1) }
+        #expect(abs(synth.clock.beatsPerSecond - Song.defaultTempo / 60) < 0.001)
+        for _ in 0..<20 { synth.render(left: &left, right: &right, frames: 480, hostTime: 1) }
+        #expect(synth.clock.beatsPerSecond == 3)
+    }
+
     @Test func nothingPlaysBeforeTheFirstStep() {
-        let sound = SoundFile.render(Arrangement(steps: DiscoSession.steps, from: 0, spacing: 16), from: -2, beats: 3)
-        let first = Int(2 * 60 / Song.tempo * 48_000)
+        let sound = SoundFile.render(Arrangement(DiscoSession.session, from: 0, spacing: 16), from: -2, beats: 3)
+        let first = Int(2 * 60 / Song.defaultTempo * 48_000)
         #expect(sound.left[..<(first - 64)].allSatisfy { abs($0) < 1e-4 })
         #expect(loudness(sound.left[first...]) > -30)
     }
 
     @Test func theKickLandsOnTheBeat() {
-        let sound = SoundFile.render(Arrangement(always: [.drums: song[.drums]!]), beats: 4).left
-        let beat = 60 / Song.tempo * 48_000
+        let sound = SoundFile.render(only(.drums), beats: 4).left
+        let beat = 60 / Song.defaultTempo * 48_000
         for index in 1..<4 {
             let at = Int(Double(index) * beat)
             #expect(loudness(sound[at..<(at + 1200)]) > loudness(sound[(at - 1200)..<at]) + 6)
@@ -42,12 +92,33 @@ struct SoundTests {
     @Test func theClockFollowsWhatWasRendered() {
         let synth = Synth(sampleRate: 48_000)
         var left = [Float](repeating: 0, count: 480), right = left
-        synth.setTempo(120)
+        var arrangement = Arrangement(), song = Song()
+        song.tempo = 120
+        arrangement.change(to: song, at: 0)
+        synth.setArrangement(arrangement)
         synth.seek(to: 8)
+        #expect(synth.clock.beat == 8)
         synth.play()
         for _ in 0..<100 { synth.render(left: &left, right: &right, frames: 480, hostTime: 1) }
         #expect(synth.clock.playing)
         #expect(abs(synth.clock.beat - (8 + 0.99 * 2)) < 0.001)
+    }
+
+    @Test func jumpingElsewhereDoesNotClick() {
+        let synth = Synth(sampleRate: 48_000)
+        var left = [Float](repeating: 0, count: 480), right = left, sound: [Float] = []
+        synth.setArrangement(Arrangement(always: song))
+        synth.play()
+        for _ in 0..<60 { synth.render(left: &left, right: &right, frames: 480, hostTime: 1) }
+        synth.setArrangement(Arrangement())
+        synth.seek(to: -2)
+        for _ in 0..<20 {
+            synth.render(left: &left, right: &right, frames: 480, hostTime: 1)
+            sound += left
+        }
+        #expect(synth.clock.beat > -2 && synth.clock.beat < -1.5)
+        #expect(loudness(sound.suffix(480)) < -80)
+        #expect(sound[4800...].allSatisfy { abs($0) < 0.01 })
     }
 
     @Test func pausingFadesToSilence() {

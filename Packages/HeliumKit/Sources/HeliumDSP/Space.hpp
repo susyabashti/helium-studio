@@ -1,32 +1,10 @@
-// What the band plays through: a phaser and a turning speaker for the organ, an echo, a room, and the limiter at the end.
+// What the whole band shares: an echo, a room, and the limiter at the end.
 
 #pragma once
 
 #include "Voices.hpp"
 
 namespace helium {
-
-class TurningSpeaker {
-public:
-    explicit TurningSpeaker(double rate) : rate_(rate), horn_(int(.05 * rate)) { tone_.peak(1500, .8, 3, rate); low_.tune(260, 1.059, rate); }
-    void render(const float *in, float *l, float *r, int frames) {
-        const float sweep = slow_.next(.21 * kBlock / rate_);
-        for (size_t i = 0; i < 4; ++i) stages_[i].tune(kCentre[i] + double(sweep) * 182 * double(i + 1), .7, rate_);
-        for (int i = 0; i < frames; ++i) {
-            const float dry = in[i] * .9f; float x = dry + back_ * .32f;
-            for (auto &s : stages_) x = s.run(x).all;
-            back_ = x; horn_.write(x * .55f + dry * .75f);
-            const float turn = spin_.next(6.7 / rate_), v = tone_.run(horn_.read(float((.004 + .00042 * double(turn)) * rate_))) * (.82f + .22f * turn);
-            const auto p = place(turn * .5f); const float body = low_.run(dry).low * .35f;
-            l[i] += v * p.left * .7071f + body; r[i] += v * p.right * .7071f + body;
-        }
-    }
-    void clear() { horn_.clear(); back_ = 0; for (auto &s : stages_) s.clear(); tone_.clear(); low_.clear(); }
-
-private:
-    static constexpr double kCentre[4] = { 420, 700, 1200, 2100 };
-    double rate_; std::array<Filter, 4> stages_; Filter low_; Biquad tone_; Delay horn_; Sine slow_, spin_; float back_ = 0;
-};
 
 class Echo {                                     // three quarters of a beat, left then right
 public:

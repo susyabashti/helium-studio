@@ -1,4 +1,4 @@
-/// Which track plays in each lane, and when. The sound and the picture both read this, so they always agree.
+/// Which track plays on each ring, and when. The sound and the picture both read this, so they always agree.
 public struct Arrangement: Hashable, Sendable {
     public struct Part: Hashable, Sendable {
         public var lane: Lane
@@ -8,42 +8,64 @@ public struct Arrangement: Hashable, Sendable {
         public var to: Double
     }
 
-    public private(set) var parts: [Part] = []
-
-    public init() {}
-
-    /// The whole song, playing for as long as anyone can remember.
-    public init(always song: [Lane: Track]) {
-        parts = song.map { Part(lane: $0.key, track: $0.value, from: -.infinity, to: .infinity) }
+    /// From `from` on, the song goes at this speed.
+    public struct Pace: Hashable, Sendable {
+        public var from: Double
+        public var tempo: Double
     }
 
-    /// Steps that arrive one after another, `spacing` beats apart.
-    public init(steps: [Step], from start: Double, spacing: Double) {
-        for index in steps.indices {
-            change(to: Song.fold(steps.prefix(index + 1)), at: start + Double(index) * spacing)
+    public private(set) var parts: [Part] = []
+    public private(set) var paces = [Pace(from: -.infinity, tempo: Song.defaultTempo)]
+
+    public init(tempo: Double = Song.defaultTempo) {
+        paces = [Pace(from: -.infinity, tempo: tempo)]
+    }
+
+    /// The whole song, playing for as long as anyone can remember.
+    public init(always song: Song) {
+        parts = song.tracks.map { Part(lane: $0.key, track: $0.value, from: -.infinity, to: .infinity) }
+        paces = [Pace(from: -.infinity, tempo: song.tempo)]
+    }
+
+    /// A session told from the start: its steps arrive one after another, `spacing` beats apart.
+    public init(_ session: Session, from start: Double, spacing: Double) {
+        paces = [Pace(from: -.infinity, tempo: session.song(after: 1).tempo)]
+        var beat = start
+        for index in session.steps.indices where session.steps[index].isOn {
+            change(to: session.song(after: index + 1), at: beat)
+            beat += spacing
         }
     }
 
     /// From `beat` on, play this song instead. Tracks that stay the same carry on untouched.
-    public mutating func change(to song: [Lane: Track], at beat: Double) {
+    public mutating func change(to song: Song, at beat: Double) {
         parts.removeAll { $0.from >= beat }
         for lane in Lane.allCases {
-            let playing = parts.lastIndex { $0.lane == lane && $0.to > beat }
+            let playing = parts.lastIndex { $0.lane == lane && $0.to >= beat }
             if let playing {
-                if parts[playing].track == song[lane] {
+                if parts[playing].track == song.tracks[lane] {
                     parts[playing].to = .infinity
                     continue
                 }
                 parts[playing].to = beat
             }
-            if let track = song[lane] {
+            if let track = song.tracks[lane] {
                 parts.append(Part(lane: lane, track: track, from: beat, to: .infinity))
             }
         }
+        paces.removeAll { $0.from >= beat }
+        if paces.last?.tempo != song.tempo { paces.append(Pace(from: paces.isEmpty ? -.infinity : beat, tempo: song.tempo)) }
+    }
+
+    /// Forgets what can no longer be heard or seen, so a long evening doesn't slow the song down.
+    public mutating func forget(before beat: Double) {
+        parts.removeAll { $0.to < beat }
+        let current = paces.lastIndex { $0.from <= beat } ?? 0
+        paces.removeFirst(current)
     }
 
     /// The tracks heard at one moment.
-    public func song(at beat: Double) -> [Lane: Track] {
+    public func tracks(at beat: Double) -> [Lane: Track] {
         parts.reduce(into: [:]) { if $1.from <= beat, beat < $1.to { $0[$1.lane] = $1.track } }
     }
 

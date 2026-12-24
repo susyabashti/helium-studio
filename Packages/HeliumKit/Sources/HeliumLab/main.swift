@@ -72,9 +72,9 @@ extension SIMD2<Double> {
     var cgSize: CGSize { CGSize(width: x, height: y) }
 }
 
-let session = Arrangement(steps: DiscoSession.steps, from: 0, spacing: Song.beats)
-let finished = Arrangement(always: Song.fold(DiscoSession.steps))
-let beatsPerFrame = Song.tempo / 60 / Rehearsal.rate
+let session = Arrangement(DiscoSession.session, from: 0, spacing: Song.beats)
+let finished = Arrangement(always: DiscoSession.session.song)
+let beatsPerFrame = Song.defaultTempo / 60 / Rehearsal.rate
 
 switch arguments.first {
 case "frames":
@@ -120,7 +120,7 @@ case "speed":
 
 case "sound":
     guard arguments.count > 1 else { fail("Which file?") }
-    let beats = arguments.count > 2 ? number(2) : Double(DiscoSession.steps.count + 1) * Song.beats
+    let beats = arguments.count > 2 ? number(2) : Double(DiscoSession.session.steps.count + 1) * Song.beats
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:

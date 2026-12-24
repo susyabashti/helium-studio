@@ -8,9 +8,12 @@ struct TrackState {
     var track: Track
     /// The beat these notes arrived on. The needle writes them from there.
     var arrival: Double
-    /// Seconds since then, and since the instrument last changed.
+    /// Seconds since then.
     var age: Double
-    var instrumentAge: Double
+    /// Seconds since a turning speaker was switched on, if there is one.
+    var turning: Double?
+    /// How the lane looks with these notes in it.
+    var look: LaneLook
     /// The notes that were here before, until the needle has written over them.
     var previous: [Note]?
     /// 0 is gone and 1 is here. A new lane fades in while its ring grows out of the middle.
@@ -27,13 +30,17 @@ struct TrackState {
         while appeared > 0, parts[appeared - 1].to == parts[appeared].from { appeared -= 1 }
         var written = last
         while written > appeared, parts[written - 1].track.notes == part.track.notes { written -= 1 }
+        let turns = { (part: Arrangement.Part) in part.track.amount(of: .rotary) > 0.05 }
+        var turned = last
+        while turned > appeared, turns(parts[turned - 1]) { turned -= 1 }
 
         let seconds = { (beat: Double) in (moment.beat - beat) / moment.beatsPerSecond }
         self.lane = lane
         track = part.track
         arrival = parts[written].from
         age = seconds(arrival)
-        instrumentAge = seconds(part.from)
+        turning = turns(part) ? seconds(parts[turned].from) : nil
+        look = lane.look.fitting(part.track.notes)
         growth = 1 - exp(-3.4 * seconds(parts[appeared].from))
         presence = 1 - exp(-5 * (min(moment.beat, part.to) - parts[appeared].from) / moment.beatsPerSecond)
         if part.to <= moment.beat { presence *= exp(-4 * seconds(part.to)) }

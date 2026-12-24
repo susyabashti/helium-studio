@@ -1,94 +1,52 @@
-// A session is a list of steps. Each step is something a person said and the change that was made.
-// The song is never edited in place: it is the result of folding the steps, so undo is "leave one out".
-
-/// The tracks, outermost ring first.
-public enum Lane: Int, CaseIterable, Codable, Sendable {
-    case drums, bass, chords, piano, tambourine, arpeggiator, lead
-
-    public var name: String {
-        switch self {
-        case .drums: "Drums"
-        case .bass: "Bass"
-        case .chords: "Chords"
-        case .piano: "Piano"
-        case .tambourine: "Tambourine"
-        case .arpeggiator: "Arpeggiator"
-        case .lead: "Lead"
-        }
-    }
-}
-
-/// The instruments the sound engine can play.
-public enum Voice: Int, Codable, Sendable {
-    case kit, synth, organ, bass, piano, tambourine, arpeggiator, lead
-}
-
-public enum Drum: Int, Codable, Sendable {
-    case kick = 1, clap, hat
-}
-
-public struct Note: Hashable, Codable, Sendable {
-    /// Beats from the start of the loop.
-    public var beat: Double
-    public var length: Double
-    /// MIDI note number.
-    public var pitch: Int
-    public var velocity: Double
-    public var drum: Drum?
-    /// Where to draw it, in rows from the middle of its track. Notes without one are drawn by pitch.
-    public var row: Double?
-
-    public init(beat: Double, length: Double, pitch: Int, velocity: Double = 1, drum: Drum? = nil, row: Double? = nil) {
-        self.beat = beat
-        self.length = length
-        self.pitch = pitch
-        self.velocity = velocity
-        self.drum = drum
-        self.row = row
-    }
-}
-
-public struct Track: Hashable, Codable, Sendable {
-    public var instrument: String
-    public var voice: Voice
-    public var notes: [Note]
-
-    public init(instrument: String, voice: Voice, notes: [Note]) {
-        self.instrument = instrument
-        self.voice = voice
-        self.notes = notes
-    }
-}
-
-public struct Step: Identifiable, Hashable, Codable, Sendable {
-    public var id: String
-    /// The words that asked for it.
-    public var said: String
-    /// What changed, in a few words.
-    public var did: String
-    public var tracks: [Lane: Track]
-    public var removed: Set<Lane>
-
-    public init(id: String, said: String, did: String, tracks: [Lane: Track] = [:], removed: Set<Lane> = []) {
-        self.id = id
-        self.said = said
-        self.did = did
-        self.tracks = tracks
-        self.removed = removed
-    }
-}
-
-public enum Song {
+/// What is heard: the tracks, the speed and the chords.
+///
+/// Nobody edits a song in place. It is the result of applying a session's steps one after another.
+public struct Song: Hashable, Sendable {
     /// The loop is four bars of four beats.
     public static let beats = 16.0
     public static let beatsPerBar = 4.0
-    public static let tempo = 122.0
+    public static let defaultTempo = 122.0
+    public static let tempos = 40.0...240.0
 
-    /// The tracks that result from a list of steps.
-    public static func fold(_ steps: some Sequence<Step>) -> [Lane: Track] {
-        steps.reduce(into: [:]) { song, step in
-            for lane in step.removed { song[lane] = nil }
-            song.merge(step.tracks) { $1 }
+    /// Beats per minute.
+    public var tempo = defaultTempo
+    public var chords: [Chord] = []
+    public var tracks: [Lane: Track] = [:]
+
+    public init() {}
+
+    /// Changes to a track that isn't there do nothing, so any step can be left out.
+    public mutating func apply(_ change: Change) {
+        switch change {
+        case .add(let lane, let track): tracks[lane] = track
+        case .remove(let lane): tracks[lane] = nil
+        case .instrument(let lane, let instrument): tracks[lane]?.instrument = instrument
+        case .timbre(let lane, let timbre): tracks[lane]?.timbre = timbre
+        case .write(let lane, let notes, let from, let to):
+            tracks[lane]?.notes.removeAll { $0.beat >= from && $0.beat < to }
+            tracks[lane]?.notes += notes
+        case .effect(let lane, let effect, let amount): tracks[lane]?.effects[effect] = amount
+        case .level(let lane, let level): tracks[lane]?.mix.level = level
+        case .pan(let lane, let pan): tracks[lane]?.mix.pan = pan
+        case .mute(let lane, let isMuted): tracks[lane]?.mix.isMuted = isMuted
+        case .tempo(let tempo): self.tempo = tempo
+        case .chords(let chords): self.chords = chords
         }
     }
+}
+
+/// The smallest things that can happen to a song.
+public enum Change: Hashable, Codable, Sendable {
+    case add(Lane, Track)
+    case remove(Lane)
+    case instrument(Lane, Instrument)
+    case timbre(Lane, Timbre)
+    /// Puts notes in the place of those that start between two beats. An empty range only adds.
+    case write(Lane, [Note], from: Double, to: Double)
+    case effect(Lane, Effect, Double)
+    case level(Lane, Double)
+    case pan(Lane, Double)
+    case mute(Lane, Bool)
+    case tempo(Double)
+    case chords([Chord])
 }

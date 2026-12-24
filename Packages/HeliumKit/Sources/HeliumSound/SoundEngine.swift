@@ -43,7 +43,6 @@ public final class SoundEngine {
     }
 
     public func setArrangement(_ arrangement: Arrangement) { synth.setArrangement(arrangement) }
-    public func setTempo(_ beatsPerMinute: Double) { synth.setTempo(beatsPerMinute) }
     public func setLevel(_ level: Double, of lane: Lane) { synth.setLevel(level, of: lane) }
     public func setVolume(_ volume: Double) { synth.setVolume(volume) }
     public func seek(to beat: Double) { synth.seek(to: beat) }

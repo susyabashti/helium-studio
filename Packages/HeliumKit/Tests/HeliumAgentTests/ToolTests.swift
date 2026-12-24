@@ -1,0 +1,189 @@
+import Foundation
+@testable import HeliumAgent
+import HeliumSong
+import Testing
+
+/// A session without an app around it.
+@MainActor
+final class TestDesk: Desk {
+    var session = Session(title: "Test")
+    var moment = Moment(beat: 1, beatsPerSecond: 2, isPlaying: true)
+    var silenced: Set<Lane> = []
+    var landing: Double { Arrangement.nextBar(after: moment.beat) }
+
+    func add(did: String, _ changes: [Change]) -> Step { session.add(did: did, changes) }
+    func setStep(_ id: Step.ID, isOn: Bool) { session.setStep(id, isOn: isOn) }
+    func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
+    func play() { moment.isPlaying = true }
+    func pause() { moment.isPlaying = false }
+    func startOver() { moment.beat = 0 }
+
+    @discardableResult
+    func call(_ tool: String, _ arguments: String = "{}") -> ToolAnswer { Tools.run(ToolCall(tool: tool, arguments: arguments), on: self) }
+}
+
+@MainActor
+struct ToolTests {
+    let desk = TestDesk()
+
+    private func succeed(_ tool: String, _ arguments: String, _ location: SourceLocation = #_sourceLocation) -> String {
+        let answer = desk.call(tool, arguments)
+        #expect(!answer.isError, "\(answer.text)", sourceLocation: location)
+        return answer.text
+    }
+
+    private func refuse(_ tool: String, _ arguments: String, _ words: String, _ location: SourceLocation = #_sourceLocation) {
+        let steps = desk.session.steps, answer = desk.call(tool, arguments)
+        #expect(answer.isError && answer.text.contains(words), "\(answer.text)", sourceLocation: location)
+        #expect(desk.session.steps == steps, "A refused call changes nothing", sourceLocation: location)
+    }
+
+    @Test func aSongIsBuiltFromNothing() throws {
+        let drums = succeed("track_add", """
+            {"name":"Drums","instrument":"disco kit","repeat_every":4,"caption":"Four on the floor",
+             "notes":[{"pitches":["kick"],"beats":[0,1,2,3]},{"pitches":["clap"],"beats":[1,3],"velocity":0.7},{"pitches":["open hat"],"beats":[0.5,1.5,2.5,3.5]}]}
+            """)
+        #expect(drums == "Step 1: added Drums, disco kit, 40 notes. It is heard from the next bar on, in 1.5 seconds.")
+        #expect(desk.session.steps.first?.did == "Four on the floor")
+        #expect(succeed("chords_set", #"{"chords":[{"name":"Dm7","beats":8},{"name":"Fmaj7","beats":4},{"name":"G","beats":4}]}"#).contains("the chords are Dm7, Fmaj7, G"))
+        #expect(succeed("track_add", #"{"name":"Bass","instrument":"Analog-Bass","notes":[{"pitches":["D2"],"beats":[0,2],"length":0.5}],"repeat_every":4}"#).contains("8 notes"))
+        #expect(succeed("effect_set", #"{"track":"bass","effect":"drive","amount":0.4}"#).contains("from 0 to 0.4"))
+        #expect(succeed("mix_set", #"{"track":"Bass","level":-3,"pan":0.2}"#).contains("from 0 to -3 dB, and Bass is panned to 0.2"))
+        #expect(succeed("tempo_set", #"{"bpm":118}"#).contains("122 to 118"))
+
+        let song = desk.session.song
+        #expect(song.tempo == 118)
+        #expect(song.tracks[.bass]?.mix == Mix(level: -3, pan: 0.2))
+        #expect(song.tracks[.drums]?.notes.filter { $0.drum == .kick }.count == 16)
+        #expect(song.tracks[.chords]?.notes == Chord.notes(song.chords))
+    }
+
+    @Test func theSessionReadsBackWhatWasWritten() throws {
+        desk.session = DiscoSession.session
+        let summary = succeed("session_get", "{}")
+        #expect(summary.contains("“Disco in D minor”, 122 BPM, playing"))
+        #expect(summary.contains("Dm7 for 8 beats"))
+        #expect(summary.contains("- Chords: organ; 12 notes; D3 to G4; reverb 0.22, phaser 1, rotary 1, pump 0.6"))
+        #expect(summary.contains("4. Bass walks between the chords"))
+        #expect(!summary.contains("notes: ["))
+
+        // Every track survives being read and written again.
+        for (lane, track) in desk.session.song.tracks {
+            let list = try JSONDecoder().decode([JSON].self, from: Data("[\(NoteList.write(track.notes, for: track.instrument))]".utf8))
+            let notes = try NoteList.read(list, for: track.instrument, repeatEvery: nil)
+            let bare = { (notes: [Note]) in Set(notes.map { [$0.beat, $0.length, Double($0.pitch), $0.velocity, Double($0.drum?.rawValue ?? 0)] }) }
+            #expect(bare(notes).count == track.notes.count && bare(notes).subtracting(bare(track.notes)).allSatisfy { note in
+                track.notes.contains { abs($0.beat - note[0]) < 0.001 && abs($0.length - note[1]) < 0.001 && $0.pitch == Int(note[2]) }
+            }, "\(lane)")
+        }
+        #expect(succeed("session_get", #"{"track":"piano"}"#).contains(#"{"beats":[0,4],"pitches":["A4","C5","D5","F5"],"length":0.34,"velocity":1}"#))
+    }
+
+    @Test func refusalsSayWhatToDo() {
+        desk.session = DiscoSession.session
+        refuse("effect_set", #"{"track":"keys","effect":"echo","amount":0.4}"#, "There is no track called keys. The tracks are Drums, Bass, Chords, Piano, Tambourine, Arpeggiator and Lead.")
+        refuse("effect_set", #"{"track":"piano","effect":"leslie","amount":0.4}"#, "Choose from: reverb, echo")
+        refuse("effect_set", #"{"track":"piano","effect":"echo","amount":4}"#, "from 0 to 1")
+        refuse("track_add", #"{"name":"Strings","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#, "All 7 rings are taken")
+        refuse("track_add", #"{"name":"Bass","instrument":"sub bass","notes":[]}"#, "already")
+        refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D2"],"beats":[16]}]}"#, "up to, but not including, 16")
+        refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D"],"beats":[0]}]}"#, "with its octave")
+        refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D2"],"beats":[5]}],"repeat_every":4}"#, "With repeat_every 4")
+        refuse("notes_write", #"{"track":"Drums","notes":[{"pitches":["gong"],"beats":[0]}]}"#, "The kit has kick, snare")
+        refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D2"],"beats":[2]}],"from":8,"to":12}"#, "outside beats 8 to 12")
+        refuse("chords_set", #"{"chords":[{"name":"Dm7","beats":16},{"name":"G","beats":16}]}"#, "last 32 beats")
+        refuse("chords_set", #"{"chords":[{"name":"Hm7","beats":4}]}"#, "not a chord")
+        refuse("track_update", #"{"track":"Drums","instrument":"organ"}"#, "mean nothing to organ")
+        refuse("track_update", #"{"track":"Bass"}"#, "Say what to change")
+        refuse("undo", #"{"step":40}"#, "The steps go from 1 to 8")
+        refuse("drums_please", "{}", "The tools are: session_get")
+        refuse("tempo_set", "fast", "one JSON object")
+    }
+
+    @Test func agentsMayBeSloppy() {
+        desk.session = DiscoSession.session
+        _ = succeed("notes_write", #"{"track":"the bass","notes":"[{\"pitch\":38,\"beat\":0,\"velocity\":100}]","caption":null}"#)
+        #expect(desk.session.song.tracks[.bass]?.notes == [Note(beat: 0, length: 0.25, pitch: 38, velocity: 100 / 127)])
+        _ = succeed("mix_set", #"{"track":"house piano","level":"-6","mute":"false"}"#)
+        #expect(desk.session.song.tracks[.piano]?.mix.level == -6)
+        #expect(desk.session.steps.last?.did == "Piano is quieter")
+        _ = succeed("notes_write", #"{"track":"tambourine","notes":[{"beats":[0,1]}]}"#)
+        #expect(desk.session.song.tracks[.tambourine]?.notes.count == 2)
+    }
+
+    @Test func undoTakesTheLastStepAndCanPutItBack() {
+        desk.session = DiscoSession.session
+        #expect(succeed("undo", "{}").contains("Step 8, “Added the lead line”, is off"))
+        #expect(succeed("undo", "{}").contains("Step 7"))
+        #expect(desk.session.song.tracks.count == 5)
+        #expect(succeed("undo", #"{"on":true}"#).contains("Step 8, “Added the lead line”, is back"))
+        #expect(succeed("undo", #"{"step":4}"#).contains("Bass walks"))
+        #expect(succeed("undo", #"{"step":4}"#).contains("off already"))
+    }
+
+    @Test func soloMutesTheOthers() {
+        desk.session = DiscoSession.session
+        _ = succeed("mix_set", #"{"track":"bass","solo":true}"#)
+        #expect(desk.session.song.tracks.filter { !$0.value.mix.isMuted }.map(\.key) == [.bass])
+        _ = succeed("mix_set", #"{"track":"bass","solo":false}"#)
+        #expect(desk.session.song.tracks.allSatisfy { !$0.value.mix.isMuted })
+    }
+
+    @Test func newInstrumentsFindARing() {
+        for (name, instrument, lane) in [("Pad", "warm pad", Lane.chords), ("Keys", "electric piano", .piano), ("Strings", "strings", .arpeggiator), ("Deep", "sub bass", .bass), ("Bells", "bell", .drums), ("Voice", "soft lead", .lead), ("Shaker", "shaker", .tambourine)] {
+            _ = succeed("track_add", #"{"name":"\#(name)","instrument":"\#(instrument)","notes":[{"pitches":["C4"],"beats":[0]}]}"#)
+            #expect(desk.session.song.tracks[lane]?.name == name)
+        }
+    }
+
+    @Test func everyToolHasASchemaThatIsValidJSON() throws {
+        for tool in Tools.all {
+            let schema = try #require(try JSONSerialization.jsonObject(with: Data(tool.schema.utf8)) as? [String: Any], "\(tool.name)")
+            let properties = try #require(schema["properties"] as? [String: Any]), required = try #require(schema["required"] as? [String])
+            #expect(required.allSatisfy { properties[$0] != nil })
+            #expect(!desk.call(tool.name).text.contains("There is no tool"))
+        }
+    }
+
+    @Test func aNewSongIsEmpty() {
+        desk.session = DiscoSession.session
+        #expect(succeed("session_new", #"{"title":"Night drive","bpm":96}"#).contains("“Disco in D minor” is kept"))
+        #expect(desk.session.song.tempo == 96)
+        #expect(succeed("session_get", "{}").contains("There are no tracks yet."))
+        refuse("track_remove", #"{"track":"bass"}"#, "There are no tracks yet")
+    }
+
+    @Test func pausedSongsSaySo() {
+        desk.session = DiscoSession.session
+        desk.pause()
+        #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("paused"))
+    }
+}
+
+struct BridgeTests {
+    private let path = NSTemporaryDirectory() + "helium-\(UInt32.random(in: 0...UInt32.max)).sock"
+
+    @Test func callsReachTheAppAndAnswersComeBack() async throws {
+        let server = try BridgeServer(path: path) { call in ToolAnswer("\(call.agent ?? "?") asked for \(call.tool) with \(call.arguments)") }
+        let answers = try await withThrowingTaskGroup(of: ToolAnswer.self) { group in
+            for index in 0..<20 { group.addTask { try await Bridge.send(ToolCall(tool: "undo", arguments: "{\"step\":\(index)}\n", agent: "test"), to: path) } }
+            return try await group.reduce(into: []) { $0.append($1.text) }
+        }
+        #expect(Set(answers) == Set((0..<20).map { "test asked for undo with {\"step\":\($0)}\n" }))
+        server.stop()
+        await #expect(throws: Bridge.Failure.self) { try await Bridge.send(ToolCall(tool: "undo", arguments: "{}"), to: path) }
+    }
+
+    @Test func onlyOneAppListens() throws {
+        let server = try BridgeServer(path: path) { _ in ToolAnswer("") }
+        #expect(throws: Bridge.Failure.self) { _ = try BridgeServer(path: path) { _ in ToolAnswer("") } }
+        server.stop()
+    }
+
+    @Test func aSocketLeftBehindIsReplaced() async throws {
+        try Data().write(to: URL(fileURLWithPath: path))
+        let server = try BridgeServer(path: path) { _ in ToolAnswer("here") }
+        #expect(try await Bridge.send(ToolCall(tool: "undo", arguments: "{}"), to: path) == ToolAnswer("here"))
+        server.stop()
+    }
+}
