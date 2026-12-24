@@ -18,7 +18,7 @@ struct HeliumStudioApp: App {
 }
 
 struct StudioCommands: Commands {
-    let studio: Studio
+    @Bindable var studio: Studio
 
     var body: some Commands {
         CommandMenu("Song") {
@@ -29,6 +29,9 @@ struct StudioCommands: Commands {
                 .disabled(studio.isComplete)
             Button("Start Over") { studio.startOver() }
                 .keyboardShortcut("r")
+            Divider()
+            Toggle("Sound", isOn: $studio.isSoundOn)
+                .keyboardShortcut("s", modifiers: [.command, .shift])
         }
         CommandMenu("Tracks") {
             ForEach(Lane.allCases, id: \.self) { lane in

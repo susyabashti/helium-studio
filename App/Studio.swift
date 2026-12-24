@@ -1,3 +1,4 @@
+import Foundation
 import HeliumSong
 import HeliumSound
 import HeliumStage
@@ -15,6 +16,14 @@ final class Studio {
     /// What the stage should show.
     private(set) var stage = StageInput()
 
+    /// Remembered between launches. The picture carries on without sound.
+    var isSoundOn = !UserDefaults.standard.bool(forKey: "isSoundOff") {
+        didSet {
+            UserDefaults.standard.set(!isSoundOn, forKey: "isSoundOff")
+            sound.setVolume(isSoundOn ? 1 : 0)
+        }
+    }
+
     let clock: SongClock
     private let sound = SoundEngine()
     private let steps = DiscoSession.steps
@@ -29,7 +38,9 @@ final class Studio {
     init() {
         clock = sound.clock
         sound.setTempo(Song.tempo)
+        sound.setVolume(isSoundOn ? 1 : 0)
         stage.arrangement = Arrangement(always: Song.fold(steps))
+        if UserDefaults.standard.bool(forKey: "playOnLaunch") { startOver() }
     }
 
     // MARK: - Playing

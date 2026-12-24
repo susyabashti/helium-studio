@@ -90,7 +90,7 @@ public:
 
 private:
     static constexpr float kThreshold = -9, kKnee = 6, kRatio = 14, kMakeUp = .4f;
-    static float soften(float x) { const float a = std::abs(x); return a < .78f ? x : std::copysign(.78f + .11f * std::tanh((a - .78f) / .11f), x); }
+    static float soften(float x) { const float a = std::abs(x); return a < .70f ? x : std::copysign(.70f + .13f * std::tanh((a - .70f) / .13f), x); }
     int ahead_; Delay left_, right_; float attack_, release_, cut_ = 0;
 };
 

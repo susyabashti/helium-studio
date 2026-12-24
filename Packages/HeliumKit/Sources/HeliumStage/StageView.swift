@@ -180,9 +180,10 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
         let input = input.withLock { $0 }, seconds = last.map { shown - $0 } ?? 0
         last = shown
-        director.update(input, clock: clock(shown), seconds: seconds, size: [Double(texture.width), Double(texture.height)])
+        let moment = clock(shown)
+        director.update(input, clock: moment, seconds: seconds, size: [Double(texture.width), Double(texture.height)])
         renderer.draw(director.frame, to: texture, presenting: update.drawable)
-        pace.add(interval: seconds, processor: CACurrentMediaTime() - start, graphics: renderer.lastGPUTime)
+        pace.add(interval: seconds, processor: CACurrentMediaTime() - start, graphics: renderer.lastGPUTime, beat: moment.beat)
     }
 }
 
@@ -190,19 +191,19 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
 /// `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`.
 private struct Pace {
     private static let log = Logger(subsystem: "HeliumStudio", category: "pace")
-    private var frames = 0, elapsed = 0.0, longest = 0.0, processor = 0.0, graphics = 0.0
+    private var intervals: [Double] = [], processor: [Double] = [], graphics: [Double] = []
 
-    mutating func add(interval: Double, processor: Double, graphics: Double) {
-        frames += 1
-        elapsed += interval
-        longest = max(longest, interval)
-        self.processor = max(self.processor, processor)
-        self.graphics = max(self.graphics, graphics)
+    mutating func add(interval: Double, processor: Double, graphics: Double, beat: Double) {
+        intervals.append(interval)
+        self.processor.append(processor)
+        self.graphics.append(graphics)
+        let elapsed = intervals.reduce(0, +)
         guard elapsed >= 1 else { return }
-        let line = String(
-            format: "%.1f pictures a second, longest gap %.1f ms, processor up to %.2f ms, graphics up to %.2f ms",
-            Double(frames) / elapsed, longest * 1000, self.processor * 1000, self.graphics * 1000
-        )
+        func summary(_ times: [Double]) -> String {
+            String(format: "%.2f ms, at most %.2f", times.sorted()[times.count / 2] * 1000, (times.max() ?? 0) * 1000)
+        }
+        let line = String(format: "beat %.2f, %.1f pictures a second, ", beat, Double(intervals.count) / elapsed)
+            + "gap \(summary(intervals)), processor \(summary(self.processor)), graphics \(summary(self.graphics))"
         Self.log.debug("\(line, privacy: .public)")
         self = Pace()
     }

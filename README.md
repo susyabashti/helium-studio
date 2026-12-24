@@ -26,10 +26,13 @@ Open `HeliumStudio.xcodeproj` and press Run.
 | ⌘R | Start over |
 | ⌘1 to ⌘7 | Mute a track, or bring it back |
 | ⌘0 | Hear all tracks |
+| ⇧⌘S | Turn the sound off or on |
 
 Drag the ring to turn it.
 
 The app itself is small. The song, the sound and the 3D stage live in `Packages/HeliumKit`, and `helium-lab` in there draws pictures and renders sound to files without opening a window.
+
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`.
 
 ## Try the design preview
 
