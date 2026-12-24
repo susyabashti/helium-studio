@@ -32,6 +32,7 @@ The strip above the timeline is all there is to see of the rest. Each section is
 - Either one section goes round, or the song plays on. The Loop button says which. A new song loops, because that is how people write. An open track keeps its section going round until you close it, or the next one would take it out of your hands.
 - When the song goes on to the next section, its notes come into view at the far side of the ring and reach the needle on the beat. When you go somewhere else in a loop, the ring turns over to it on the next bar. A song that plays on begins there at once.
 - A click on the ruler moves the needle within the four bars that play. It finds everything as it is now, also what has only just changed, so you can listen to a change from the start.
+- Take out the section that plays, and the next one follows on the next bar. If it was the last one, the song is over then.
 - A track that has nothing to play in a section stays where it is, in the half dark. Rings only move when a track joins or leaves the song.
 - A track sounds the same in every section. What it plays may differ. That is how a band works, and it keeps the mix in one place.
 

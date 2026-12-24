@@ -118,9 +118,12 @@ public struct Course: Sendable {
     /// Moves the needle to a beat of the round that plays, and answers with the beat that it has to be put on. It finds everything as
     /// it is now, as if the round had begun like that. Nobody goes back to hear once more what they have just changed.
     public mutating func jump(to beat: Double, at now: Double) -> Double {
-        let round = Self.round(at: now)
+        follow(to: now)
+        let round = Self.round(at: now), beats = form.beats(of: turn)
         if isUnderWay, !isTelling {
-            start -= max(since - round, 0)
+            // The present turn plays in this round, whether it is still on its way or the song has just come to its end.
+            let first = isLooping ? since : max(since, round + Song.beats - (beats.upperBound - beats.lowerBound))
+            start = min(first, round) - beats.lowerBound
             // In the very first round, the needle would write all of the notes once more.
             if round == 0 { arrangement = Arrangement(always: section.loop) }
             arrival = -.infinity
@@ -169,6 +172,8 @@ public struct Course: Sendable {
             if begin > began { arrival = max(arrival, begin) }
             start = begin - beats.lowerBound
         }
+        // If the song was over, whatever comes after its end now begins there.
+        if beat >= arrangement.end { arrival = max(arrival, beat) }
         ending = nil
         layOut(at: beat, isEdit: isEdit)
     }

@@ -179,6 +179,8 @@ struct CourseTests {
         // The needle alone changes nothing.
         let before = course.arrangement
         #expect(course.jump(to: 12, at: 34) == 44 && course.jump(to: 0, at: 44) == 32 && course.arrangement == before)
+        // The last notes of the song still ring. The needle goes back to where they were played.
+        #expect(course.isOver(at: 113) && course.jump(to: 3, at: 113) == 115 && course.turn == 4 && heard(course, 95, 112, 127, 128) == [2, 2, 2, nil] && !course.isOver(at: 115))
         // While the session is being told, the next step has to wait for its turn.
         course = Course(DiscoSession.session.form)
         course.tell(DiscoSession.session)
@@ -260,6 +262,17 @@ struct CourseTests {
         course.change(to: form, at: 95, isEdit: true)
         course.follow(to: 95)
         #expect(course.turn == 4 && heard(course, 95, 111, 112) == [2, 2, nil] && course.passed(at: 95) == 15)
+        // What is added in the last echo begins on the next bar, whatever is changed before that.
+        course = begun(isLooping: false)
+        course.follow(to: 113)
+        var longer = form
+        longer.apply(.order(form.order + [.init(bridge)]))
+        course.change(to: longer, at: 116)
+        course.change(to: longer, at: 114, isEdit: true)
+        #expect(heard(course, 111, 112, 115, 116, 127, 128) == [2, nil, nil, 3, 3, nil])
+        // Whoever moves the needle before the song is over wants to hear more. That is the one that comes last by now.
+        course = without(4, now: 90, at: 92)
+        #expect(course.jump(to: 5, at: 91) == 85 && course.turn == 3 && heard(course, 79, 80, 95, 96) == [3, 3, 3, nil])
         // Whoever stays with a section stays with it, as long as it is somewhere in the song.
         var loop = begun(isLooping: true), new = form
         for change in form.removing(0) { new.apply(change) }
