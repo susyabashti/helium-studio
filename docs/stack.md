@@ -1,0 +1,91 @@
+# Technology stack
+
+Status: proposed, waiting for review. Nothing here has been built or measured on a Mac yet.
+
+Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
+
+macOS already has on-device speech recognition, echo cancellation, glass controls and HDR output, so Helium uses Apple's versions of those. That leaves two outside pieces: the official MCP library for Swift and a small open pitch model for humming.
+
+## Open decisions
+
+| Decision | Recommended | What the other way means |
+| --- | --- | --- |
+| Oldest macOS it runs on | macOS 26 Tahoe. Anything that needs macOS 27 switches on when it is there. | Going lower means replacing Apple's speech recognition and drawing the glass controls by hand. |
+| How people get the app | A direct download that Apple has checked and signed off (notarised). This needs an Apple Developer account. | The Mac App Store requires a sandbox, and [Apple gives sandboxed apps no way to run tools the user installed](https://developer.apple.com/forums/thread/746478). Helium could then not start an agent. |
+| How people usually reach their agent | Helium starts it. You pick Claude, Codex or Gemini CLI once, then only speak. | You keep the agent open in its own window and ask it there. Both ways will work, so this only sets what the app opens with. |
+| Where it gets built and tested | GitHub's Mac machines on every push, and a real Mac for looking and listening. | GitHub alone can't show the stage on a real display or test a microphone. One Mac alone has to be awake for every build. |
+
+GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/). They cost [$0.062 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) for a private repository once the monthly allowance is used, and are [free for a public one](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+
+## The parts
+
+| Part | Choice | Why | Ruled out |
+| --- | --- | --- | --- |
+| App and windows | Swift 6.4, SwiftUI with AppKit windows | Real glass controls, and full control over a separate window for the projector | Electron and any other web view |
+| 3D stage | Our own renderer on Metal 4 | It controls every pixel of the glass, light and black water, and [works on every Mac since the M1](https://developer.apple.com/videos/play/wwdc2025/205/?time=1046) | SceneKit, which [Apple has deprecated](https://developer.apple.com/videos/play/wwdc2025/288?time=303). RealityKit and game engines give less control over light and timing |
+| Sound | Our own instruments and effects in C++, running inside Apple's AVAudioEngine | Sound never waits for the interface, and Audio Unit plug-ins can be added later | JUCE, which brings its own interface toolkit and [paid tiers above $20,000 a year](https://forum.juce.com/t/juce-8-is-available-now/61809) |
+| Speech | Apple's SpeechAnalyzer | Audio stays on the Mac. One published test measured [2.12% word errors, against 3.74% for Whisper Small](https://rohitraj.tech/notes/apple-speechanalyzer-vs-whisper-on-device-stt-2026) | Whisper and cloud speech |
+| Humming | The SwiftF0 pitch model, run with Core ML | Tiny and open: [14,386 parameters, MIT licence](https://pypi.org/project/swift-f0/). Its published version ran [about 42 times faster than CREPE](https://arxiv.org/html/2508.18440v1) without a GPU | CREPE and cloud services |
+| Hearing you over the music | Apple's voice processing | It [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/) | Requiring headphones |
+| Tools for agents | MCP, with the [official Swift library 1.0](https://blog.modelcontextprotocol.io/posts/swift-sdk-tier-1/) | Supports the current MCP version over local and HTTP connections | Writing the protocol by hand |
+| Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Gemini CLI, Cursor and Claude | A separate integration for each agent |
+| Songs | A `.helium` document holding the list of steps and your recordings | Any step can be switched off later, and songs open from Finder | A database |
+
+## How any agent plays it
+
+An agent can reach the song two ways, and both use the same [tools](mcp-tools.md).
+
+```mermaid
+flowchart LR
+  you([You]) -- speak or hum --> listening
+  subgraph helium [Helium Studio, on your Mac]
+    listening[Listening: words and notes]
+    mcp[MCP server: 13 tools]
+    song[Song: a list of steps]
+    stage[Sound and 3D stage]
+    mcp --> song --> stage
+  end
+  listening -- your sentence, over ACP --> agent[Your agent]
+  agent -- calls tools, over MCP --> mcp
+  you -. or ask the agent in its own window .-> agent
+```
+
+**Voice first.** Helium starts your agent over ACP, [hands it Helium's tools](https://agentclientprotocol.com/protocol/session-setup.md) and sends it each sentence you say. MCP alone can't do this, because an MCP server [only answers an agent and never starts one](https://blog.cloudflare.com/mcp-v2).
+
+**Agent first.** You add Helium to an agent you already use and ask for music there. If you want to speak, the agent calls `voice_next`, which waits for your next sentence.
+
+Short commands such as "mute the drums" run on the Mac at once, with no agent involved.
+
+## Performance targets
+
+None of these has been measured yet.
+
+| What | Target |
+| --- | --- |
+| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest |
+| 3D stage on a projector | 60 frames a second at the projector's own resolution |
+| Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs |
+| First word on screen | Within 300 milliseconds of you saying it |
+| Short commands | Heard on the next bar |
+| Paused in the background | Close to 0% processor use |
+
+## Risks
+
+| Risk | Way around it |
+| --- | --- |
+| Apple's echo cancellation takes over the speakers as well as the microphone, and [can't be switched on while sound is running](https://developer.apple.com/videos/play/wwdc2019/510/). It may dull the music. | Give the microphone its own path, and lower the music while Space is held. |
+| Agents differ in how well they support ACP. Cursor [ignored the tools an app handed it](https://forum.cursor.com/t/acp-agent-silently-ignores-mcpservers-in-session-new/153623) until users reported it working in April. | Test each agent before listing it in the app, and keep the one-line way of adding Helium by hand. |
+| The next version of ACP is [still a draft](https://classicdba.com/generative-ai/agent-client-protocol-in-october-2026-what-acp-stabilized-what-v2-draft-adds-and-how-it-differs-from-mcp). | Build on version 1 and keep it in one small part of the app. |
+| The pitch model has to be converted to run on Core ML, which could cost accuracy. | Fall back to the simpler method in the design preview, which read all 162 test tones correctly. |
+
+## Build order
+
+Each step ends with an app you can open on a Mac.
+
+1. **The ring and the sound.** You can play the disco track and watch it.
+2. **The MCP server and its tools.** You can build a track by typing to Claude Code, Codex or Gemini CLI.
+3. **Voice.** Helium starts the agent, and you only speak.
+4. **Humming.** A hummed line becomes a melody.
+5. **The timeline.** You can edit by hand, switch steps off, save and open songs.
+6. **The projector.** The stage fills your wall, fitted at the corners.
+7. **Vocals.** You can record a voice, change it, and load Audio Unit plug-ins.

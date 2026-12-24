@@ -1,0 +1,10 @@
+.DS_Store
+
+# Xcode and Swift
+build/
+.build/
+DerivedData/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+*.dSYM/
