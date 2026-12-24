@@ -15,7 +15,7 @@ float body(vec2 p){ vec4 d; for(int i=0;i<4;i++) d[i]=length(p-uCell[i].xy)-uCel
   // how far its cell has come forward and how brightly it was struck.
   const FIELD = `#version 300 es
 precision highp float;
-uniform vec2 uBox,uSquash; uniform vec4 uCut[4],uDrop; uniform vec3 uVoice; uniform float uSlot; in vec2 vT; out vec4 o;
+uniform vec2 uBox,uSquash; uniform vec4 uCut[4],uDrop; uniform vec3 uVoice; uniform float uSlot,uKeep; in vec2 vT; out vec4 o;
 ${BODY}
 // One straight channel from edge to edge and two bent ones that meet it there. lo to hi is the part that is open.
 float cut(vec2 q,float lo,float hi){
@@ -29,7 +29,7 @@ void main(){
   vec4 d; float wire=9., sum=1e-9; vec2 up=vec2(0.);
   for(int i=0;i<4;i++){
     float r=uCell[i].z, c=cos(uCell[i].w), s=sin(uCell[i].w), e=length(p-uCell[i].xy)-r; vec2 q=(p-uCell[i].xy)/r; q=vec2(c*q.x+s*q.y,c*q.y-s*q.x);
-    float w=exp(-e*36.), k=cut(q,uCut[i].x,uCut[i].y)*r; d[i]=-smin(-e,k-uSlot*r*min(1.,(uCut[i].y-uCut[i].x)*5.),.05); up+=uCut[i].zw*w; sum+=w; if(e<.03) wire=min(wire,k);
+    float w=exp(-e*uKeep), k=cut(q,uCut[i].x,uCut[i].y)*r; d[i]=-smin(-e,k-uSlot*r*min(1.,(uCut[i].y-uCut[i].x)*5.),.05); up+=uCut[i].zw*w; sum+=w; if(e<.03) wire=min(wire,k);
   }
   float hole=uHole-length(p), piece=max(smin(smin(d.x,d.y,uJoin.x),smin(d.z,d.w,uJoin.y),uJoin.z),hole);
   if(uDrop.z>.004) piece=smin(piece,length(p-uDrop.xy)-uDrop.z,uDrop.w);
@@ -65,7 +65,7 @@ vec3 glass(vec3 p,vec3 rd,float px){
   vec2 g=vec2(texture(uF,uv+vec2(h.x,0.)).r-texture(uF,uv-vec2(h.x,0.)).r,texture(uF,uv+vec2(0.,h.y)).r-texture(uF,uv-vec2(0.,h.y)).r)/(4.*h*uBox); g/=max(length(g),.4);
   float z=p.z-f.b; vec2 w=max(vec2(f.r,abs(z)-uDeep)+uRound,vec2(0.)), dome=vec2(0.); float s=1e-9;
   for(int i=0;i<4;i++){ vec2 v=p.xy-uCell[i].xy; float k=pow(dot(v,v)+uMix.x,-uMix.y); dome+=v/uCell[i].z*k; s+=k; }
-  vec3 n=normalize(vec3(g*w.x+dome/s*uRound*.13*step(uHole,0.),(z<0.?-1.:1.)*w.y+1e-4)), t=tones(p.xy);
+  vec3 n=normalize(vec3(g*w.x+dome/s*uRound*.13*uGlow.z,(z<0.?-1.:1.)*w.y+1e-4)), t=tones(p.xy);
   float nv=max(-dot(n,rd),0.), fr=.04+.96*pow(1.-nv,5.); vec3 c=room(uPose*reflect(rd,n),1.3*px/uRound)*min(.6,fr*1.5);
   // Inside, every note burns as a small lamp, and the glass around it glows with its colour.
   vec3 T=refract(rd,n,1./1.44); float run=T.z<-.05?min((-uDeep-z)/T.z,1.6):1.6; vec3 m=vec3(p.xy,z), inner=tones((m+T*run*.6).xy)*uGlow.x*(1.-exp(-run*4.));
@@ -182,7 +182,7 @@ void main(){
         tones.push([...tone, mix(i < n || n === 1 ? 1 : 0, i < m || m === 1 ? 1 : 0, turn)]);
         const note = .22 + .30 * any * mix(.5, 1, live) + .75 * chord + strikes[j] * .7 * on + .6 * level * listen;
         cores.push([q[0] + q0[0] + Math.cos(spin) * orbit * loose, q[1] + q0[1] + Math.sin(spin) * orbit * loose, note * mix(1, .8, hollow), mix(.34, .30, loose) * (1 + .3 * chord) * mix(1, 1.6, hollow)]);
-        cuts.push([lo, Math.max(lo, hi * smooth(.75, 1, on)), (.10 * strikes[j] + .16 * jump[j]) * on * motion, clamp(strikes[j] * Math.max(hit, .55) + jump[j], 0, 1.6) * on]);
+        cuts.push([lo, Math.max(lo, hi * smooth(.45, 1, on)), (.10 * strikes[j] + .16 * jump[j]) * on * motion, clamp(strikes[j] * Math.max(hit, .55) + jump[j], 0, 1.6) * on]);
       }
       const neck = p => p <= 0 || p >= 1 ? 0 : .92 * Math.pow(4 * p * (1 - p), .55), join = [n > 3 || n === 3 ? neck(p2) : 0, n > 3 ? neck(p2) : 0, n > 1 ? neck(p1) : 0];
 
@@ -204,18 +204,18 @@ void main(){
       const uPose = [cy, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cy, cp * cy], eye = [uPose[2] * far, uPose[5] * far, uPose[8] * far]; pose = { m: uPose, eye, unit, x: size.x, y: size.y, far, cells, n, on };
       const wide = Math.max(...cells.map(c => Math.abs(c[0]) + c[2])) + .35, high = Math.max(...cells.map(c => Math.abs(c[1]) + c[2])) + .35, uBox = [Math.max(wide, 2.4), Math.max(high, 1.8)];
       const head = Math.PI / 2 - (S.head || 0) * TAU, ro = rl + thin, dr = mix(ro, ro * .99, think), hole = hollow > .01 ? mix(-.2, (cells[0][2] - 2 * thin), smooth(0, 1, hollow)) : -1;
-      const share = { uCell: pack(4, cells), uJoin: join, uHole: hole };
+      const share = { uCell: pack(4, cells), uJoin: join, uHole: hole }, loosen = 1 - smooth(.5, .98, Math.min(p1, 1) * .5 + Math.min(p2, 1) * .5);   // while cells are one body, their colours and their light run into each other
       g.add(false);
-      g.fill(P.field, field, Object.assign({ uBox, uSquash: [1 - .030 * jelly, 1 + .030 * jelly], uCut: pack(4, cuts), uDrop: [Math.cos(head) * (cells[0][2] - thin), Math.sin(head) * (cells[0][2] - thin), think * .20, .22], uVoice: [.035 * level * listen + .006 * hollow, time * 2.6, .02 * (1 - on) * (1 - hollow)], uSlot: .125 }, share));
+      g.fill(P.field, field, Object.assign({ uBox, uSquash: [1 - .030 * jelly, 1 + .030 * jelly], uCut: pack(4, cuts), uDrop: [Math.cos(head) * (cells[0][2] - thin), Math.sin(head) * (cells[0][2] - thin), think * .20, .22], uVoice: [.035 * level * listen + .006 * hollow, time * 2.6, .02 * (1 - on) * (1 - hollow)], uSlot: .125, uKeep: mix(36, 2.5, loosen) }, share));
 
       const lead = st.tracks.lead, ld = lead ? lead.presence * lead.dim * (1 - listen) : 0, raw = lead && lead.raw ? 1 - lead.snap : 0;
       let sung = [0, 0]; if (ld > .003) { const s = stroke(stagePath), N = H.stage.PATH, i = ((Math.floor(st.beat / BEATS * N) - 2) % N + N) % N; sung = [s[i * 4 + 2], s[i * 4 + 3]]; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, path); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, H.stage.PATH, 2, gl.RGBA, gl.FLOAT, s); }
       // The bass is the neon in the channels, in the colour of its note. A clap makes it flash.
-      const root = bass.pitch !== null ? hue(bass.pitch) : [.045, .15, 1], wire = root.map((v, i) => mix(ease('w' + i, v, 14, dt), 1, .12 + .5 * clap) * (.95 * low + 1.3 * clap) * on);
-      const deep = mix(.20, .13, hollow), loosen = 1 - smooth(.2, 1, Math.min(p1, 1) * .5 + Math.min(p2, 1) * .5);
+      const root = bass.pitch !== null ? hue(bass.pitch) : [.045, .15, 1], wire = root.map((v, i) => mix(ease('w' + i, v, 14, dt), 1, .12 + .42 * clap) * (.95 * low + 1.05 * clap) * on);
+      const deep = mix(.20, .13, hollow);
       g.fill(P.glass, scene, Object.assign({
         uF: field, uPath: path, uBox, uMid: [size.x * k, Hh - size.y * k], uUnit: unit * k, uFar: far, uDeep: deep, uRound: deep * .86, uWall: .62, uTop: deep + Math.max(0, ...cuts.map(c => c[2])) + .001, uPose, uEye: eye,
-        uTone: pack(4, tones), uCore: pack(4, cores), uEcho: pack(ECHOES, echoes), uBead: pack(BEADS, beads), uGlow: [(.10 + .12 * any + .16 * chord) * mix(1, .75, hollow), .42 + .42 * chord + .2 * level * listen, 0, .85], uMix: [mix(.05, .9, loosen), mix(2.8, 1.8, loosen)],
+        uTone: pack(4, tones), uCore: pack(4, cores), uEcho: pack(ECHOES, echoes), uBead: pack(BEADS, beads), uGlow: [(.10 + .12 * any + .16 * chord) * mix(1, .75, hollow), .42 + .42 * chord + .2 * level * listen, 1 - smooth(0, .4, hollow), .85], uMix: [mix(.05, .9, loosen), mix(2.8, 1.5, loosen)],
         uHalo: [.12 * any + .20 * chord + .24 * kick, .010 * any + .018 * chord + .030 * low, 0, 0], uWire: wire, uDot: pack(DOTS, dots), uLine: [st.beat / BEATS, 3.05, .30 / row, ld], uSung: sung.map((v, i) => ease('sung' + i, v, 26, dt)), uInk: [.52, .25, 1.0].map((v, i) => mix(v, [.80, .84, .95][i], raw)), uLamp: [Math.cos(head) * dr, Math.sin(head) * dr, think * 1.6, 3.2],
       }, share));
       g.show(scene, bloom.run(scene, .80), { bloom: .055, bleach: .3, exposure: st.exposure * 1.15 * mix(h ? smooth(0, .3, secs) * smooth(0, .3, left * spb) : 1, 1, Math.max(move, 1 - on)), feather: st.feather, time });     // with less motion, one shape fades into the next
