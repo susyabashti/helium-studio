@@ -18,8 +18,14 @@ final class Conversation {
         hasTalked = settings.bool(forKey: "hasTalked")
         listenForAgents()
         // Both take a moment, and nobody should have to wait for them in the middle of a song.
-        if hasTalked, ear.isAllowed == true { Task(priority: .utility) { try? await ear.getReady() } }
+        if ear.isAllowed == true { Task { try? await ear.getReady() } }
         if let musician { getReady(musician) }
+        if UserDefaults.standard.bool(forKey: "talkOnLaunch") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                talk(untilQuiet: true)
+            }
+        }
     }
 
     // MARK: - What to show
@@ -64,11 +70,7 @@ final class Conversation {
     /// Listens until `stopTalking`, or until the person has been quiet for a moment.
     func talk(untilQuiet: Bool = false) {
         guard listening == nil else { return }
-        guard let isAllowed = ear.isAllowed else {
-            Task { show(await ear.askToListen() ? "Hold Space and say what to play" : Self.notAllowed, briefly: true) }
-            return
-        }
-        guard isAllowed else { return show(Self.notAllowed, briefly: true) }
+        guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
         let isDone = Flag()
         words = ""
@@ -94,6 +96,21 @@ final class Conversation {
         }, isDone)
     }
 
+    /// The first time, macOS asks the person, and may have to fetch their language.
+    private func getReadyToListen() {
+        guard notice == nil else { return }
+        Task {
+            guard await ear.askToListen() else { return show("Allow the microphone in System Settings", briefly: true) }
+            show("Getting ready to listen")
+            do {
+                try await ear.getReady()
+                show("Hold Space and say what to play", briefly: true)
+            } catch {
+                show(error.localizedDescription, briefly: true)
+            }
+        }
+    }
+
     func stopTalking() { listening?.isDone.set() }
 
     /// Forgets what is being said.
@@ -110,8 +127,6 @@ final class Conversation {
         isListening = false
         studio.stepBack(false)
     }
-
-    private static let notAllowed = "Allow the microphone in System Settings"
 
     /// Said, or typed. Short commands are carried out at once, and everything else is for the agent.
     func say(_ sentence: String) {

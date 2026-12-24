@@ -4,7 +4,9 @@ These are the tools an agent plays Helium Studio with. The texts that agents rea
 
 ## Adding Helium to an agent
 
-Choose **Agent > Connect an Agent** in the app. The Claude app and Cursor are added with a click, and both ask you to confirm. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
+Helium starts Claude, Codex or Gemini CLI by itself and hands it these tools, so there is nothing to add for talking to Helium. This is for using Helium from an agent that runs somewhere else.
+
+Choose **Agent > Choose an Agent > Use another agent** in the app. The Claude app and Cursor are added with a click, and both ask you to confirm. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
 
 ```sh
 HELIUM="/Applications/Helium Studio.app/Contents/Helpers/helium-mcp"
@@ -41,16 +43,16 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `tempo_set` | `bpm` | Changes the speed |
 | `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
+| `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
 
 These come with later steps of the [build order](stack.md#build-order):
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next spoken sentence and returns it |
 | `hum_get` | `feel`: `tight`, `natural` or `loose` | Returns the last hummed line as notes |
 | `stage_set` | optional `view`, `brightness`, `motion` | Changes the view, the look or the projector |
 
-`voice_next` is for people who talk to their agent in its own window. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again.
+`voice_next` is for agents that run somewhere else. While one of them waits in it, what you say goes there instead of to the agent that Helium started. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again. The agent that Helium starts doesn't get this tool, because it is handed every sentence.
 
 ## Notes
 

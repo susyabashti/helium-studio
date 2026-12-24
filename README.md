@@ -6,7 +6,7 @@ Any AI agent that supports MCP can play it, including the Claude app, Claude Cod
 
 ## Where it stands
 
-The first two steps are here: a Mac app with the ring and the sound, and the tools that let an agent play it. Ask Claude, Codex, Gemini CLI or Cursor for a beat, and it appears on the ring on the next bar. The app can't listen yet, so you type to your agent. Talking and humming are the next steps in the [build order](docs/stack.md).
+The first three steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, and your voice. Hold Space, ask for a beat, and it appears on the ring on the next bar. Humming is the next step in the [build order](docs/stack.md).
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -19,9 +19,23 @@ You need a Mac with Apple silicon, macOS 26 or later, and Xcode 26 or later. If 
 
 Open `HeliumStudio.xcodeproj` and press Run.
 
-## Play it with your agent
+## Play it with your voice
 
-Choose **Agent > Connect an Agent** and pick yours: Claude and Cursor are added with a click, and agents in Terminal with a line to paste. Then ask for something, such as "a late-night house loop with a warm bass". Every change starts on the next bar.
+Hold Space and say what you want, such as "a late-night house loop with a warm bass". The first time, macOS asks whether Helium may use the microphone, and Helium asks which agent should play. It can start these, which you install and sign in to yourself:
+
+| Agent | What it needs |
+| --- | --- |
+| [Claude Code](https://claude.com/product/claude-code) 2.1.327 or later | [Node.js](https://nodejs.org) 22 or later |
+| [Codex](https://openai.com/codex) 0.166 or later | Node.js 22 or later |
+| [Gemini CLI](https://geminicli.com) | Nothing else |
+
+Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it nothing but the tools for the song: no files, no commands, no web.
+
+Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "undo", "stop".
+
+## Play it from another agent
+
+Choose **Agent > Choose an Agent > Use another agent** and pick yours: Claude and Cursor are added with a click, and agents in Terminal with a line to paste. Then ask for music there. Every change starts on the next bar. To talk to that agent through Helium, ask it to listen to you. It then waits for what you say while you hold Space.
 
 Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as you go. The first change to the disco demo makes a copy, so the demo itself stays as it is.
 
@@ -30,13 +44,16 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | Key | What it does |
 | --- | --- |
 | Space | Play or pause |
+| Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
+| Esc | Never mind |
+| ⇧⌘T | Type instead of talking |
 | ⌘→ | Bring in all the tracks on the next bar |
 | ⌘R | Start over |
 | ⌘1 to ⌘7 | Mute a track, or bring it back |
 | ⌘0 | Hear all tracks |
 | ⇧⌘S | Turn the sound off or on |
 | ⌘N | New song |
-| ⌘K | Connect an agent |
+| ⌘K | Choose an agent |
 
 Drag the ring to turn it.
 
@@ -46,11 +63,11 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you.
 
 ## Try the design preview
 
-The preview is a web page only so that it was quick to review. It shows more than the app does so far: talking, humming, the timeline and the projector.
+The preview is a web page only so that it was quick to review. It shows more than the app does so far: humming, the timeline and the projector.
 
 ```sh
 cd design/prototype

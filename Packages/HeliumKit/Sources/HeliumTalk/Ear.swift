@@ -63,6 +63,10 @@ public actor Ear {
     /// Loads what it needs to understand speech, and has macOS fetch it if it isn't there yet. The microphone stays off.
     public func getReady() async throws { _ = try await learn() }
 
+    /// It can listen at once.
+    public nonisolated var isReady: Bool { hasSkill.load(ordering: .relaxed) }
+    private nonisolated let hasSkill = Atomic(false)
+
     private func learn() async throws -> Skill {
         if let skill { return skill }
         let task = learning ?? Task { try await Self.learn() }
@@ -70,6 +74,7 @@ public actor Ear {
         defer { learning = nil }
         let skill = try await task.value
         self.skill = skill
+        hasSkill.store(true, ordering: .relaxed)
         return skill
     }
 
