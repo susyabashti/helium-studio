@@ -53,7 +53,9 @@ final class Keys {
         case (.keyDown, _) where event.window is PlugInPanel:
             return false                                                       // Space still plays, as in any studio
         case (.keyDown, _) where event.window?.isSettings == true:
-            return view(for: event) != nil                                     // or the menu would switch the view behind them
+            // The menu would take 1, 2, 3 and L for the studio behind them.
+            guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
+            return event.charactersIgnoringModifiers?.first.map { $0.isLetter || $0.isNumber } ?? false
         case (.keyDown, 53) where isOnStage(event):
             if conversation.isListening {
                 conversation.dropWords()
