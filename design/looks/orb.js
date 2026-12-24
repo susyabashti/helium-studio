@@ -92,7 +92,7 @@ vec3 hue(float x){ return vec3(bump(x-.13,.20)+.32*bump(x-1.02,.14),bump(x-.46,.
 vec3 thread(vec3 q){
   float s=atan(q.x,q.z)/6.2831853, y=asin(clamp(q.y/uThread.x,-1.,1.)); vec4 a=texture(uPath,vec2(s+uThread.y,.25));
   float e=texture(uPath,vec2(s+uThread.y+.004,.25)).r-texture(uPath,vec2(s+uThread.y-.004,.25)).r;
-  float d=abs(y-a.r*uThread.z)/sqrt(1.+pow(e*uThread.z/.0503,2.)), px=fwidth(y)*.8, w=max(.0075,min(px,.05));
+  float k=e*uThread.z/.0503, d=abs(y-a.r*uThread.z)/sqrt(1.+k*k), px=fwidth(y)*.8, w=max(.0075,min(px,.05));
   vec2 b=vec2(s*6.2831853*cos(y),y-a.r*uThread.z); float bead=exp(-dot(b,b)/3.4e-4)*1.6+exp(-dot(b,b)/4.0e-3)*.16;     // where the music is now
   return (uThreadCol*a.g*1.5+vec3(1.,.97,.95)*a.a*1.3)*exp(-d*d/(w*w))*.0095/w+mix(uThreadCol,vec3(1.),.6)*bead*uNow;
 }

@@ -57,7 +57,7 @@ void main(){
   vec3 c0=L*uGain*rays+uCool*exp(-y*3.4)*(.35+.9*r1)*smoothstep(-.005,.012,y);
   if(uCol.b>.004&&a*${REACH.toFixed(2)}<uLine.w){
     float k=uLine.x-a*${REACH.toFixed(2)}/uLine.y; vec4 p=texture(uPath,vec2(k,.25)); float e=(p.r-texture(uPath,vec2(k-.003,.25)).r)*uLine.z/(.003*uLine.y)*${(REACH / LONG).toFixed(3)};
-    float d=abs(y-(${SONG_Y}+p.r*uLine.z))/sqrt(1.+e*e), px=fwidth(y)*.9, w=max(.0038,px); c0+=(uCol*2.4*p.g+vec3(1.,.95,.98)*1.5*p.a)*exp(-d*d/(w*w))*.0038/w+uCol*exp(-d/.018)*.26*p.g;
+    float d=abs(y-(${SONG_Y}+p.r*uLine.z))/sqrt(1.+e*e), px=fwidth(y)*.9, w=max(.0038,px); c0+=(uCol*2.4*p.g+vec3(1.,.95,.98)*1.5*p.a*uPart.z)*exp(-d*d/(w*w))*.0038/w+uCol*exp(-d/.018)*.26*p.g;
   }
   float h=(vP.x-uHead)*17.; c0+=vec3(1.,1.05,1.15)*uPulse*exp(-h*h)*(exp(-y/.045)*3.2+exp(-y/.24)*.26);
   float far=exp(-a*1.55)*(1.-smoothstep(.78,1.,a)), top=1.-smoothstep(.72,1.,y/${TALL.toFixed(2)});
@@ -206,7 +206,7 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
       cam = { eye, R, B, a, fov, up };
 
       const cool = [.05, .10, .24].map(v => v * mix(.62, .30, any)), pulse = think * 1.2, head = (S.head || 0) * 2.6 - 1.3;
-      const base = { uVP: vp, uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .20 * Math.min(1, listen * 5), 0, 0], uHead: head };
+      const base = { uVP: vp, uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .20 * Math.min(1, listen * 5), ld, 0], uHead: head };
       const cloth = (to, flip) => {
         g.into(to, true); g.add(true); gl.bindVertexArray(clothVao); const sheet = v => { P.cloth.set(Object.assign({ uFlip: flip, uPath: path, uLine: song, uCol: ink.map(v => v / 3) }, base, v)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (ROWS + 1) * 2, SIDE * 2); };
         const dim = mix(1, .55, listen);
