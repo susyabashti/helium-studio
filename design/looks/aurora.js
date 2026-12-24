@@ -90,9 +90,9 @@ void main(){
     n+=vec2(.55,.83)*cos(dot(W.xz,vec2(.55,.83))*9.+uTime*.9)*.30+vec2(-.7,.71)*cos(dot(W.xz,vec2(-.7,.71))*15.-uTime*1.2)*.22+vec2(.2,.98)*cos(dot(W.xz,vec2(.2,.98))*27.+uTime*1.7)*.16;
     n*=.018;
     for(int i=0;i<${KICKS};i++){ vec4 k=uKick[i]; if(k.y<1e-4) continue; vec2 e=W.xz-k.zw; float r=length(e)+1e-4, x=(r-k.x)/(.06+k.x*.05); n+=e/r*k.y*exp(-x*x)*cos(x*3.4); }
-    float f=.03+.97*pow(1.-clamp(-d.y,0.,1.),5.), wide=drawn(q), l=log2(2.+.075*wide*float(textureSize(uDeep,0).y)); vec3 s=vec3(0.); float w=0.;
+    float f=.03+.97*pow(1.-clamp(-d.y,0.,1.),5.), wide=drawn(q), l=log2(2.+.075*wide*float(textureSize(uDeep,0).y)), side=exp2(l)/float(textureSize(uDeep,0).x); vec3 s=vec3(0.); float w=0.;
     vec2 at=vec2(vT.x+n.x*.9*near,(vT.y+n.y*1.5*near-LOW)/SPAN);
-    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=exp(-3.*e*e); s+=textureLod(uDeep,at+vec2(0.,e*wide),l).rgb*k; w+=k; }
+    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=exp(-3.*e*e); s+=textureLod(uDeep,at+vec2((float(i&1)-.5)*side,e*wide),l).rgb*k; w+=k; }
     c+=s/w*f*uWet;
   }
   o=vec4(c,1.);
