@@ -39,6 +39,16 @@ public struct SongForm: Hashable, Sendable {
     public subscript(id: Section.ID) -> Section? { sections.first { $0.id == id } }
 
     public var tempo: Double { sections[0].loop.tempo }
+    /// It is nothing but a loop, without a beginning or an end.
+    public var isLoop: Bool { order.count == 1 && order[0].times == 1 }
+
+    /// The same song, long enough for everything in it to be heard. A loop goes round under a longer sound file until that is over.
+    public var whole: SongForm {
+        guard isLoop else { return self }
+        var form = self
+        form.order[0].times = Int(sections[0].loop.tracks.values.filter(\.isPlaying).compactMap(\.clip).reduce(1) { max($0, ($1.period(at: tempo) / Song.beats).rounded(.up)) })
+        return form
+    }
 
     // MARK: - From start to end
 
@@ -150,6 +160,20 @@ extension SongForm {
         var order = order
         order.remove(at: turn)
         return [.order(order)]
+    }
+
+    /// How fast the song goes with a sound file in it. The first track of a song that nobody has given a speed decides it.
+    public func tempo(with file: Audio) -> Double {
+        let isBlank = tempo == Song.defaultTempo && sections.allSatisfy(\.loop.tracks.isEmpty)
+        return isBlank ? file.tempo ?? tempo : tempo
+    }
+
+    /// A part of a sound file as a track of its own, in one of the sections. Nil if all of the tracks are taken.
+    public func adding(_ clip: Clip, of file: Audio, named name: String? = nil, in id: Section.ID) -> [Change]? {
+        let song = sections[0].loop, names = Set(song.tracks.values.map { $0.name.lowercased() }), name = name ?? file.title, tempo = tempo(with: file)
+        guard let lane = song.freeLane(for: .audio) else { return nil }
+        let free = ([name] + (2...Lane.count).map { "\(name) \($0)" }).first { !names.contains($0.lowercased()) } ?? name
+        return (tempo == self.tempo ? [] : [.tempo(tempo)]) + [Change.add(lane, Track(name: free, clip)).within(id)]
     }
 
     /// Another voice for a recording. Whoever sings on a track is the same in all sections, but what they sing isn't.

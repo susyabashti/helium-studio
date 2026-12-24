@@ -66,6 +66,14 @@ public struct Audio: Identifiable, Codable, Sendable {
     }
 }
 
+/// The kinds of sound files that a song can be written to.
+public enum SoundKind: String, CaseIterable, Sendable {
+    /// Large, and nothing is lost.
+    case wav
+    /// Small enough to send it to somebody.
+    case m4a
+}
+
 // MARK: - What its name says
 
 extension Audio {
@@ -75,13 +83,31 @@ extension Audio {
         return found.flatMap { Double($0.1.replacing(",", with: ".")) }.flatMap { Song.tempos.contains($0) ? $0 : nil }
     }
 
-    /// And some say what key they are in. The last word of “Who I Am” is no key.
-    public static func key(in name: String) -> String? {
+    /// And some say what key they are in.
+    public static func key(in name: String) -> String? { key(foundIn: name)?.key }
+
+    /// The last word of “Who I Am” is no key.
+    private static func key(foundIn name: String) -> (key: String, place: Range<String.Index>)? {
         for found in name.matches(of: /(?:^|[^A-Za-z0-9#♯♭])([A-G])([#♯b♭]?)[\s_-]?(minor|major|min|maj|m)(?![A-Za-z])/) {
             if found.1 == "A", found.3 == "m", name[..<found.1.startIndex].last(where: \.isLetter) == "I" { continue }
-            return "\(found.1)\(found.2.isEmpty ? "" : "#♯".contains(found.2) ? "♯" : "♭") \(found.3.hasPrefix("maj") ? "major" : "minor")"
+            return ("\(found.1)\(found.2.isEmpty ? "" : "#♯".contains(found.2) ? "♯" : "♭") \(found.3.hasPrefix("maj") ? "major" : "minor")", found.range)
         }
         return nil
+    }
+
+    /// What to call its track. Nobody wants to read all that is in the name of a file, such as “DRY_Lead_Vocals_124bpm_Am (1)”.
+    public var title: String {
+        let edges = CharacterSet(charactersIn: " -–.,()[]"), name = name.removingPercentEncoding ?? name
+        var text = name.replacing("_", with: " ")
+        if !text.contains(" ") { text = text.replacing("-", with: " ") }
+        for tempo in [/\d{2,3}(?:[.,]\d{1,3})?[\s-]*bpm(?![A-Za-z])/.ignoresCase(), /\bbpm[\s-]*\d{2,3}(?:[.,]\d{1,3})?/.ignoresCase(), /\(\d+\)$/] { text = text.replacing(tempo, with: " ") }
+        if let place = Self.key(foundIn: text)?.place { text.replaceSubrange(place, with: " ") }
+        text = text.split(whereSeparator: \.isWhitespace).filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }.joined(separator: " ").trimmingCharacters(in: edges)
+        if text.count > 32 {
+            let short = text.prefix(32)
+            text = short[..<(short.lastIndex(of: " ") ?? short.endIndex)].trimmingCharacters(in: edges)
+        }
+        return text.isEmpty ? "Audio" : text.prefix(1).uppercased() + text.dropFirst()
     }
 
     /// How many semitones up or down it has to go to fit in with a song. Nil if nobody knows one of the two keys.

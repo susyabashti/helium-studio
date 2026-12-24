@@ -51,7 +51,7 @@ public struct Session: Hashable, Codable, Sendable {
     /// The same session without the recordings and sound files that no step uses, not even one that is off.
     public var tidy: Session {
         var session = self
-        let changes = steps.flatMap(\.changes).map { if case .within(_, let change) = $0 { change } else { $0 } }
+        let changes = steps.flatMap(\.changes).map(\.plain)
         let takes = Set(changes.compactMap { change -> Take.ID? in
             switch change {
             case .add(_, let track): track.vocal?.take

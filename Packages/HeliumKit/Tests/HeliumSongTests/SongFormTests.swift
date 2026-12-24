@@ -357,6 +357,51 @@ struct AudioTests {
         #expect(Audio.tempo(in: name) == tempo && Audio.key(in: name) == key)
     }
 
+    @Test(arguments: [
+        ("DRY_Lead_Vocals_124bpm_Am (1)", "DRY Lead Vocals"), ("Vocals 124 BPM Am", "Vocals"), ("Who I Am", "Who I Am"), ("Amazing Grace", "Amazing Grace"), ("my-acapella-final", "My acapella final"),
+        ("Vocals - 100 BPM - C# minor", "Vocals"), ("BPM 90 [Dry] Choir", "Dry] Choir"), ("C minor 90 bpm", "Audio"), ("Soul%20Voice", "Soul Voice"), ("", "Audio"),
+        ("A very long name that nobody wants to read on a track", "A very long name that nobody"), (String(repeating: "x", count: 50), "X" + String(repeating: "x", count: 31)),
+    ])
+    func aTrackHasAShortName(name: String, title: String) {
+        #expect(Audio(id: "a", name: name, kind: "wav", seconds: 1).title == title)
+    }
+
+    @Test func aSoundFileBecomesATrack() throws {
+        var file = file(10), form = SongForm()
+        (file.name, file.tempo) = ("Vocals 98 BPM", 98)
+        #expect(form.tempo(with: file) == 98, "The first track of a new song decides how fast it is")
+        let changes = try #require(form.adding(Clip(file, at: 98), of: file, in: 1))
+        #expect(changes.count == 2 && changes[0] == .tempo(98))
+        for change in changes { form.apply(change) }
+        #expect(form.tempo == 98 && form.sections[0].loop.tracks[.vocals]?.name == "Vocals")
+
+        // The next one goes along with the song, and gets a name of its own.
+        form.apply(.addSection(2, name: "Chorus", like: nil))
+        file.tempo = 140
+        let more = try #require(form.adding(Clip(file, at: 98), of: file, in: 2))
+        #expect(form.tempo(with: file) == 98 && more.count == 1 && more[0].section == 2)
+        for change in more { form.apply(change) }
+        let new = try #require(more[0].lane)
+        #expect(form[2]?.loop.tracks[new]?.name == "Vocals 2" && form[2]?.loop.tracks[new]?.clip != nil && form[1]?.loop.tracks[new]?.clip == nil)
+        var full = SongForm()
+        for lane in Lane.allCases { full.apply(.add(lane, Track(name: "\(lane)", instrument: .bell))) }
+        #expect(full.adding(Clip(file, at: 98), of: file, in: 1) == nil)
+        #expect(SongForm(tempo: 90).tempo(with: file) == 90, "Somebody has chosen that")
+    }
+
+    @Test func aLoopIsAsLongAsItsFiles() {
+        var form = SongForm(tempo: 120)
+        #expect(form.whole == form && form.isLoop)
+        // 60 seconds are 120 beats, which takes 8 rounds.
+        form.apply(.add(.vocals, Track(name: "Voice", Clip(audio: "a", to: 60, tempo: 120, runsOn: true))))
+        #expect(form.isLoop && form.whole.order == [.init(1, times: 8)] && Arrangement(form.whole).end == 128)
+        #expect(Arrangement(form.whole).tracks(at: 100)[.vocals]?.clip != nil)
+        form.apply(.rest(.vocals, true))
+        #expect(form.whole.isLoop)
+        form.apply(.addSection(2, name: "Chorus", like: 1))
+        #expect(form.whole == form, "Whoever has put it in order knows how long it is")
+    }
+
     /// The demo begins with a Dm7, and has a G in it. That makes it a D minor without a B♭.
     @Test(arguments: [("D minor", 0), ("F major", 0), ("A minor", 0), ("E minor", -2), ("G♯ minor", 1), ("E♭ minor", -1), ("B♭ major", 2), ("Something", nil)] as [(String, Int?)])
     func aFileCanFitInWithASong(key: String, shift: Int?) {

@@ -138,16 +138,15 @@ final class AudioFileTests {
         var session = DiscoSession.session
         session.keep(file)
         session.add(did: "Sections", [.renameSection(1, "Verse"), .addSection(2, name: "Chorus", like: 1), .order([.init(1), .init(2), .init(1)])])
-        for lane in Lane.band { session.add(did: "Quiet", [.mute(lane, true)]) }
         session.add(did: "A file", [.within(2, .add(.vocals, Track(name: "Knocks", Clip(audio: file.id, to: file.seconds, tempo: 100, runsOn: true))))])
         return session.form
     }
 
-    @Test(arguments: Mixdown.Kind.allCases) func aSongIsExportedAsItIsPlayed(kind: Mixdown.Kind) async throws {
+    @Test(arguments: SoundKind.allCases) func aSongIsExportedAsItIsPlayed(kind: SoundKind) async throws {
         let file = try await AudioFile.learn(write(knocks(tempo: 100, beats: 24), "Knocks 100 BPM.wav"), shelf: shelf), form = song(with: file)
         let place = folder.appending(path: "Song.\(kind.rawValue)")
         var last = 0.0
-        try await Mixdown.write(Arrangement(form), takes: [], audio: [file], as: kind, to: place, shelf: shelf) { way in
+        try await Mixdown.write(form, without: Set(Lane.band), takes: [], audio: [file], as: kind, to: place, shelf: shelf) { way in
             #expect(way >= last)
             last = way
         }
@@ -160,6 +159,18 @@ final class AudioFileTests {
         let late = delays(in: sound, tempo: form.tempo, beats: 24, from: 16 * 60 / form.tempo)
         #expect(late.allSatisfy { abs($0) < 0.008 }, "\(late.map { ($0 * 1000).rounded() }) ms")
         #expect(sound[Int(40.5 * second)..<Int(48 * second)].allSatisfy { abs($0) < 0.02 })
+    }
+
+    /// The end of a loop is the beginning of the next round, with everything that is still to be heard by then.
+    @Test func aLoopIsExportedWithoutAGap() async throws {
+        let form = DiscoSession.session.form, place = folder.appending(path: "Loop.wav"), length = 16 * 60 / form.tempo * 48_000
+        try await Mixdown.write(form, takes: [], audio: [], to: place, shelf: shelf)
+        let sound = try read(place), twice = SoundFile.render(Arrangement(always: form.sections[0].loop), beats: 32).left
+        #expect(abs(Double(sound.count) - length) <= 1)
+        func loudness(_ sound: some Collection<Float>) -> Float { (sound.reduce(0) { $0 + $1 * $1 } / Float(sound.count)).squareRoot() }
+        // Before the first kick is heard, the echoes of the last round are.
+        let start = loudness(sound.prefix(2400)), first = loudness(twice.prefix(2400)), second = loudness(twice[Int(length)..<Int(length) + 2400])
+        #expect(abs(start - second) < 0.25 * second && start > 1.02 * first, "\(start), \(first), \(second)")
     }
 
     @Test func aSongTakesItsFilesAlong() async throws {

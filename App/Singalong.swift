@@ -143,13 +143,13 @@ final class Singalong {
     private var nextBar: Double { Arrangement.nextBar(after: studio.clock.now.beat) }
 
     private func melodyPart(_ name: String?) throws -> Part {
-        let song = studio.session.song
+        let song = studio.song
         if let (lane, track) = find(name ?? "lead", in: song) {
             guard track.instrument.hasPitch else { throw Failure.noPitch(track.name) }
             let pitches = track.notes.map(\.pitch).sorted()
             return Part(lane: lane, track: track, name: track.name, middle: pitches.isEmpty ? Lane.lead.middle : Double(pitches[pitches.count / 2]))
         }
-        guard let lane = (Instrument.softLead.lanes + Lane.played).first(where: { song.tracks[$0] == nil }) else { throw Failure.noRoom(.hum) }
+        guard let lane = song.freeLane(for: .softLead) else { throw Failure.noRoom(.hum) }
         return Part(lane: lane, name: name.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Lead", middle: Lane.lead.middle)
     }
 
@@ -160,7 +160,7 @@ final class Singalong {
 
     /// Nil if there was no melody in it.
     private func changes(from hum: Hum, to part: Part) -> [Change]? {
-        var song = studio.session.song
+        var song = studio.song
         song.tracks[part.lane] = nil                                          // the old melody says nothing about the new one
         let notes = hum.notes(in: song, near: part.middle)
         guard notes.count > 1 else { return nil }
@@ -187,25 +187,26 @@ final class Singalong {
             let changes = changes(with: take, to: part)
             await studio.prepare(changes, at: bar ?? nextBar)
             guard !end.isDropped, studio.stage.singer?.hum === singer.hum else { throw Failure.dropped }
-            return saying(words) { studio.add(did: part.track == nil ? "Added your voice" : "\(part.name), sung again", changes, at: bar ?? nextBar) { $0.keep(take) } }
+            return saying(words) { studio.add(did: part.track?.vocal == nil ? "Added your voice" : "\(part.name), sung again", changes, at: bar ?? nextBar) { $0.keep(take) } }
         }
     }
 
     private func voicePart(_ name: String?, isAnother: Bool) throws -> Part {
-        let song = studio.session.song
+        let song = studio.song
         if !isAnother, let name, let (lane, track) = find(name, in: song) {
-            guard track.vocal != nil else { throw Failure.isNoVoice(track.name) }
+            guard track.instrument == .vocals else { throw Failure.isNoVoice(track.name) }
             return Part(lane: lane, track: track, name: track.name, middle: lane.middle)
         }
         if !isAnother, name == nil, let last = studio.lastVoice, let track = song.tracks[last] { return Part(lane: last, track: track, name: track.name, middle: last.middle) }
-        guard let lane = (Instrument.vocals.lanes + Lane.allCases).first(where: { song.tracks[$0] == nil }) else { throw Failure.noRoom(.sing) }
+        guard let lane = song.freeLane(for: .vocals) else { throw Failure.noRoom(.sing) }
         let names = Set(song.tracks.values.map(\.name)), usual = ["Vocals", "Backing vocals"] + (2...8).map { "Backing vocals \($0)" }
         return Part(lane: lane, name: name.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? usual.first { !names.contains($0) } ?? "Voice", middle: lane.middle)
     }
 
-    /// Another recording keeps the voice that was chosen for the one before.
+    /// Another recording keeps the voice that was chosen for the one before, even if that is in another section.
     private func changes(with take: Take, to part: Part) -> [Change] {
-        guard let track = part.track, var vocal = track.vocal else { return [.add(part.lane, Track(name: part.name, Vocal(take: take.id, isClean: take.isNoisy)))] }
+        guard let track = part.track else { return [.add(part.lane, Track(name: part.name, Vocal(take: take.id, isClean: take.isNoisy)))] }
+        var vocal = track.vocal ?? studio.form.sections.lazy.compactMap { $0.loop.tracks[part.lane]?.vocal }.first ?? Vocal(take: take.id)
         (vocal.take, vocal.isClean) = (take.id, take.isNoisy)
         return [.vocal(part.lane, vocal)] + (track.mix.isMuted ? [.mute(part.lane, false)] : [])
     }

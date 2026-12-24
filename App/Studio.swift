@@ -8,13 +8,20 @@ import Observation
 /// The one song that is open, and where it is.
 @MainActor @Observable
 final class Studio: Desk {
-    private(set) var session = DiscoSession.session { didSet { song = session.song } }
-    /// What the session comes to.
+    private(set) var session = DiscoSession.session { didSet { form = session.form } }
+    /// What the session comes to: its sections, and the order they are played in.
+    private(set) var form = DiscoSession.session.form { didSet { song = section.loop } }
+    /// The place in the order that plays, or that would.
+    private(set) var turn = 0 { didSet { song = section.loop } }
+    /// One section goes round and round. Otherwise the song is played from start to end.
+    private(set) var isLooping = true
+    var section: SongForm.Section { form.section(in: turn) }
+    /// What goes round in the section that plays.
     private(set) var song = DiscoSession.session.song
     private(set) var isPlaying = false
-    /// Every step is here, or on its way.
-    private(set) var isComplete = false { didSet { if isComplete, !waiting.isEmpty { waiting = [] } } }
-    /// The steps that come later, while the session is told from the start.
+    /// The session is told from the start, step by step.
+    private(set) var isTelling = false
+    /// The steps that come later in the story.
     private(set) var waiting: [Step.ID] = []
     /// The last thing that changed, in a few words.
     private(set) var caption = ""
@@ -59,6 +66,8 @@ final class Studio: Desk {
 
     /// The lanes that have a track right now. While the demo tells its story, that isn't all of them.
     private(set) var here: Set<Lane> = []
+    /// The lanes that the timeline has room for: those of the song, and of somebody who hums or sings.
+    var lanes: [Lane] { TimelineLayout.lanes(for: here.union(song.tracks.keys).union([room].compactMap(\.self))) }
 
     /// Remembered between launches. The picture carries on without sound.
     var isSoundOn = !UserDefaults.standard.bool(forKey: "isSoundOff") {
@@ -73,21 +82,21 @@ final class Studio: Desk {
 
     let clock: SongClock
     private let sound = SoundEngine()
-    private var hasStarted = false
-    private var arrangement = Arrangement()
-    /// What to say, and from which beat on.
-    private var captions: [(beat: Double, text: String)] = []
+    /// How the song is played.
+    @ObservationIgnored private var course = Course(DiscoSession.session.form)
+    /// What to say, and from which beat on. Nil is what there is to say when nothing happens.
+    private var captions: [(beat: Double, text: String?)] = []
     private var follower: Task<Void, Never>?
     private(set) var landing = 0.0
 
-    /// The ring gets half a bar to go dark before the first note lands.
-    private static let countIn = 2.0
+    /// The ring gets half a bar to go dark before the first note lands, and the last one gets a bar to ring out.
+    private static let countIn = 2.0, echo = Song.beatsPerBar
 
     init() {
         clock = sound.clock
         sound.setVolume(isSoundOn ? 1 : 0)
         if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.locate(last)) {
-            show(session, from: songbook.locate(last))
+            show(AudioFile.unpack(session, shelf: shelf), from: songbook.locate(last))
         } else {
             show(DiscoSession.session, from: nil)
         }
@@ -102,6 +111,7 @@ final class Studio: Desk {
     var moment: Moment {
         var moment = clock.now
         moment.isPlaying = isPlaying
+        if !course.isUnderWay { moment.beat = 0 }
         return moment
     }
 
@@ -110,47 +120,75 @@ final class Studio: Desk {
     }
 
     func play() {
-        if hasStarted {
+        if course.isUnderWay {
             resume()
-        } else if file == nil {
-            startOver()                                                       // the demo tells its story
+        } else if file == nil, form.isLoop {
+            replay()                                                          // the demo tells its story
         } else {
-            var whole = Arrangement(tempo: song.tempo)
-            whole.change(to: song, at: 0)
-            start(whole, captions: song.tracks.isEmpty ? [(Self.countIn, "\(Self.howToTalk) ask for a beat")] : [])
+            course.begin()
+            start(captions: song.tracks.isEmpty ? [(Self.countIn, "\(Self.howToTalk) ask for a beat")] : [])
         }
     }
 
-    /// Plays the session from the top: the steps land one after another, once round the loop each.
+    /// From the first beat on: of the song, or of the section that goes round. A song that is nothing but a loop has none, and
+    /// tells how it came to be.
     func startOver() {
+        guard !form.isLoop else { return replay() }
+        course.begin(at: isLooping ? nil : 0)
+        start(captions: [])
+    }
+
+    /// The whole song, from its first beat to its last.
+    func playSong() {
+        course.setLooping(false, at: clock.now.beat)
+        course.begin(at: 0)
+        start(captions: [])
+    }
+
+    /// Plays the session from the top: the steps land one after another, once round the loop each.
+    func replay() {
         let steps = session.steps.filter(\.isOn)
         waiting = steps.map(\.id)
-        start(
-            Arrangement(session, from: 0, spacing: Song.beats),
-            captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, "\(Self.howToTalk) say what to change")],
-            isComplete: steps.count < 2
-        )
+        course.tell(session)
+        start(captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, "\(Self.howToTalk) say what to change")])
     }
 
     /// Moves the needle to a beat of the loop. The loop goes round and round, so that is always just ahead.
     func jump(to beat: Double) {
-        guard hasStarted else { return }
+        guard course.isUnderWay else { return }
         let loop = (clock.now.beat / Song.beats).rounded(.down) * Song.beats
         sound.seek(to: max(loop, 0) + beat)
     }
 
+    /// Goes to another place in the order. A section that goes round makes way for it on the next bar, and a song that is
+    /// played to its end goes on from there.
+    func go(to turn: Int) {
+        guard room == nil, form.order.indices.contains(turn), turn != self.turn || !isLooping else { return }
+        landing = Arrangement.nextBar(after: clock.now.beat)
+        if let beat = course.go(to: turn, at: isPlaying ? landing : nil) {
+            (captions, landing) = ([], beat)
+            stage.take += 1
+            sound.seek(to: beat)
+        }
+        apply()
+    }
+
+    /// Stays with the section that plays, or goes on from here to the end of the song. Nobody hears a difference yet.
+    func setLooping(_ isLooping: Bool) {
+        guard room == nil else { return }
+        course.setLooping(isLooping, at: clock.now.beat)
+        apply()
+    }
+
     /// Brings in everything that is still missing on the next bar.
     func skipToFullSong() {
-        if !hasStarted { startOver() }
+        guard isTelling else { return }
         land("Added everything else")
         if !isPlaying { resume() }
     }
 
-    private func start(_ arrangement: Arrangement, captions: [(beat: Double, text: String)], isComplete: Bool = true) {
-        self.arrangement = arrangement
-        self.captions = [(-Self.countIn, session.title)] + captions
-        self.isComplete = isComplete
-        hasStarted = true
+    private func start(captions: [(beat: Double, text: String?)]) {
+        self.captions = [(-Self.countIn, session.title), (0, nil)] + captions
         stage.isIdle = false
         stage.take += 1
         (room, stage.singer) = (nil, nil)
@@ -171,6 +209,18 @@ final class Studio: Desk {
         follower?.cancel()
     }
 
+    /// The song is over. The stage goes back to turning in silence.
+    private func rest() {
+        pause()
+        course.stop()
+        captions = []
+        stage.isIdle = true
+        stage.take += 1
+        (room, stage.singer) = (nil, nil)
+        stage.arrangement = course.arrangement                               // the last echo is left alone
+        lookAround()
+    }
+
     /// The music makes room for somebody who talks.
     func stepBack(_ isBack: Bool) { sound.stepBack(isBack ? 1 : 0) }
 
@@ -183,7 +233,11 @@ final class Studio: Desk {
         await sound.pause().value
     }
 
-    private func apply() { put(arrangement) }
+    private func apply() {
+        // Without any music, nothing leads over to another section. The old one fades out behind it.
+        if !isPlaying, course.section.id != section.id { stage.take += 1 }
+        put(course.arrangement)
+    }
 
     private func put(_ arrangement: Arrangement) {
         sound.setArrangement(arrangement)
@@ -191,12 +245,31 @@ final class Studio: Desk {
         lookAround()
     }
 
+    /// Everything that follows from where the song is.
     private func lookAround() {
-        let lanes = Set(hasStarted ? stage.arrangement.tracks(at: clock.now.beat).keys : song.tracks.keys)
+        if turn != course.turn { turn = course.turn }
+        if isLooping != course.isLooping { isLooping = course.isLooping }
+        if isTelling != course.isTelling { isTelling = course.isTelling }
+        if !isTelling, !waiting.isEmpty { waiting = [] }
+        let beat = clock.now.beat, lanes = Set(stage.arrangement.tracks(at: min(beat, course.arrangement.end.nextDown)).keys)
         if here != lanes { here = lanes }
+        say()
     }
 
-    /// Keeps the caption in step with the song.
+    private func say() {
+        let beat = clock.now.beat, text = captions.last { $0.beat <= beat }?.text ?? usual
+        if caption != text { caption = text }
+    }
+
+    /// What there is to say when nothing happens.
+    private var usual: String {
+        guard course.isUnderWay else { return file == nil ? "Play the session" : session.title }
+        return form.sections.count > 1 ? course.section.name : session.title
+    }
+    /// The caption says something that the person hasn't seen yet.
+    var isNews: Bool { caption != section.name && caption != session.title }
+
+    /// Keeps up with the song.
     private func follow() {
         follower?.cancel()
         follower = Task { [weak self] in
@@ -213,11 +286,17 @@ final class Studio: Desk {
             caption = "No sound output is available"
             return
         }
-        let beat = clock.now.beat, text = captions.last { $0.beat <= beat }?.text ?? session.title
-        if caption != text { caption = text }
+        let beat = clock.now.beat
+        if course.isOver(at: beat - Self.echo) { return rest() }
+        course.follow(to: beat)
         if let next = waiting.first, beat >= Double(session.steps.count { $0.isOn && $0.id < next }) * Song.beats { waiting.removeFirst() }
-        if !isComplete, !arrangement.parts.contains(where: { $0.from > beat }) { isComplete = true }
         lookAround()
+    }
+
+    /// How much of its turn the section that plays has behind it, from 0 to 1.
+    func progress(at beat: Double) -> Double {
+        let beats = course.form.beats(of: course.turn)
+        return course.passed(at: beat) / (beats.upperBound - beats.lowerBound)
     }
 
     // MARK: - Changing the song
@@ -228,7 +307,7 @@ final class Studio: Desk {
     func add(did: String, _ changes: [Change]) -> Step {
         remember(did)
         let step = addStep(did, changes)
-        songChanged(did)
+        songChanged(did, by: changes)
         return step
     }
 
@@ -243,26 +322,25 @@ final class Studio: Desk {
         let did = isOn ? step.did : "Without “\(step.did)”"
         remember(did)
         session.setStep(id, isOn: isOn)
-        songChanged(did)
+        songChanged(did, by: step.changes)
     }
 
-    private func songChanged(_ did: String) {
+    private func songChanged(_ did: String, by changes: [Change]) {
         save()
-        if hasStarted {
-            land(did)
-        } else {
-            play()                                                            // a first change starts the music
-            land(did)
-        }
+        if !course.isUnderWay { play() }                                      // a first change starts the music
+        land(did, goingTo: Self.section(of: changes))
+    }
+
+    /// The section that changes can be heard in, if they are about one.
+    private static func section(of changes: [Change]) -> SongForm.Section.ID? {
+        changes.last { if case .renameSection = $0 { false } else { $0.section != nil } }?.section
     }
 
     /// Plays the session as it is now from the next bar on, or from another one. In the count-in that is the very first beat.
-    private func land(_ did: String, at bar: Double? = nil) {
-        let beat = clock.now.beat
-        landing = bar ?? Arrangement.nextBar(after: beat)
-        arrangement.forget(before: beat - 2 * Song.beats)
-        arrangement.change(to: heard, at: landing)
-        isComplete = true
+    /// If one section goes round and round, that is the one in which something has changed.
+    private func land(_ did: String, at bar: Double? = nil, goingTo section: SongForm.Section.ID? = nil) {
+        landing = bar ?? Arrangement.nextBar(after: clock.now.beat)
+        course.change(to: heard(form), at: landing, goingTo: room == nil ? section : nil)
         tell(did, from: landing, for: Song.beats)
         apply()
     }
@@ -271,57 +349,139 @@ final class Studio: Desk {
     func tell(_ text: String) { tell(text, from: clock.now.beat, for: Song.beats / 2) }
 
     private func tell(_ text: String, from beat: Double, for beats: Double) {
-        let later = isComplete ? [(beat + beats, session.title)] : captions.filter { $0.beat > beat }
-        captions = captions.filter { $0.beat < beat }.suffix(4) + [(beat, text)] + later
-        if !isPlaying { caption = text }
+        let start = isPlaying ? beat : min(beat, clock.now.beat), later = course.isTelling ? captions.filter { $0.beat > beat } : [(beat + beats, nil)]
+        captions = captions.filter { $0.beat < start }.suffix(4) + [(start, text)] + later
+        say()
     }
 
     // MARK: - Changing it by hand
 
     /// The last step, for as long as the same track is changed by hand. More of the same goes into that step.
-    private var byHand: (step: Step.ID, before: Track)?
+    private var byHand: (step: Step.ID, before: Track?)?
 
     /// Shows and plays a change to a track while it is still being made.
-    func rehearse(_ change: Change) {
-        guard let lane = change.lane else { return }
-        var song = song
-        song.apply(change)
-        put(arrangement(with: song.tracks[lane], on: lane))
+    func rehearse(_ changes: [Change]) {
+        guard let lane = changes.first?.lane else { return }
+        var form = form, trial = course
+        for change in changes { form.apply(change) }
+        trial.change(lane, in: heard(form), at: clock.now.beat)
+        put(trial.arrangement)
     }
+
+    func rehearse(_ change: Change) { rehearse([change]) }
 
     /// Back to the song as it is.
     func stopRehearsing() { apply() }
 
     /// Changes a track by hand. It is heard at once, because the hand is on the beat already.
-    func edit(_ change: Change) {
-        guard let lane = change.lane, let track = song.tracks[lane] else { return }
-        let last = session.steps.last, isMore = last?.isOn == true && last?.id == byHand?.step && last?.changes.allSatisfy { $0.isLike(change) } == true
-        let before = isMore ? byHand?.before ?? track : track
-        let did = switch change {
+    func edit(_ changes: [Change]) {
+        guard let change = changes.first, let lane = change.lane, let track = form[change.section ?? section.id]?.loop.tracks[lane] else { return }
+        let isMore = isMore(changes), before = isMore ? byHand?.before ?? track : track
+        let place = form.sections.count > 1 ? change.section.flatMap { form[$0] }.map { " in “\($0.name)”" } ?? "" : ""
+        let did = switch change.plain {
         case .level(_, let level): "\(track.name) \(level < before.mix.level ? "quieter" : "louder")"
         case .mute(_, let isMuted): "\(track.name) \(isMuted ? "muted" : "is back")"
         case .vocal(_, let vocal): "\(track.name), now \(vocal.voice.rawValue)"
+        case .clip(_, let clip): "\(track.name)\(before.clip.map { Self.describe(clip, after: $0) } ?? ", another part")\(place)"
         case .plugIns(_, let plugIns):
             { on in "\(track.name) \(on.isEmpty ? "without plug-ins" : "through \(on.map(\.name).formatted(.list(type: .and)))")" }(plugIns.filter(\.isOn))
-        default: "\(track.name), edited by hand"
+        default: "\(track.name), edited by hand\(place)"
         }
-        remember(did)
-        if isMore { session.extendLast(did: did, change) } else { byHand = (addStep(did, [change]).id, track) }
-        save()
-        arrangement = arrangement(with: self.song.tracks[lane], on: lane)
-        tell(did, from: clock.now.beat, for: Song.beats / 2)
+        note(did, changes, isMore: isMore, before: track)
+        course.change(lane, in: heard(form), at: clock.now.beat)
+        tell(did)
         apply()
     }
 
-    private func arrangement(with track: Track?, on lane: Lane) -> Arrangement {
-        guard hasStarted else {
-            var song = song
-            song.tracks[lane] = track
-            return Arrangement(always: song)
+    func edit(_ change: Change) { edit([change]) }
+
+    /// What somebody has done to a part of a sound file.
+    private static func describe(_ new: Clip, after old: Clip) -> String {
+        if new.shift != old.shift { return new.shift == 0 ? " at its own pitch" : ", \(abs(new.shift).formatted()) \(abs(new.shift) == 1 ? "semitone" : "semitones") \(new.shift > 0 ? "higher" : "lower")" }
+        if new.tempo != old.tempo { return new.tempo == nil ? " at its own speed" : " at another speed" }
+        if new.beat != old.beat { return new.beat < old.beat ? " earlier" : " later" }
+        return new.runsOn != old.runsOn ? new.runsOn ? " runs on" : " stays in its section" : ", another part"
+    }
+
+    /// These changes take the place of those that were made by hand a moment ago.
+    private func isMore(_ changes: [Change]) -> Bool {
+        guard let last = session.steps.last, last.isOn, last.id == byHand?.step else { return false }
+        return last.changes.allSatisfy { old in changes.contains { old.isLike($0) } }
+    }
+
+    /// Makes a step of what a hand did, or makes it a part of the last one.
+    private func note(_ did: String, _ changes: [Change], isMore: Bool, before track: Track? = nil) {
+        remember(did)
+        if isMore { for change in changes { session.extendLast(did: did, change) } } else { byHand = (addStep(did, changes).id, track) }
+        save()
+    }
+
+    // MARK: - Sections
+
+    /// Changes how the song is put together. While it plays, that is heard from the next bar on. Otherwise it stays quiet.
+    private func arrange(_ did: String, _ changes: [Change], goingTo place: Int? = nil) {
+        guard !changes.isEmpty else { return }
+        note(did, changes, isMore: isMore(changes))
+        if isPlaying {
+            land(did, goingTo: Self.section(of: changes))
+        } else {
+            course.change(to: heard(form), at: clock.now.beat, goingTo: room == nil ? Self.section(of: changes) : nil, isEdit: true)
+            tell(did)
+            apply()
         }
-        var arrangement = arrangement
-        arrangement.change(lane, to: track, at: clock.now.beat, isEdit: true)
-        return arrangement
+        if let place, isLooping { go(to: place) }
+    }
+
+    /// One more section, right after the one that plays. It starts as a copy of it, because the verses and the choruses of a
+    /// song have a lot in common.
+    func addSection(_ name: String) {
+        let name = form.freeName(like: name)
+        arrange("Added “\(name)”", form.adding(name, as: session.nextSection, like: section.id, after: turn))
+    }
+
+    /// Plays a section once more, right after the one that plays now.
+    func playAgain(_ id: SongForm.Section.ID) {
+        guard let section = form[id] else { return }
+        var order = form.order
+        order.insert(SongForm.Turn(id), at: turn + 1)
+        arrange("“\(section.name)” once more", [.order(order)], goingTo: turn + 1)
+    }
+
+    func setTimes(_ times: Int, of turn: Int) {
+        var order = form.order
+        order[turn].times = times
+        arrange("“\(form.section(in: turn).name)” \(times == 1 ? "once" : "\(times) times")", [.order(order)])
+    }
+
+    /// Takes a turn out of the order, and puts it in at another place.
+    func move(_ turn: Int, to place: Int) {
+        var order = form.order
+        order.insert(order.remove(at: turn), at: place)
+        guard order != form.order else { return }
+        arrange("“\(form.section(in: turn).name)” moved", [.order(order)])
+    }
+
+    func removeTurn(_ turn: Int) {
+        let name = form.section(in: turn).name, changes = form.removing(turn)
+        if case .removeSection? = changes.first { arrange("Without “\(name)”", changes) } else { arrange("“\(name)” once less", changes) }
+    }
+
+    func renameSection(_ id: SongForm.Section.ID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let old = form[id]?.name, name != old else { return }
+        arrange("“\(old)” is “\(name)” now", [.renameSection(id, name)])
+    }
+
+    /// Leaves a track out of a section, or lets it in again.
+    func setResting(_ isResting: Bool, _ lane: Lane, in id: SongForm.Section.ID) {
+        guard let section = form[id], let track = section.loop.tracks[lane] else { return }
+        let place = form.sections.count > 1 ? " in “\(section.name)”" : ""
+        arrange("\(track.name) \(isResting ? "rests" : "plays")\(place)", [Change.rest(lane, isResting).within(id)])
+    }
+
+    func removeTrack(_ lane: Lane) {
+        guard let track = song.tracks[lane] else { return }
+        arrange("Took out \(track.name)", [.remove(lane)])
     }
 
     // MARK: - Undo
@@ -363,16 +523,11 @@ final class Studio: Desk {
         let title = session.title
         session = other
         session.title = title
-        gatherTakes()
+        gather()
         byHand = nil
         save()
-        if hasStarted {
-            arrangement.change(to: heard, at: clock.now.beat, isEdit: true)
-            isComplete = true
-        } else {
-            arrangement = Arrangement(always: song)
-        }
-        tell(text, from: clock.now.beat, for: Song.beats / 2)
+        course.change(to: heard(form), at: clock.now.beat, isEdit: true)
+        tell(text)
         apply()
     }
 
@@ -384,17 +539,14 @@ final class Studio: Desk {
     /// The recorded voice that was sung or changed last.
     var lastVoice: Lane? { session.lastVoice }
 
-    /// The timeline has a lane for vocals.
-    var hasVocals: Bool { song.tracks[.vocals] != nil || here.contains(.vocals) || room == .vocals }
-
     /// What plays: the song, or the song with room for somebody who hums or sings.
-    private var heard: Song {
-        var song = song
-        guard let room else { return song }
-        song.tracks[room] = nil
-        let hasBeat = song.tracks.values.contains { $0.instrument.isKit && !$0.mix.isMuted }
-        if !hasBeat, room != .drums, song.tracks[.drums]?.instrument.isKit != false { song.tracks[.drums] = Self.ticks }
-        return song
+    private func heard(_ form: SongForm) -> SongForm {
+        guard let room else { return form }
+        var form = form
+        form.apply(.remove(room))
+        let tracks = form.section(in: turn).loop.tracks, hasBeat = tracks.values.contains { $0.instrument.isKit && $0.isPlaying && !$0.mix.isMuted }
+        if !hasBeat, let free = Lane.drums.relatives.first(where: { $0 != room && tracks[$0]?.instrument.isKit != false }) { form.apply(Change.add(free, Self.ticks).within(section.id)) }
+        return form
     }
 
     /// Something to keep time by, for a song that has no beat yet.
@@ -403,16 +555,16 @@ final class Studio: Desk {
     /// Nobody but the person hears the music, so a microphone doesn't either.
     var isPrivate: Bool { sound.isPrivate }
 
-    /// Counts somebody in, and takes the track they hum for out of the music from that bar on. What they sing is drawn in
-    /// the octave that is closest to `middle`. `stepBack` is how far the music steps back for them, up to 1.
+    /// Counts somebody in, and takes the track they hum for out of the music from that bar on. The section that plays goes
+    /// round until they are done. What they sing is drawn in the octave that is closest to `middle`. `stepBack` is how far the
+    /// music steps back for them, up to 1.
     func makeRoom(on lane: Lane, near middle: Double, stepBack: Double) -> StageInput.Singer {
         if !isPlaying { play() }
-        let beat = clock.now.beat, from = Arrangement.nextBar(after: beat, ahead: 2.2)
+        setLooping(true)
+        let from = Arrangement.nextBar(after: clock.now.beat, ahead: 2.2)
         room = lane
-        arrangement.forget(before: beat - 2 * Song.beats)
-        arrangement.change(to: heard, at: from)
-        captions = Array(captions.filter { $0.beat < from }.suffix(4)) + [(from, session.title)]
-        isComplete = true
+        course.change(to: heard(form), at: from)
+        captions = Array(captions.filter { $0.beat < from }.suffix(4)) + [(from, nil)]
         let singer = StageInput.Singer(hum: LiveHum(start: from.truncatingRemainder(dividingBy: Song.beats)), lane: lane, from: from, middle: middle)
         stage.singer = singer
         apply()
@@ -426,30 +578,32 @@ final class Studio: Desk {
         stage.takes[take.id] = take.line
     }
 
-    /// The recordings of the session can be heard and seen, and no others.
-    private func gatherTakes() {
-        sound.keep(session.takes)
+    /// The recordings and the sound files of the session can be heard and seen, and no others.
+    private func gather() {
+        sound.keep(session.takes, session.audio)
         stage.takes = Dictionary(session.takes.map { ($0.id, $0.line) }) { $1 }
+        stage.audio = Dictionary(session.audio.map { ($0.id, $0) }) { $1 }
     }
 
-    /// Has the song ready for the moment somebody stops, so that what they did carries on without a gap.
+    /// Has the section ready for the moment somebody stops, so that what they did carries on without a gap.
     func prepare(_ changes: [Change], at bar: Double) async {
-        var song = song
-        for change in changes { song.apply(change) }
-        await sound.prepare(Arrangement(always: song))
+        var form = form
+        for change in changes { form.apply(change.within(section.id)) }
+        await sound.prepare(Arrangement(always: form.section(in: turn).loop))
         guard room != nil else { return }
-        arrangement.change(to: song, at: bar)
+        course.change(to: form, at: bar)
         apply()
     }
 
-    /// What somebody hummed or sang becomes a step of the song. It plays from `bar` on, which may have begun a moment ago.
+    /// What somebody hummed or sang becomes a step of the song, in the section that plays. It is heard from `bar` on, which
+    /// may have begun a moment ago.
     func add(did: String, _ changes: [Change], at bar: Double, keeping keep: (inout Session) -> Void) -> Step {
         room = nil
         stepBack(false)
         remember(did)
         keep(&session)
-        gatherTakes()
-        let step = addStep(did, changes)
+        gather()
+        let step = addStep(did, changes.map { $0.within(section.id) })
         save()
         land(did, at: bar)
         return step
@@ -460,14 +614,106 @@ final class Studio: Desk {
         stepBack(false)
         guard room != nil else { return }
         (room, stage.singer) = (nil, nil)
-        arrangement.change(to: song, at: Arrangement.nextBar(after: clock.now.beat))
+        course.change(to: form, at: Arrangement.nextBar(after: clock.now.beat))
         apply()
     }
+
+    // MARK: - Sound files
+
+    private let shelf = Shelf()
+
+    /// Adds sound files as tracks of their own, in the section that plays.
+    func addAudio(_ files: [URL]) {
+        let number = number
+        run(files.count == 1 ? "Listening to “\(files[0].deletingPathExtension().lastPathComponent)”" : "Listening to \(files.count) sound files") { [self] in
+            for place in files {
+                let file = try await learn(place), tempo = form.tempo(with: file), clip = Clip(file, at: tempo)
+                await prepare(clip, of: file, at: tempo)
+                guard !Task.isCancelled, number == self.number else { return }
+                guard let changes = form.adding(clip, of: file, in: section.id), let lane = changes.last?.lane else { return tell("All \(Lane.count) tracks are in use") }
+                let step = add(did: "Added \(file.title)", changes, with: file)
+                if view == .studio, step.id == session.steps.last?.id { open(lane) }
+            }
+        }
+    }
+
+    /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
+    func learn(_ place: URL) async throws -> Audio {
+        guard !place.isFileURL else { return try await AudioFile.learn(place, shelf: shelf) }
+        let (file, name) = try await Download.fetch(place)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await AudioFile.learn(file, name: name, source: place.absoluteString, shelf: shelf)
+    }
+
+    /// Has a part of a sound file ready, so that it can be heard from its first moment on.
+    func prepare(_ clip: Clip, of file: Audio, at tempo: Double) async {
+        var song = Song()
+        (song.tempo, song.tracks) = (tempo, [.vocals: Track(name: file.name, clip)])
+        sound.keep(file)
+        await sound.prepare(Arrangement(always: song))
+    }
+
+    func add(did: String, _ changes: [Change], with file: Audio) -> Step {
+        remember(did)
+        session.keep(file)
+        gather()
+        let step = addStep(did, changes)
+        songChanged(did, by: changes)
+        return step
+    }
+
+    /// Writes the whole song to a sound file, without the tracks that are silenced right now.
+    func export(to file: URL) {
+        run("Exporting") { [self] in
+            try await write(to: file)
+            tell("“\(file.lastPathComponent)” is ready")
+        }
+    }
+
+    /// The same for an agent, into a folder for such files. Nothing that is there already is written over.
+    func export(as kind: SoundKind) async throws -> URL {
+        let folder = URL.musicDirectory.appending(path: "Helium Studio", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = songbook.file(for: session.title, in: folder, as: kind.rawValue)
+        try await write(to: file)
+        return file
+    }
+
+    private func write(to file: URL) async throws {
+        let kind = SoundKind(rawValue: file.pathExtension.lowercased()) ?? .wav
+        try await Mixdown.write(form, without: silenced, takes: session.takes, audio: session.audio, as: kind, to: file, shelf: shelf) { [weak self] way in
+            if self?.errand != nil { self?.errand = "Exporting, \(Int(way * 100)) %" }
+        }
+    }
+
+    // MARK: - Errands
+
+    /// What the studio is busy with, if that takes a while. The music goes on meanwhile.
+    private(set) var errand: String?
+    /// They are run one after another.
+    private var errands: [Task<Void, Never>] = []
+
+    private func run(_ text: String, _ work: @escaping @MainActor () async throws -> Void) {
+        let last = errands.last
+        errands.append(Task {
+            await last?.value
+            if !Task.isCancelled {
+                errand = text
+                do { try await work() } catch { if !Task.isCancelled { tell(error.localizedDescription) } }
+            }
+            errands.removeFirst()
+            if errands.isEmpty { errand = nil }
+        })
+    }
+
+    func stopErrands() { for errand in errands { errand.cancel() } }
 
     // MARK: - Songs
 
     private let songbook = Songbook()
     var folder: URL { songbook.folder }
+    /// Another one for every song that is opened, to know whether it is still the same.
+    private var number = 0
     /// Where the song is kept. The demo has no file until somebody changes it.
     private(set) var file: URL?
     private(set) var songs: [URL] = []
@@ -488,9 +734,9 @@ final class Studio: Desk {
 
     func openSong(_ file: URL) {
         do {
-            show(try songbook.open(file), from: file)
+            show(AudioFile.unpack(try songbook.open(file), shelf: shelf), from: file)
         } catch {
-            caption = "“\(file.deletingPathExtension().lastPathComponent)” can’t be opened"
+            tell("“\(file.deletingPathExtension().lastPathComponent)” can’t be opened")
         }
     }
 
@@ -502,6 +748,13 @@ final class Studio: Desk {
     func rename(to title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != session.title else { return }
+        if let packer {                                                       // it would write to a file that isn't there any more
+            Task {
+                await packer.value
+                rename(to: title)
+            }
+            return
+        }
         session.title = title
         if let old = file {
             let new = songbook.file(for: title, in: old.deletingLastPathComponent())
@@ -511,50 +764,78 @@ final class Studio: Desk {
         tell(title, from: clock.now.beat, for: 0)
     }
 
-    /// Writes the song to another file as well. Changes still go to the first one.
-    func saveCopy(to file: URL) {
-        do {
-            try songbook.save(session, to: file)
-        } catch {
-            caption = "The copy could not be saved"
-        }
-    }
+    /// Writes the song to another file as well, together with its sound files. Changes still go to the first one.
+    func saveCopy(to file: URL) { pack(session, to: file) }
 
     private func keep(_ file: URL?) {
         self.file = file
         Self.settings.set(file.map(songbook.address(of:)), forKey: "song")
     }
 
-    /// Puts a song on the stage, turning in silence until it is played.
+    /// Puts a song on the stage, turning in silence until it is played. One that has more than one section is a whole song, and
+    /// is played as one.
     private func show(_ session: Session, from file: URL?) {
         if isPlaying { pause() }
+        number += 1
         self.session = session
         sound.rack.empty()
-        gatherTakes()
+        gather()
         keep(file)
-        (past, future, byHand, highestStep) = ([], [], nil, 0)
+        (past, future, byHand, highestStep, captions) = ([], [], nil, 0, [])
         songs = songbook.songs
-        hasStarted = false
-        (isComplete, waiting) = (false, [])
-        caption = file == nil ? "Play the session" : session.title
-        arrangement = Arrangement(always: song)
-        stage.arrangement = arrangement
-        lookAround()
+        course = Course(form, isLooping: form.isLoop)
         stage.isIdle = true
         stage.take += 1
         (room, stage.singer) = (nil, nil)
+        stage.arrangement = course.arrangement
+        lookAround()
+        let missing = session.tidy.audio.filter { !shelf.has($0) }
+        if let first = missing.first { tell(missing.count == 1 ? "The sound file “\(first.name)” is missing" : "\(missing.count) sound files are missing") }
     }
 
     private func save() {
         let file = file ?? songbook.file(for: session.title)
-        do {
-            try songbook.save(session, to: file)
-            saveFailure = nil
-        } catch {
-            saveFailure = error.localizedDescription
+        if isElsewhere(file), !session.tidy.audio.isEmpty {
+            pack(session, to: file)
+        } else {
+            do {
+                try songbook.save(session, to: file)
+                saveFailure = nil
+            } catch {
+                saveFailure = error.localizedDescription
+            }
         }
         if self.file != file { keep(file) }
         songs = songbook.songs
+    }
+
+    /// Outside of the songbook, a song has its sound files with it, because it can go on from there to another Mac.
+    private func isElsewhere(_ file: URL) -> Bool { songbook.address(of: file).hasPrefix("/") }
+
+    /// Songs on their way to a place outside of the songbook. With all of their sound files, that can take a moment.
+    private var packing: [URL: Session] = [:]
+    private var packer: Task<Void, Never>?
+
+    /// If a song changes again before it is written, only the last version is.
+    private func pack(_ session: Session, to file: URL) {
+        packing[file] = session
+        guard packer == nil else { return }
+        packer = Task {
+            while let (file, session) = packing.popFirst() {
+                let problem = await Task.detached(priority: .userInitiated) { [songbook, shelf] () -> String? in
+                    do { try songbook.save(shelf.packed(session), to: file) } catch { return error.localizedDescription }
+                    return nil
+                }.value
+                if file == self.file { saveFailure = problem } else if problem != nil { tell("The copy could not be saved") }
+            }
+            packer = nil
+        }
+    }
+
+    /// For quitting: returns once everything is on the disk.
+    func finishSaving() async {
+        stopErrands()
+        await packer?.value
     }
 
     // MARK: - Plug-ins

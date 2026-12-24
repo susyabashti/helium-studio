@@ -92,6 +92,34 @@ struct CourseTests {
         #expect(heard(course, 100, 111, 112) == [1, 1, 3])
     }
 
+    @Test func aLoopHasNoEnd() {
+        var course = Course(SongForm(tempo: 120), isLooping: false)
+        #expect(course.isLooping && course.form.isLoop && !form.isLoop)
+        course.begin()
+        course.setLooping(false, at: 8)
+        #expect(course.isLooping && course.arrangement.end == .infinity)
+        // One that lost its sections on the way goes on as a loop, and stays with it when there are more again.
+        course = begun(isLooping: false)
+        course.change(to: SongForm(tempo: 120), at: 40)
+        #expect(course.isLooping && !course.isOver(at: 1e6))
+        course.change(to: form, at: 500)
+        #expect(course.isLooping && !course.isOver(at: 1e6))
+    }
+
+    @Test func itKnowsHowFarItIs() {
+        var course = Course(form)
+        #expect(course.passed(at: 100) == 0)
+        course.begin()
+        #expect([-2.0, 0, 5, 20, 31, 32, 50].map(course.passed(at:)) == [0, 0, 5, 20, 31, 0, 18], "The verse has two rounds")
+        course.setLooping(false, at: 0)
+        course.follow(to: 34)
+        #expect(course.turn == 1 && course.passed(at: 34) == 2)
+        // One that is paused doesn't wait for the next bar to be somewhere else.
+        course = Course(form)
+        course.begin()
+        #expect(course.go(to: 3, at: nil) == 0 && course.turn == 3 && heard(course, 0, 100) == [3, 3])
+    }
+
     /// Whatever happens to the order, the music goes on with what is playing.
     @Test func theOrderCanChangeOnTheWay() {
         var course = begun(isLooping: false), new = form

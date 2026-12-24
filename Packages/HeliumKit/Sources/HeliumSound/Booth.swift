@@ -79,7 +79,7 @@ final class Booth {
     /// somebody who changes their mind.
     func tidy() {
         let others = ready.filter { !wanted.contains($0.order) }.suffix(8), minutes = 60 * Int(rate)
-        var room = 5 * minutes, kept = Set<Order>()
+        var room = 11 * minutes, kept = Set<Order>()                          // the longest file there can be fits into this
         for other in others.reversed() where other.sound.length < room {
             room -= other.sound.length
             kept.insert(other.order)

@@ -414,8 +414,8 @@ case "sound":
 case "mix":
     guard arguments.count > 1 else { fail("Which file?") }
     let file = URL(filePath: arguments[1]), start = ContinuousClock.now
-    try await Mixdown.write(Arrangement(played.form), takes: played.takes, audio: played.audio, as: Mixdown.Kind(rawValue: file.pathExtension) ?? .wav, to: file)
-    print("\(Int(played.form.beats)) beats in \(start.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
+    try await Mixdown.write(played.form, takes: played.takes, audio: played.audio, as: SoundKind(rawValue: file.pathExtension) ?? .wav, to: file)
+    print("\(Int(played.form.whole.beats)) beats in \(start.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
 
 case "file":
     let folder = URL(filePath: arguments[2]), shelf = Shelf(folder: folder.appending(path: "Audio")), start = ContinuousClock.now
@@ -428,9 +428,8 @@ case "file":
     var song = played
     song.keep(file)
     song.add(did: "Added a file", [.add(.vocals, Track(name: file.name, clip)), .order([SongForm.Turn(SongForm.first, times: 4)])])
-    try await Mixdown.write(Arrangement(song.form), takes: song.takes, audio: song.audio, to: folder.appending(path: "with the song.wav"), shelf: shelf)
-    for lane in Lane.band { song.add(did: "Quiet", [.mute(lane, true)]) }
-    try await Mixdown.write(Arrangement(song.form), takes: song.takes, audio: song.audio, to: folder.appending(path: "alone.wav"), shelf: shelf)
+    try await Mixdown.write(song.form, takes: song.takes, audio: song.audio, to: folder.appending(path: "with the song.wav"), shelf: shelf)
+    try await Mixdown.write(song.form, without: Set(Lane.band), takes: song.takes, audio: song.audio, to: folder.appending(path: "alone.wav"), shelf: shelf)
 
 case "grow":
     let folder = URL(filePath: arguments[1]), shelf = Shelf(folder: folder.appending(path: "Audio")), book = Songbook(folder: folder), tempo = played.song.tempo

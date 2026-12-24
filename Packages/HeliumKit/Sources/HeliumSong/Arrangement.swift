@@ -185,7 +185,7 @@ public struct Arrangement: Hashable, Sendable {
         return Reel(start: (beat / Song.beats).rounded(period > Song.beats ? .up : .down) * Song.beats + clip.beat, period: period)
     }
 
-    /// Forgets what can no longer be heard or seen, so a long evening doesn't slow the song down.
+    /// Forgets what was over before a beat.
     public mutating func forget(before beat: Double) {
         for index in lanes.indices { lanes[index].removeAll { $0.to < beat } }
         let current = paces.lastIndex { $0.from <= beat } ?? 0

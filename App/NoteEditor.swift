@@ -8,6 +8,8 @@ import Observation
 final class NoteEditor {
     private let studio: Studio
     private(set) var lane: Lane?
+    /// The section its notes are from. In the others it plays something else.
+    private var section = SongForm.first
     /// The same, once it is there. While the demo tells its story, an open track may still be on its way.
     var shown: Lane? { lane.flatMap { studio.here.contains($0) ? $0 : nil } }
     private(set) var rows: NoteRows?
@@ -40,15 +42,21 @@ final class NoteEditor {
 
     func open(_ lane: Lane?) {
         let track = lane.flatMap { studio.song.tracks[$0] }
-        (self.lane, instrument, selection, drag) = (track == nil ? nil : lane, track?.instrument, [], nil)
+        // The rows stay where they are while the song goes on to another section.
+        let same = lane == self.lane && track?.instrument == instrument ? rows : nil
+        (self.lane, section, instrument, selection, drag) = (track == nil ? nil : lane, studio.section.id, track?.instrument, [], nil)
         notes = track?.notes ?? []
-        if let track, let lane { rows = track.vocal == nil ? NoteRows(for: track, on: lane) : nil }           // a voice has no notes to edit
+        if let track, let lane { rows = hasNotes(track) ? same?.holding(notes) ?? NoteRows(for: track, on: lane) : nil }
     }
 
-    /// Somebody else may have changed the song.
+    /// There are none to edit in a voice or a sound file, or as long as the track rests.
+    private func hasNotes(_ track: Track) -> Bool { track.instrument.playsNotes && !track.isResting }
+
+    /// Somebody else may have changed the song, or it has gone on to another section.
     func catchUp() {
         guard let lane else { return }
-        guard let track = studio.song.tracks[lane], track.instrument == instrument else { return open(lane) }
+        if studio.section.id != section, drag?.hasMoved == true { keep(notes) }                               // the hand is a little late
+        guard studio.section.id == section, let track = studio.song.tracks[lane], track.instrument == instrument, hasNotes(track) == (rows != nil) else { return open(lane) }
         guard track.notes != notes, drag == nil else { return }
         (notes, selection, rows) = (track.notes, [], rows?.holding(track.notes))
     }
@@ -164,10 +172,10 @@ final class NoteEditor {
     }
 
     private func keep(_ new: [Note]) {
-        guard let lane, new != studio.song.tracks[lane]?.notes else { return studio.stopRehearsing() }
+        guard let lane, new != studio.form[section]?.loop.tracks[lane]?.notes else { return studio.stopRehearsing() }
         (notes, rows) = (new, rows?.holding(new))
         studio.edit(writing(new))
     }
 
-    private func writing(_ notes: [Note]) -> Change { .write(lane ?? .lead, notes, from: 0, to: Song.beats) }
+    private func writing(_ notes: [Note]) -> Change { Change.write(lane ?? .lead, notes, from: 0, to: Song.beats).within(section) }
 }

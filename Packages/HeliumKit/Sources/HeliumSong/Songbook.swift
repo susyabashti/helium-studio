@@ -30,12 +30,12 @@ public struct Songbook: Sendable {
         address.hasPrefix("/") ? URL(fileURLWithPath: address) : folder.appending(path: address)
     }
 
-    /// A file for a new song, that doesn't take the place of another.
-    public func file(for title: String, in other: URL? = nil) -> URL {
+    /// A file for a new song, or for something that is made of one, that doesn't take the place of another.
+    public func file(for title: String, in other: URL? = nil, as kind: String = "helium") -> URL {
         let name = title.map { "/:\\".contains($0) || $0.isNewline ? "-" : String($0) }.joined().prefix(80).trimmingCharacters(in: .init(charactersIn: ". "))
         let base = name.isEmpty ? "Song" : name
         let names = sequence(first: 1) { $0 + 1 }.lazy.map { $0 == 1 ? base : "\(base) \($0)" }
-        return names.map { (other ?? folder).appending(path: $0 + ".helium") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
+        return names.map { (other ?? folder).appending(path: "\($0).\(kind)") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
     }
 
     private struct File: Codable {

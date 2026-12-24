@@ -6,8 +6,8 @@ public struct Course: Sendable {
     public private(set) var form: SongForm
     /// The place in the order that plays, or that would.
     public private(set) var turn = 0
-    /// Stays with that turn, and doesn't go on to the next one.
-    public private(set) var isLooping = true
+    /// Stays with that turn, and doesn't go on to the next one. A song that is nothing but a loop always does.
+    public private(set) var isLooping: Bool
     public private(set) var arrangement: Arrangement
     /// It plays, or has been paused on its way. Before that, everything is as if it had always been there.
     public private(set) var isUnderWay = false
@@ -17,8 +17,8 @@ public struct Course: Sendable {
     /// While the session is told step by step, the beat on which the last step arrives.
     private var ending: Double?
 
-    public init(_ form: SongForm) {
-        self.form = form
+    public init(_ form: SongForm, isLooping: Bool = true) {
+        (self.form, self.isLooping) = (form, isLooping || form.isLoop)
         arrangement = Arrangement(always: form.section(in: 0).loop)
     }
 
@@ -31,10 +31,17 @@ public struct Course: Sendable {
 
     private static func round(at beat: Double) -> Double { (beat / Song.beats).rounded(.down) * Song.beats }
 
+    /// How many beats of the present turn are over. Round and round, it begins again when they are all over.
+    public func passed(at beat: Double) -> Double {
+        let turns = form.beats(of: turn), length = turns.upperBound - turns.lowerBound
+        return isUnderWay ? max(beat - since, 0).truncatingRemainder(dividingBy: length) : 0
+    }
+
     // MARK: - From the first beat on
 
-    /// The turn begins on beat 0.
-    public mutating func begin() {
+    /// The present turn begins on beat 0, or another one.
+    public mutating func begin(at other: Int? = nil) {
+        if let other { turn = clamped(other) }
         (isUnderWay, ending, start) = (true, nil, -form.beats(of: turn).lowerBound)
         arrangement = Arrangement(tempo: form.tempo)
         layOut(at: 0)
@@ -59,6 +66,8 @@ public struct Course: Sendable {
         if !isUnderWay {
             arrangement = Arrangement(always: section.loop)
         } else if isLooping {
+            // Nobody can hear or see any more what is over since then, and a long evening should not slow the song down.
+            arrangement.forget(before: beat - 2 * Song.beats)
             arrangement.loop(turn, of: form, since: since, at: beat, isEdit: isEdit)
         } else {
             arrangement.play(form, since: start, at: beat, isEdit: isEdit)
@@ -83,22 +92,25 @@ public struct Course: Sendable {
 
     // MARK: - Going somewhere else
 
+    private func clamped(_ turn: Int) -> Int { min(max(turn, 0), form.order.count - 1) }
+
     /// Goes to another turn. Round and round, that happens on `beat`, and the ring turns on. A song that is played in its order
-    /// jumps there, and then this answers with the beat that the needle has to be put on.
-    public mutating func go(to other: Int, at beat: Double) -> Double? {
-        (turn, ending) = (min(max(other, 0), form.order.count - 1), nil)
-        if isUnderWay, !isLooping {
-            begin()
+    /// jumps there, and so does one that is paused, for which there is no beat. Then this answers with the beat that the
+    /// needle has to be put on.
+    public mutating func go(to other: Int, at beat: Double?) -> Double? {
+        if isUnderWay, !isLooping || beat == nil {
+            begin(at: other)
             return 0
         }
-        start = Self.round(at: beat) - form.beats(of: turn).lowerBound
-        layOut(at: beat)
+        (turn, ending) = (clamped(other), nil)
+        start = Self.round(at: beat ?? 0) - form.beats(of: turn).lowerBound
+        layOut(at: beat ?? 0)
         return nil
     }
 
     /// Stays with the turn that plays from now on, or goes on from here to the end of the song.
     public mutating func setLooping(_ isLooping: Bool, at beat: Double) {
-        guard isLooping != self.isLooping else { return }
+        guard isLooping != self.isLooping, isLooping || !form.isLoop else { return }
         follow(to: beat)
         if !isLooping {
             // The round that plays now is one of those that the turn has in the song.
@@ -112,10 +124,11 @@ public struct Course: Sendable {
     // MARK: - Changes
 
     /// From `beat` on, the song is another one. What plays is still the same turn, wherever it is in the order by now. Round
-    /// and round, it goes to `section` if there is one to go to. Everything before `past` can be forgotten.
-    public mutating func change(to new: SongForm, at beat: Double, past: Double = -.infinity, goingTo section: SongForm.Section.ID? = nil, isEdit: Bool = false) {
+    /// and round, it goes to `section` if there is one to go to.
+    public mutating func change(to new: SongForm, at beat: Double, goingTo section: SongForm.Section.ID? = nil, isEdit: Bool = false) {
         let began = since, before = form
         form = new
+        if new.isLoop { isLooping = true }
         turn = new.turn(like: turn, of: before)
         if isLooping, let section, self.section.id != section, let other = new.order.firstIndex(where: { $0.section == section }) {
             (turn, start) = (other, Self.round(at: beat) - new.beats(of: other).lowerBound)
@@ -123,7 +136,6 @@ public struct Course: Sendable {
             start = began - new.beats(of: turn).lowerBound
         }
         ending = nil
-        arrangement.forget(before: past)
         layOut(at: beat, isEdit: isEdit)
     }
 
