@@ -130,11 +130,13 @@ On an M3 Max, one picture of a finished song takes the graphics chip this long:
 
 | Pixels | Ring | Orb | Aurora | Bloom | Cell | Pixel | Dream |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2560 by 1600 | 2.5 ms | 2.2 ms | 2.8 ms | 0.6 ms | 1.7 ms | 0.7 ms | 1.5 ms |
-| 3840 by 2160 | 3.7 ms | 3.1 ms | 4.8 ms | 0.8 ms | 3.1 ms | 0.9 ms | 2.7 ms |
-| 2560 by 1600, with 24 tracks | 4.9 ms | 2.1 ms | 3.3 ms | 0.5 ms | 2.1 ms | 0.6 ms | 1.6 ms |
+| 2560 by 1600 | 1.5 ms | 2.2 ms | 1.8 ms | 0.6 ms | 1.7 ms | 0.7 ms | 1.5 ms |
+| 3840 by 2160 | 2.3 ms | 3.1 ms | 3.1 ms | 0.8 ms | 3.1 ms | 0.9 ms | 2.7 ms |
+| 2560 by 1600, with 24 tracks | 2.8 ms | 2.1 ms | 2.3 ms | 0.5 ms | 2.1 ms | 0.6 ms | 1.6 ms |
 
-A 120 Hz display leaves 8.3 ms, for the window and the projector together. In the window, every look holds 120 pictures a second with 24 tracks. Next to a wall of 3840 by 2160 pixels that also wants 120, the Ring falls to 90 with so many tracks, and Aurora to 116. Most projectors only show 60.
+The Ring and Aurora were measured just before two last small repairs. The one in the Ring adds about 0.1 ms.
+
+A 120 Hz display leaves 8.3 ms, for the window and the projector together. With 24 tracks, every look holds 120 pictures a second in a window of 2560 by 1600 and on a wall of 3840 by 2160 at once. In a window as large as the screen next to such a wall, the Ring falls to about 110. Once the chip is warm, it falls to about 85 there, and Aurora to about 98. Most projectors only show 60.
 
 The looks were designed in a web page first. To see it, serve the `design` folder and open `looks.html`. The switch is at the top, and the left and right arrow keys work too. Where the app and the page differ, the app is newer.
 

@@ -102,13 +102,17 @@ struct AuroraLook {
     private struct Fold { var place, strength, width: Double }
 
     /// How the cloth hangs. Its way along the water is a direction that wanders, added up step by step, so it bends but never stretches.
+    /// The steps are finer than the strips it is made of, so that these can be narrow where the cloth bends and wide where it is flat.
     private func hang(open: Double, loose: Double, back: Double, tilt: Double, _ folds: [Fold]) -> [AuroraEdge] {
-        let half = Int(AuroraStripCount) / 2, step = Double(AURORA_LONG) / Double(half)
+        let half = Int(AuroraStripCount) / 2, steps = 640, step = Double(AURORA_LONG) / Double(steps)
         var edges = [AuroraEdge](repeating: AuroraEdge(), count: half * 2 + 1)
         for side in [-1.0, 1.0] {
             let other = side < 0 ? 2.4 : 0
             var foot = SIMD2(open, 0), top = foot
-            for index in 0...half {
+            var cloth: [(foot: SIMD3<Double>, top: SIMD3<Double>)] = [], bent = [0.0]
+            cloth.reserveCapacity(steps + 1)
+            bent.reserveCapacity(steps + 1)
+            for index in 0...steps {
                 let s = Double(index) * step, free = smooth(0, 0.75, s) * loose
                 var bend = 1.18 * sin(2.5 * s - 0.200 * time + other + 1.3) + 0.72 * sin(4.9 * s - 0.31 * time + other * 1.7 + 0.4)
                 bend += 0.26 * sin(10.3 * s - 0.52 * time + other * 2.3)
@@ -118,11 +122,24 @@ struct AuroraLook {
                 }
                 let below = back * smooth(0, 2.2, s) + bend * free + side * tilt * smooth(1.1, 0, s)
                 let above = below + (0.34 * sin(3.4 * s - 0.27 * time + other + 2.1) + 0.18 * sin(7.9 * s - 0.43 * time + other)) * free
-                edges[half + Int(side) * index] = AuroraEdge(
-                    foot: SIMD3<Float>(SIMD3(side * foot.x, foot.y, side * below)), top: SIMD3<Float>(SIMD3(side * top.x, top.y, side * above))
-                )
+                if let last = cloth.last { bent.append(bent[index - 1] + 3 * step + abs(below - last.foot.z) + abs(above - last.top.z)) }
+                cloth.append((SIMD3(foot, below), SIMD3(top, above)))
                 foot += SIMD2(cos(below), -sin(below)) * step
                 top += SIMD2(cos(above), -sin(above)) * step
+            }
+            var index = 0
+            for edge in 0...half {
+                let goal = bent[steps] * Double(edge) / Double(half)
+                while index < steps - 1, bent[index + 1] < goal { index += 1 }
+                let way = min(max((goal - bent[index]) / (bent[index + 1] - bent[index]), 0), 1)
+                func place(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> SIMD3<Float> {
+                    let hangs = from + (to - from) * way
+                    return SIMD3<Float>(Float(side * hangs.x), Float(hangs.y), Float(side * hangs.z))
+                }
+                edges[half + Int(side) * edge] = AuroraEdge(
+                    foot: place(cloth[index].foot, cloth[index + 1].foot), top: place(cloth[index].top, cloth[index + 1].top),
+                    side: Float(side * (Double(index) + way) / Double(steps))
+                )
             }
         }
         return edges
@@ -175,14 +192,16 @@ struct AuroraLook {
         picture.edges = hang(open: open, loose: mix(1, 1.15, listen), back: mix(0.62, 0.80, listen), tilt: (1 - listen) * sway, folds)
         (uniforms.open, uniforms.edge) = (Float(open - 0.001), Float(0.001 + 0.20 * min(1, listen * 5)))
 
-        // Three layers hang close together, so light has a little depth. A line is only on the one in the middle, or its bends would be
-        // seen three times. Another layer far behind shows what was played before.
-        let dim = mix(1, 0.55, listen)
-        var sheets = [AuroraSheet(forward: 0.05, back: 1.15, up: 0.02, light: Float(0.17 * dim), soft: 2.6, late: 0.22, lines: 0, agent: 0)]
-        for side in [-1.0, 0, 1] {
-            let light = 0.26 * dim * (side == 0 ? 1.1 : 0.8)
-            sheets.append(AuroraSheet(forward: Float(side * 0.0034), back: 0.10, up: 0.012, light: Float(light), soft: side == 0 ? 0 : 0.8, late: 0, lines: side == 0 ? 3 : 0, agent: Float(0.4 * think)))
-        }
+        // Three layers hang close together, so light has a little depth in the folds. Where the cloth faces whoever looks, nobody can tell
+        // them apart, so there the middle one shines for all three. A line is only on that one, or its bends would be seen three times.
+        // Another layer far behind shows what was played before.
+        let dim = Float(mix(1, 0.55, listen)), middle = 0.286 * dim, outer = 0.208 * dim, shine = Float(0.4 * think)
+        let sheets = [
+            AuroraSheet(forward: 0.05, back: 1.15, up: 0.02, late: 0.22, light: [0.17, 0.17] * dim, soft: [2.6, 2.6], own: [1, 1], lines: 0, agent: 0),
+            AuroraSheet(forward: -0.0034, back: 0.10, up: 0.012, late: 0, light: [outer, 0], soft: [0.8, 0.8], own: [1, 0], lines: 0, agent: shine),
+            AuroraSheet(forward: 0, back: 0.10, up: 0.012, late: 0, light: [middle, middle + 2 * outer], soft: [0, 0.47], own: [1, 3], lines: 3, agent: shine),
+            AuroraSheet(forward: 0.0034, back: 0.10, up: 0.012, late: 0, light: [outer, 0], soft: [0.8, 0.8], own: [1, 0], lines: 0, agent: shine),
+        ]
         fill(&uniforms.sheets, with: sheets)
         uniforms.cool = SIMD3<Float>(0.05, 0.10, 0.24) * Float(mix(0.62, 0.30, moment.isAnything))
         uniforms.wander = [Float((time * 0.012).wrapped(to: 1)), Float((time * 0.009).wrapped(to: 1))]

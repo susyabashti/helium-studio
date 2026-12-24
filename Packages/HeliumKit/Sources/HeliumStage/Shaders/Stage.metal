@@ -5,7 +5,10 @@
 // strips are the tracks of a timeline. `unroll` moves between the two.
 //
 // Everything is light, so everything is drawn additively and nothing needs a depth test. Highlights are often
-// thinner than a pixel, so glass, notes and lines are shaded for each sample rather than once per pixel.
+// thinner than a pixel, so notes, lines and the edges of the glass are shaded for each sample rather than once per pixel.
+//
+// None of their values is taken at the middle of a pixel. A side that is seen edge-on is far thinner than one, so the middle
+// can lie far beside it, where a brightness can be a thousand times too high. That would be a dot that flashes for one picture.
 
 #include "Shared.h"
 
@@ -68,13 +71,25 @@ static float facing(float3 normal, float3 world, constant StageUniforms &u) {
 
 struct GlassVertex {
     float4 position [[position]];
+    float3 normal [[centroid_perspective]];
+    float3 world [[centroid_perspective]];
+    float s [[centroid_perspective]];
+    float across [[centroid_perspective]];
+    float strength [[centroid_perspective]];
+    float lane [[flat]];
+    float low [[flat]];     // 1 on the ring and in a closed lane, and less the taller the glass of an open one is
+};
+
+/// The same, for the edges of the glass.
+struct GlassEdge {
+    float4 position [[position]];
     float3 normal [[sample_perspective]];
     float3 world [[sample_perspective]];
     float s [[sample_perspective]];
     float across [[sample_perspective]];
-    float strength;
+    float strength [[sample_perspective]];
     float lane [[flat]];
-    float low [[flat]];     // 1 on the ring and in a closed lane, and less the taller the glass of an open one is
+    float low [[flat]];
 };
 
 static float squarish(float x) { return sign(x) * pow(abs(x), .42); }
@@ -112,9 +127,8 @@ static float3 laneLight(device const float4 *light, float s, float lane) {
     return mix(light[row + a].rgb, light[row + b].rgb, x - floor(x));
 }
 
-fragment half4 glassFragment(GlassVertex v [[stage_in]],
-                             constant StageUniforms &u [[buffer(StageBufferUniforms)]],
-                             device const float4 *light [[buffer(StageBufferLight)]]) {
+template <typename Vertex>
+static half4 glassLight(Vertex v, constant StageUniforms &u, device const float4 *light) {
     float3 N = normalize(v.normal), V = normalize(u.eye - v.world), R = reflect(-V, N);
     float rim = pow(1 - abs(dot(N, V)), 4);
     float key = pow(saturate(dot(R, normalize(float3(-.35, .88, .30)))), 40);
@@ -128,16 +142,29 @@ fragment half4 glassFragment(GlassVertex v [[stage_in]],
     return half4(half3(c * v.strength), 0);
 }
 
+/// The faces, and all of the glass in the reflection, which is softened.
+fragment half4 glassFragment(GlassVertex v [[stage_in]], constant StageUniforms &u [[buffer(StageBufferUniforms)]],
+                             device const float4 *light [[buffer(StageBufferLight)]]) {
+    return glassLight(v, u, light);
+}
+
+fragment half4 glassEdgeFragment(GlassEdge v [[stage_in]], constant StageUniforms &u [[buffer(StageBufferUniforms)]],
+                                 device const float4 *light [[buffer(StageBufferLight)]]) {
+    return glassLight(v, u, light);
+}
+
 // MARK: - Notes
 
 // Light starts at the needle and cools as it turns away, so brightness is only a question of how long
 // ago this point passed under it. A new track is therefore written, not faded in.
 struct NoteVertex {
     float4 position [[position]];
-    float3 normal [[sample_perspective]];
+    float3 normal [[sample_perspective]];   // also where this is, seen from the axis of the note, in radii of it
+    float3 axis [[sample_perspective]];     // the way the note runs
     float3 world [[sample_perspective]];
     float s [[sample_perspective]];
-    float fade;
+    float fade [[sample_perspective]];
+    float around [[flat]], body [[flat]];   // a whole turn, and half of the straight part, both in radii of the note
     uint instance [[flat]];
 };
 
@@ -147,21 +174,58 @@ vertex NoteVertex noteVertex(uint vertexID [[vertex_id]], uint instance [[instan
                              device const StageNote *notes [[buffer(StageBufferInstances)]]) {
     float2 m = mesh[vertexID];
     device const StageNote &note = notes[instance];
-    float scale = laneScale(note.offset, u), body = max(note.halfLength * scale - note.radius, 0.0);
+    float scale = laneScale(note.offset, u), radius = note.radius * u.stout, body = max(note.halfLength * scale - note.radius, 0.0);
     float along = abs(m.x), side = m.x < 0 ? -1 : 1;
     float cap = saturate((along - .6) / .4) * halfPi;       // the last part of the mesh is the rounded end
-    float reach = along < .6 ? body * (along / .6) : body + note.radius * sin(cap);
+    float reach = along < .6 ? body * (along / .6) : body + radius * sin(cap);
 
     NoteVertex v;
     v.s = note.position + side * reach / scale;
     Spot spot = spotAt(v.s, note.offset, u);
-    float3 N = spot.up * cos(m.y) + spot.out * sin(m.y), T = float3(-spot.normal.y, spot.normal.x, 0) * side;
-    v.world = place(float3(spot.point, note.height) + spot.up * note.row + N * note.radius * cos(cap), u, v.fade);
+    float3 N = spot.up * cos(m.y) + spot.out * sin(m.y), T = float3(-spot.normal.y, spot.normal.x, 0);
+    v.world = place(float3(spot.point, note.height) + spot.up * note.row + N * radius * cos(cap), u, v.fade);
     v.position = u.viewProjection * float4(v.world, 1);
-    v.normal = turn(normalize(N * cos(cap) + T * sin(cap)), u);
+    v.normal = turn(normalize(N * cos(cap) + T * side * sin(cap)), u);
+    v.axis = turn(T, u);
+    v.around = scale / radius;
+    v.body = body / radius;
     v.instance = instance;
     return v;
 }
+
+/// The light of a note at a point `s` turns from the front, on a side that has so much of its face towards whoever looks.
+static float3 noteLight(device const StageNote &note, float s, float face, constant StageUniforms &u) {
+    float age = fract(u.needle + note.late - s) * u.loop;           // seconds since this point was under the needle
+    float written = abs(note.written), seen = 1 - smoothstep(written - .02, written + .02, age);
+    if (note.written < 0) seen = 1 - seen;
+
+    float organ = age < note.spin ? 1 : 0;                          // a Leslie you can see turning
+    float spin = mix(1, .60 + .40 * sin(s * 190 - u.time * 13.2) + .16 * sin(s * 41 + u.time * 2.3), organ);
+    float cool = note.cool * (exp(-age * 2.6) + .34 * exp(-age * .62)) * u.live;
+    float hot = note.hot * exp(-age * 5.5) * u.live + note.flash * 1.1;
+    float ahead = exp(-(u.loop - age) * 3.2) * .5 * u.live;         // it warms just before it arrives
+
+    float3 c = note.color * (cool * spin + u.rest * note.strength * (1 + ahead * 6) + note.flash) * (.24 + .76 * pow(face, 1.3));
+    c += white * hot * pow(face, 2.8) * spin;
+    return c * seen;
+}
+
+/// A line of sight through a note, with its points measured from the middle of the note in radii of it.
+struct Sight {
+    float along, off;       // where one of its points is: how far along the note, and the square of how far from its axis, less one
+    float sway, into;       // how much it runs along the note, and towards its axis
+    float body;             // half of the straight part
+
+    /// Where it goes into the note (-1) or comes out of it (1), and how much of its face the note has turned to it there:
+    /// on the straight part, or else on one of the round ends.
+    float2 crossing(float side) const {
+        float across = max(1 - sway * sway, 1e-4), face = sqrt(max(into * into - across * off, 0.0)), at = along + sway * (side * face - into) / across;
+        if (abs(at) <= body) return float2(at, face);
+        float end = along - clamp(at, -body, body), towards = into + end * sway;
+        face = sqrt(max(towards * towards - off - end * end, 0.0));
+        return float2(along + sway * (side * face - towards), face);
+    }
+};
 
 fragment half4 noteFragment(NoteVertex v [[stage_in]],
                             constant StageUniforms &u [[buffer(StageBufferUniforms)]],
@@ -169,20 +233,13 @@ fragment half4 noteFragment(NoteVertex v [[stage_in]],
     if (u.unroll > .002 && abs(v.s) > .5) discard_fragment();       // a note across the seam is drawn at both ends
     device const StageNote &note = notes[v.instance];
 
-    float age = fract(u.needle + note.late - v.s) * u.loop;         // seconds since this point was under the needle
-    float written = abs(note.written), seen = 1 - smoothstep(written - .02, written + .02, age);
-    if (note.written < 0) seen = 1 - seen;
-
-    float organ = age < note.spin ? 1 : 0;                          // a Leslie you can see turning
-    float spin = mix(1, .60 + .40 * sin(v.s * 190 - u.time * 13.2) + .16 * sin(v.s * 41 + u.time * 2.3), organ);
-    float cool = note.cool * (exp(-age * 2.6) + .34 * exp(-age * .62)) * u.live;
-    float hot = note.hot * exp(-age * 5.5) * u.live + note.flash * 1.1;
-    float ahead = exp(-(u.loop - age) * 3.2) * .5 * u.live;         // it warms just before it arrives
-
-    float face = facing(v.normal, v.world, u);
-    float3 c = note.color * (cool * spin + u.rest * note.strength * (1 + ahead * 6) + note.flash) * (.24 + .76 * pow(face, 1.3));
-    c += white * hot * pow(face, 2.8) * spin;
-    return half4(half3(c * seen * v.fade * note.strength), 0);
+    // Light comes through a note from its far side as well. Only the near side is drawn, so this works out where the line of sight goes
+    // into the note and where it comes out of it. The mesh has only a few sides, but the light on it is that of a round note.
+    float3 axis = normalize(v.axis), way = normalize(v.world - u.eye), from = v.normal - axis * dot(v.normal, axis);
+    Sight sight = { (v.s - note.position) * v.around, dot(from, from) - 1, dot(way, axis), dot(way, from), v.body };
+    float2 near = sight.crossing(-1), far = sight.crossing(1);
+    float3 c = noteLight(note, note.position + near.x / v.around, near.y, u) + noteLight(note, note.position + far.x / v.around, far.y, u);
+    return half4(half3(c * v.fade * note.strength), 0);
 }
 
 // MARK: - Lines
@@ -191,7 +248,9 @@ struct LineVertex {
     float4 position [[position]];
     float3 normal [[sample_perspective]];
     float3 world [[sample_perspective]];
-    float light, heat, fade;
+    float light [[sample_perspective]];
+    float heat [[sample_perspective]];
+    float fade [[sample_perspective]];
     uint instance [[flat]];
 };
 
@@ -215,7 +274,7 @@ vertex LineVertex lineVertex(uint vertexID [[vertex_id]], uint instance [[instan
     float3 normal = normalize(cross(out, along)) * cos(m.y) + out * sin(m.y);
 
     LineVertex v;
-    v.world = place(center(m.x) + normal * line.radius * (.22 + .78 * point.width), u, v.fade);
+    v.world = place(center(m.x) + normal * line.radius * u.stout * (.22 + .78 * point.width), u, v.fade);
     v.position = u.viewProjection * float4(v.world, 1);
     v.normal = turn(normal, u);
     v.light = point.light;

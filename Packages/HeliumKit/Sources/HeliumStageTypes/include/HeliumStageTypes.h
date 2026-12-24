@@ -38,6 +38,7 @@ typedef struct {
     float mirrored;                         // 1 while drawing the reflection
     float wet;                              // how much the floor reflects
     float thickness;
+    float stout;                            // how much thicker a tube is drawn, because one with few sides looks thinner than a round one
     float sheen;
     float time;
     float needle;                           // where along the curve the needle is

@@ -167,6 +167,9 @@ struct Pen {
     func set(_ address: MTLGPUAddress, _ index: Int) { table.setAddress(address, index: index) }
     func set(_ texture: any MTLTexture, _ index: Int) { table.setTexture(texture.gpuResourceID, index: index) }
 
+    /// Leaves out the triangles that face whoever looks, or those that face away.
+    func hide(_ side: MTLCullMode) { encoder.setCullMode(side) }
+
     /// One triangle that covers everything.
     func fill() { encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3) }
 
