@@ -231,7 +231,10 @@ public struct StageDirector {
     }
 
     private mutating func add(_ track: TrackState, at moment: Moment, thump: Double, fade: Double) {
-        let presence = Float(track.presence * fade), place = place(track), height = dip(track.look, thump: thump)
+        let presence = Float(track.presence * fade)
+        var place = place(track)
+        if track.voices != nil { place.foot = timeline.foot(of: track.lane) }
+        let height = dip(track.look, thump: thump)
         var strength = presence * Float(dim[track.lane.rawValue])
         frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: presence, lane: Float(track.lane.rawValue)))
         if let voices = track.voices {
@@ -431,8 +434,10 @@ public struct StageDirector {
 
     private mutating func addSinging(_ tracks: [TrackState], at moment: Moment, thump: Double) {
         guard let now = singing else { return }
-        let lane = now.singer.lane, look = now.look, place = timeline.place(look, on: lane, radius: radius(of: look)), height = dip(look, thump: thump), glow = Float(now.glow.value), snap = Float(now.snap.value)
+        let lane = now.singer.lane, look = now.look, height = dip(look, thump: thump), glow = Float(now.glow.value), snap = Float(now.snap.value)
         let own = tracks.first(where: now.isOn)
+        var place = timeline.place(look, on: lane, radius: radius(of: look))
+        if lane == .vocals || tracks.contains(where: { $0.lane == lane && $0.voices != nil }) { place.foot = timeline.foot(of: lane) * (own?.voices == nil || lane == .vocals ? 1 : snap) }
         if own == nil {
             let leaving = Float(tracks.first { $0.lane == lane }?.presence ?? 0)
             frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: glow * (1 - leaving), lane: Float(lane.rawValue)))

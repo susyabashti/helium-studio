@@ -214,9 +214,9 @@ extension Hum {
             var goal = away(note, at: reading.beat)
             if notes.indices.contains(other), notes[other].pitch != note.pitch {
                 let way = min(max((pitch - Double(note.pitch)) / Double(notes[other].pitch - note.pitch), 0), 1)
-                goal += (away(notes[other], at: reading.beat) - goal) * way * way * (3 - 2 * way)
+                goal += (away(notes[other], at: reading.beat) - goal) * way
             }
-            distance = distance.map { $0 + (goal - $0) * 0.3 } ?? goal
+            distance = distance.map { $0 + min(max(goal - $0, -0.7), 0.7) } ?? goal
             return pitch + distance!
         }
     }

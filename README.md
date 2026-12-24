@@ -41,7 +41,7 @@ To hum for another track, say which: "let me hum the bass line". Press Space to 
 
 ## Record your voice
 
-Click the microphone with a note, press ⇧⌘R, or say "record my voice". Helium counts you in and records for one time round the loop. When the loop comes round again, your voice is part of the song, as a white line on a ring of its own. Space stops early, and Esc forgets it.
+Click the microphone with a note, press ⇧⌘R, or say "record my voice". Helium counts you in and records for one time round the loop. When the loop comes round again, your voice is part of the song, as a white line on a ring of its own. Space stops early, as long as you have sung for a bar, and Esc forgets it.
 
 Then choose what it should be, or say it, such as "make my voice a choir":
 
@@ -135,7 +135,7 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, with `-humOnLaunch YES` it takes the recording for a hum, and with `-singOnLaunch YES` for singing. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, with `-humOnLaunch YES` it takes the recording for a hum, and with `-singOnLaunch YES` for singing. If the recording begins with three seconds of the room, add `-microphoneLead 3`. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
 
 ## Try the design preview
 

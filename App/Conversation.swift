@@ -392,7 +392,7 @@ final class Conversation {
             try await singalong.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
         } sing: { [self] name in
             // A name that no track has yet is one for a new track.
-            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
+            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
         }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer

@@ -5,6 +5,8 @@ import SwiftUI
 struct VoicePicker: View {
     let studio: Studio
     let lane: Lane
+    /// How much room there is. Asking SwiftUI what fits would take longer than a picture may.
+    let width: CGFloat
     /// Records it anew.
     let sing: (_ track: String) -> Void
 
@@ -13,9 +15,11 @@ struct VoicePicker: View {
     var body: some View {
         if let track = studio.song.tracks[lane], let vocal = track.vocal {
             HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) { ForEach(Voice.allCases, id: \.self) { button($0, vocal, padding: 12) } }
-                    HStack(spacing: 0) { ForEach(Voice.allCases, id: \.self) { button($0, vocal, padding: 7) } }
+                if width > 590 {
+                    ForEach(Voice.allCases, id: \.self) { voice in
+                        VoiceButton(voice: voice, isOn: voice == vocal.voice, padding: width > 680 ? 12 : 7, space: space) { change(vocal) { $0.voice = voice } }
+                    }
+                } else {
                     Picker("Voice", selection: Binding { vocal.voice } set: { voice in change(vocal) { $0.voice = voice } }) {
                         ForEach(Voice.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
@@ -31,23 +35,6 @@ struct VoicePicker: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Voice of \(track.name)")
         }
-    }
-
-    private func button(_ voice: Voice, _ vocal: Vocal, padding: CGFloat) -> some View {
-        let isOn = voice == vocal.voice
-        return Button { change(vocal) { $0.voice = voice } } label: {
-            Text(voice.title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isOn ? .primary : .secondary)
-                .fixedSize()
-                .padding(.horizontal, padding)
-                .frame(height: 30)
-                .background { if isOn { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "voice", in: space) } }
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .help(voice.about.firstUppercased)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func more(_ track: Track, _ vocal: Vocal) -> some View {
@@ -67,6 +54,7 @@ struct VoicePicker: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()
+        .help("Sing it again, or move it")
         .accessibilityLabel("More for \(track.name)")
     }
 
@@ -74,6 +62,33 @@ struct VoicePicker: View {
         var vocal = vocal
         change(&vocal)
         studio.edit(.vocal(lane, vocal))
+    }
+}
+
+private struct VoiceButton: View {
+    let voice: Voice
+    let isOn: Bool
+    let padding: CGFloat
+    let space: Namespace.ID
+    let choose: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: choose) {
+            Text(voice.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isOn || isHovered ? .primary : .secondary)
+                .fixedSize()
+                .padding(.horizontal, padding)
+                .frame(height: 30)
+                .background { if isOn { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "voice", in: space) } }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(voice.about.firstUppercased)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

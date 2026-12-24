@@ -55,13 +55,23 @@ public struct Hum: Hashable, Sendable {
     public func sung(during beats: Range<Double>) -> [Reading] {
         let singing = readings.filter { beats.contains($0.beat) }, loudness = singing.filter { $0.pitch != nil }.map(\.loudness).sorted()
         guard !loudness.isEmpty else { return singing }
-        let voice = loudness[loudness.count * 4 / 5], before = readings.filter { $0.beat < 0 }.map(\.loudness).sorted()
+        let voice = loudness[loudness.count * 4 / 5], before = readings.filter { $0.beat < beats.lowerBound }.map(\.loudness).sorted()
         var quiet = voice - 20
         if !before.isEmpty {
             let music = before[before.count / 2] + 8                          // which is about where its loudest moments are
             quiet = max(quiet, voice > music + 4 ? min(music, voice - 7) : music)
         }
-        return singing.map { Reading(beat: $0.beat, pitch: $0.loudness < quiet ? nil : $0.pitch, loudness: $0.loudness) }
+        var sung = singing.map { Reading(beat: $0.beat, pitch: $0.loudness < quiet ? nil : $0.pitch, loudness: $0.loudness) }, start: Int?
+        // Nobody sings a note of a few hundredths of a second. One that has only just begun may still go on.
+        for index in sung.indices {
+            if sung[index].pitch != nil {
+                start = start ?? index
+            } else if let first = start {
+                if index - first < 3 { for speck in first..<index { sung[speck].pitch = nil } }
+                start = nil
+            }
+        }
+        return sung
     }
 
     // MARK: - Notes

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let editor: NoteEditor
     let plugIns: PlugInWindows
     private let keys: Keys
+    private var observer: (any NSObjectProtocol)?
 
     override init() {
         studio = Studio()
@@ -39,10 +40,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if UserDefaults.standard.bool(forKey: "projectOnLaunch") { _ = studio.project(true) }
+        // A panel that is open is no reason not to quit.
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { for window in NSApp.windows where window.isSheet { window.preventsApplicationTerminationWhenModal = false } }
+        }
     }
 
     /// The agent and the music each get a moment to come to an end.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        plugIns.keepAll()
         Task {
             async let goodbye: Void = conversation.close()
             await studio.fallSilent()

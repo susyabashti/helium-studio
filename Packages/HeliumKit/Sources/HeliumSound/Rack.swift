@@ -115,6 +115,10 @@ public final class Rack {
         private var loading: Task<Void, any Error>?
         private var known: NSDictionary?
         private var wanted: Data?
+        /// How it was before anybody turned anything, for when the first change is taken back.
+        private var first: [String: Any]?
+        /// How it was when somebody last looked. While it still moves, a hand is on it.
+        private var seen: NSDictionary?
         private let onChange: () -> Void
 
         fileprivate init(_ plugIn: PlugIn, rate: Double, onChange: @escaping () -> Void) {
@@ -151,7 +155,10 @@ public final class Rack {
 
         private func restore() {
             guard let au else { return }
-            if let wanted, let state = try? PropertyListSerialization.propertyList(from: wanted, format: nil) as? [String: Any] { au.fullState = state }
+            let isNew = first == nil
+            if isNew { first = au.fullState }
+            let state = wanted.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }
+            if let state = state ?? (isNew ? nil : first) { au.fullState = state }
             known = au.fullState.map { $0 as NSDictionary }
         }
 
@@ -168,9 +175,12 @@ public final class Rack {
             parameter.value = AUValue(min(max(value, knob.range.lowerBound), knob.range.upperBound))
         }
 
-        /// How it is set now, if somebody has changed that since the last time this was asked.
-        public func changes() -> Data? {
-            guard let state = au?.fullState, known?.isEqual(to: state) != true, let data = try? PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0) else { return nil }
+        /// How it is set now, if somebody has changed that since the last time this was asked. With `isSettled`, it has to be the
+        /// same twice in a row, so that one turn of a knob is one change.
+        public func changes(isSettled: Bool = false) -> Data? {
+            guard let state = au?.fullState, known?.isEqual(to: state) != true else { return nil }
+            defer { seen = state as NSDictionary }
+            guard !isSettled || seen?.isEqual(to: state) == true, let data = try? PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0) else { return nil }
             (known, wanted) = (state as NSDictionary, data)
             let now = Int(((au?.latency ?? 0) * rate).rounded())
             if now != delay {

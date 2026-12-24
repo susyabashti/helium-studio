@@ -277,6 +277,25 @@ struct StageDirectorTests {
         }
     }
 
+    @Test func anOpenVoiceKeepsClearOfItsControls() throws {
+        var director = StageDirector(), input = singing()
+        input.view = .timeline
+        input.hasVocals = true
+        direct(&director, input, from: 16, to: 20)
+        func line() throws -> (low: Float, high: Float, glass: Float) {
+            let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength)
+            let heights = director.frame.path[row..<(row + Int(StagePathLength))].filter { $0.width > 0.5 }.map(\.height)
+            return (heights.min()!, heights.max()!, try #require(director.frame.glass.last).halfHeight)
+        }
+        let closed = try line()
+        #expect(abs(closed.low + closed.high) < closed.glass * 0.4)
+        input.open = StageInput.OpenTrack(lane: .vocals)
+        direct(&director, input, from: 20, to: 24)
+        let open = try line(), height = director.frame.glass.last!.halfHeight * 2
+        #expect(height > closed.glass * 2.5)
+        #expect(open.low > -open.glass + 0.1 * height && open.high < open.glass, "\(open)")
+    }
+
     @Test func oneVoiceBecomesMany() throws {
         var director = StageDirector(), before: [Float] = [], largest = Float(0)
         direct(&director, singing(), from: 16, to: 18)
