@@ -55,6 +55,8 @@ public actor Partner {
         var id: String
         /// Goes in front of the first sentence when the agent has no other place for it.
         var briefing: String?
+        /// The last sentence was taken back. An agent remembers it all the same, and may do it along with the next one.
+        var isTakenBack = false
     }
 
     /// Starts the program. It works in `folder`, which should be empty: a song is all it has to work on.
@@ -76,8 +78,9 @@ public actor Partner {
     public func ask(_ sentence: String, song: String) async throws -> Reply {
         let session = try await open()
         self.session?.briefing = nil
+        self.session?.isTakenBack = false
         await ears.start()
-        let words = [session.briefing, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
+        let words = [session.briefing, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
         let answer: JSON
         do {
             answer = try await wire.ask("session/prompt", [
@@ -93,6 +96,7 @@ public actor Partner {
     /// Tells it to drop what it is doing. `ask` returns soon after.
     public func cancel() async {
         guard let session else { return }
+        self.session?.isTakenBack = true
         await wire.tell("session/cancel", ["sessionId": .text(session.id)])
     }
 
@@ -133,16 +137,23 @@ public actor Partner {
         // Some only notice at the first sentence, so it is better to ask.
         if capabilities["auth"]?["status"] != nil, try await wire.ask("auth/status", [:])["state"]?.text == "unauthenticated" { throw Failure.needsSignIn }
 
+        var meta = Self.onlyMusic
         var request: [String: JSON] = [
             "cwd": .text(folder.path),
             "mcpServers": [[
                 "name": "helium", "command": .text(tools.helper), "args": [],
                 "env": .list(tools.environment.sorted { $0.key < $1.key }.map { ["name": .text($0.key), "value": .text($0.value)] }),
             ]],
-            "_meta": Self.onlyMusic,
         ]
-        let canBeBriefed = capabilities["sessionCapabilities"]?["systemPrompt"] != nil
-        if canBeBriefed { request["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .text(Self.briefing)]]] }
+        var canBeBriefed = true
+        if capabilities["sessionCapabilities"]?["systemPrompt"] != nil {
+            request["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .text(Self.briefing)]]]
+        } else if capabilities["_meta"]?["antigravity"]?["systemPrompt"]?["append"] == true {
+            meta["antigravity"] = ["systemPrompt": ["append": .text(Self.briefing)]]
+        } else {
+            canBeBriefed = false
+        }
+        request["_meta"] = .object(meta)
 
         let answer: JSON
         do {
@@ -151,24 +162,30 @@ public actor Partner {
             throw Failure.needsSignIn
         }
         guard let id = answer["sessionId"]?.text else { throw Failure.tooOld }
-        await thinkLess(id, answer["configOptions"]?.list ?? [])
+        let options = answer["configOptions"]?.list ?? []
+        // People wait for the music, and a change to a song doesn't take deep thought.
+        await set("thought_level", to: "low", options, id)
+        // Whatever isn't about music has to ask first, also if the person lets their agent do more elsewhere.
+        await set("mode", to: "default", options, id)
         return Session(id: id, briefing: canBeBriefed ? nil : Self.briefing)
     }
 
-    /// People wait for the music, and a change to a song doesn't take deep thought.
-    private func thinkLess(_ session: String, _ options: [JSON]) async {
-        guard let option = options.first(where: { $0["category"]?.text == "thought_level" }), let id = option["id"] else { return }
+    /// Agents have their own options, but the protocol says what some of them are about.
+    private func set(_ category: String, to value: String, _ options: [JSON], _ session: String) async {
+        guard let option = options.first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
         let choices = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
-        guard choices.contains("low"), option["currentValue"]?.text != "low" else { return }
-        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": "low"])
+        guard choices.contains(value), option["currentValue"]?.text != value else { return }
+        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": .text(value)])
     }
 
     /// What the two best-known agents need to hear, each in its own words, to leave files and commands alone. They may read the
     /// web, because that is where they find sound files. The rest find out when they ask for permission.
-    private static let onlyMusic: JSON = [
+    private static let onlyMusic: [String: JSON] = [
         "claudeCode": ["options": ["tools": ["WebSearch", "WebFetch"], "allowedTools": ["mcp__helium", "WebSearch", "WebFetch"], "strictMcpConfig": true, "settingSources": ["user"], "persistSession": false]],
         "codex": ["ephemeral": true],
     ]
+
+    static let takenBack = "They took back what they asked for before this. Leave it undone, unless they ask for it again now."
 
     static let briefing = """
         You are the musician inside Helium Studio, a live music studio on this person's Mac. They talk to you while the music \
@@ -241,7 +258,7 @@ private actor Ears {
         guard let name = Self.tool(call) ?? known?.name else { return }
         // Text before a tool call is a plan, not an answer.
         if known == nil { said = "" }
-        let input = call["rawInput"], track = (input?["track"] ?? input?["arguments"]?["track"])?.text ?? known?.track
+        let input = call["rawInput"], track = (input?["track"] ?? (input?["arguments"] ?? input?["Arguments"])?["track"])?.text ?? known?.track
         guard known == nil || known?.track != track else { return }
         tools[id] = (name, track)
         onEvent(.reaches(tool: name, track: track))
@@ -251,8 +268,15 @@ private actor Ears {
     /// `helium/track_add`, `track_add (helium MCP Server)` and so on.
     private static func tool(_ call: JSON) -> String? {
         let input = call["rawInput"]
+        // Antigravity has one tool for the tools of all servers, and may put a few more letters after the name of the server.
+        if let server = input?["ServerName"]?.text {
+            guard server.wholeMatch(of: /helium(_[0-9a-f]{8})?/) != nil, let name = input?["ToolName"]?.text else { return nil }
+            return HeliumAgent.Tools.all.first { $0.name == name }?.name
+        }
         let names = [call["name"]?.text, call["_meta"]?["claudeCode"]?["toolName"]?.text, call["title"]?.text, input?["tool"]?.text].compactMap(\.self)
-        let isOurs = names.contains { $0.lowercased().contains("helium") } || input?["server"]?.text == "helium"
+        // A file or a command can have our name in it, too. Antigravity reads about the tools in files before it uses them.
+        let isElsewhere = ["read", "edit", "delete", "move"].contains(call["kind"]?.text) || input?["command"] != nil || input?["CommandLine"] != nil
+        let isOurs = input?["server"]?.text == "helium" || names.contains { $0.hasPrefix("mcp__helium__") } || !isElsewhere && names.contains { $0.lowercased().contains("helium") }
         guard isOurs else { return nil }
         for name in names {
             let words = Set(name.split { !$0.isLetter && $0 != "_" }.flatMap { word in [String(word)] + word.components(separatedBy: "__") })

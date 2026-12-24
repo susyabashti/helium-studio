@@ -97,15 +97,17 @@ final class Conversation {
         }, isDone)
     }
 
+    static let invitation = "Hold Space and say what to play"
+
     /// The first time, macOS asks the person, and may have to fetch their language.
     private func getReadyToListen() {
-        guard notice == nil else { return }
+        guard notice == nil || notice == Self.invitation else { return }
         Task {
             guard await ear.askToListen() else { return show("Allow the microphone in System Settings", briefly: true) }
             show("Getting ready to listen")
             do {
                 try await ear.getReady()
-                show("Hold Space and say what to play", briefly: true)
+                show(Self.invitation, briefly: true)
             } catch {
                 show(error.localizedDescription, briefly: true)
             }
@@ -278,9 +280,10 @@ final class Conversation {
         isChoosing = true
     }
 
-    /// The panel was closed. Without an agent, there is nobody to ask.
+    /// The panel was closed. Without an agent, there is nobody to ask. With one, it is time to ask for something.
     func doneChoosing() {
-        if partner == nil { queue = [] }
+        guard let musician, partner != nil else { return queue = [] }
+        if case .ready = readiness[musician.id], !isWorking { show(Self.invitation, briefly: hasTalked) }
     }
 
     private func hand(over sentence: String) {
@@ -408,11 +411,11 @@ final class Conversation {
         return answer
     }
 
-    /// Codex starts its own copy of the helper when the person added Helium to it before, so its name has to do.
+    /// Codex and Antigravity start their own copy of the helper when the person added Helium to them before, so their name has to do.
     private func isPartner(_ call: ToolCall) -> Bool {
         if call.isPartner == true { return true }
         guard isWorking, let musician, let agent = call.agent else { return false }
-        return agent.lowercased().hasPrefix(musician.program)
+        return agent.lowercased().hasPrefix(musician.name.lowercased())
     }
 
     /// It is waiting, or it took the last sentence and will be back for the next one.

@@ -8,7 +8,7 @@
   const AGENTS = [
     { name: 'Claude Code', how: 'claude mcp add helium -- helium-mcp' },
     { name: 'Codex', how: 'codex mcp add helium -- helium-mcp' },
-    { name: 'Gemini CLI', how: 'gemini mcp add helium helium-mcp' },
+    { name: 'Antigravity', how: 'agy mcp add helium -- helium-mcp' },
     { name: 'Cursor', how: CONFIG },
     { name: 'Another agent', chip: 'Your agent', how: CONFIG },
   ];

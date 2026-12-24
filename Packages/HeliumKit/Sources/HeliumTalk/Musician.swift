@@ -10,6 +10,8 @@ public struct Musician: Identifiable, Hashable, Sendable {
     /// What to do in Terminal to sign in.
     public let signIn: String
     public let website: URL
+    /// The oldest version that works with Helium.
+    let oldest: Version
     let arguments: [String]
     let adapter: Adapter?
 
@@ -22,20 +24,21 @@ public struct Musician: Identifiable, Hashable, Sendable {
         let version: String
         /// The variable that tells it to use the program that is already on this Mac.
         let variable: String
-        /// The oldest program it works with.
-        let oldest: Version
     }
 
     public static let all = [
         Musician(
-            name: "Claude", program: "claude", signIn: "claude auth login", website: URL(string: "https://claude.com/product/claude-code")!, arguments: [],
-            adapter: Adapter(package: "@agentclientprotocol/claude-agent-acp", version: "0.119.2", variable: "CLAUDE_CODE_EXECUTABLE", oldest: "2.1.327")
+            name: "Claude", program: "claude", signIn: "claude auth login", website: URL(string: "https://claude.com/product/claude-code")!, oldest: "2.1.327", arguments: [],
+            adapter: Adapter(package: "@agentclientprotocol/claude-agent-acp", version: "0.119.2", variable: "CLAUDE_CODE_EXECUTABLE")
         ),
         Musician(
-            name: "Codex", program: "codex", signIn: "codex login", website: URL(string: "https://openai.com/codex")!, arguments: [],
-            adapter: Adapter(package: "@agentclientprotocol/codex-acp", version: "2.17.0", variable: "CODEX_PATH", oldest: "0.166.0")
+            name: "Codex", program: "codex", signIn: "codex login", website: URL(string: "https://openai.com/codex")!, oldest: "0.166", arguments: [],
+            adapter: Adapter(package: "@agentclientprotocol/codex-acp", version: "2.17.0", variable: "CODEX_PATH")
         ),
-        Musician(name: "Gemini", program: "gemini", signIn: "gemini", website: URL(string: "https://geminicli.com")!, arguments: ["--acp"], adapter: nil),
+        Musician(
+            name: "Antigravity", program: "agy", signIn: "agy acp --login", website: URL(string: "https://antigravity.google/download")!, oldest: "1.5", arguments: ["acp"],
+            adapter: nil
+        ),
     ]
 
     static let oldestNode: Version = "22"
@@ -99,11 +102,9 @@ public struct Workshop: Sendable {
     /// happens once.
     public func prepare(_ musician: Musician) async throws -> Command {
         guard let program = find(musician.program) else { throw Obstacle.notInstalled(musician) }
+        if let version = await version(of: program), version < musician.oldest { throw Obstacle.tooOld(musician) }
         guard let adapter = musician.adapter else { return Command(program, musician.arguments, environment: environment) }
-
-        async let version = version(of: program)
-        guard let node = find("node"), let nodeVersion = await self.version(of: node), nodeVersion >= Musician.oldestNode else { throw Obstacle.needsNode(musician) }
-        if let version = await version, version < adapter.oldest { throw Obstacle.tooOld(musician) }
+        guard let node = find("node"), let version = await version(of: node), version >= Musician.oldestNode else { throw Obstacle.needsNode(musician) }
 
         let home = folder.appending(path: musician.program), package = home.appending(path: "node_modules/\(adapter.package)")
         if installed(package)?.version != adapter.version { try await fetch(adapter, for: musician, into: home) }

@@ -12,7 +12,7 @@ macOS already has on-device speech recognition, echo cancellation, glass control
 | --- | --- | --- |
 | Oldest macOS it runs on | macOS 26 Tahoe. Anything that needs macOS 27 switches on when it is there. | Going lower means replacing Apple's speech recognition and drawing the glass controls by hand. |
 | How people get the app | A direct download that Apple has checked and signed off (notarised). This needs an Apple Developer account. | The Mac App Store requires a sandbox, and [Apple gives sandboxed apps no way to run tools the user installed](https://developer.apple.com/forums/thread/746478). Helium could then not start an agent. |
-| How people usually reach their agent | Helium starts it. You pick Claude, Codex or Gemini CLI once, then only speak. | You keep the agent open in its own window and ask it there. Both ways will work, so this only sets what the app opens with. |
+| How people usually reach their agent | Helium starts it. You pick Claude, Codex or Antigravity once, then only speak. | You keep the agent open in its own window and ask it there. Both ways will work, so this only sets what the app opens with. |
 | Where it gets built and tested | GitHub's Mac machines on every push, and a real Mac for looking and listening. | GitHub alone can't show the stage on a real display or test a microphone. One Mac alone has to be awake for every build. |
 
 GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/). They are [free for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions), which this one is.
@@ -32,7 +32,7 @@ GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16
 | Taking the music out of a recording | Apple's sound isolation, only when the microphone heard music | It is part of macOS and works on the Mac | Requiring headphones, though they still sound better |
 | Hearing you over the music | The music steps back while you talk: 13 decibels quieter, and without its highs | In our test with recorded voices, music that was 10 decibels quieter than the voice changed no words | Requiring headphones. Apple's voice processing, which [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/), is kept for loud rooms |
 | Tools for agents | MCP, with the [official Swift library 1.0](https://blog.modelcontextprotocol.io/posts/swift-sdk-tier-1/) | Supports the current MCP version over local and HTTP connections | Writing the protocol by hand |
-| Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Gemini CLI, Cursor and Claude | A separate integration for each agent |
+| Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Antigravity, Cursor and Claude | A separate integration for each agent |
 | Songs | A `.helium` document holding the list of steps and your recordings. Sound files lie next to the songs, once each, and go into the document when you save a copy | Any step can be switched off later, songs open from Finder, and saving stays quick | A database |
 
 ## How any agent plays it
@@ -54,7 +54,7 @@ flowchart LR
   you -. or ask the agent in its own window .-> agent
 ```
 
-**Voice first.** You pick an agent once. Helium starts it over ACP, [hands it Helium's tools](https://agentclientprotocol.com/protocol/session-setup.md) and sends it each sentence you say. MCP alone can't do this, because an MCP server [only answers an agent and never starts one](https://blog.cloudflare.com/mcp-v2). Claude and Codex each need a small adapter for ACP. Helium fetches it once, and it needs Node.js on the Mac. Gemini CLI speaks ACP by itself.
+**Voice first.** You pick an agent once. Helium starts it over ACP, [hands it Helium's tools](https://agentclientprotocol.com/protocol/session-setup.md) and sends it each sentence you say. MCP alone can't do this, because an MCP server [only answers an agent and never starts one](https://blog.cloudflare.com/mcp-v2). Claude and Codex each need a small adapter for ACP. Helium fetches it once, and it needs Node.js on the Mac. [Antigravity CLI](https://antigravity.google/docs/cli/acp/), which has [taken the place of Gemini CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/), speaks ACP by itself.
 
 **Agent first.** You add Helium to an agent you already use and ask for music there. If you want to speak, the agent calls `voice_next`, which waits for your next sentence.
 
@@ -89,7 +89,7 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 Each step ends with an app you can open on a Mac.
 
 1. **The ring and the sound.** You can play the disco track and watch it.
-2. **The MCP server and its tools.** You can build a track by typing to Claude Code, Codex or Gemini CLI.
+2. **The MCP server and its tools.** You can build a track by typing to Claude Code, Codex or Antigravity.
 3. **Voice.** Helium starts the agent, and you only speak.
 4. **Humming.** A hummed line becomes a melody.
 5. **The timeline.** You can edit by hand, switch steps off, save and open songs.

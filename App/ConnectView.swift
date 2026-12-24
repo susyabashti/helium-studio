@@ -1,3 +1,4 @@
+import HeliumAgent
 import HeliumTalk
 import SwiftUI
 
@@ -9,12 +10,16 @@ struct ConnectView: View {
     /// Showing how to add Helium to an agent that runs somewhere else.
     @State private var isElsewhere = false
 
+    private var isReady: Bool {
+        if let musician = conversation.musician, case .ready = conversation.readiness[musician.id] { true } else { false }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
                 Text(isElsewhere ? "Play Helium from another agent" : "Choose who plays with you")
                     .font(.title2.weight(.semibold))
-                Text(isElsewhere ? "Add it once. Then ask for music there, in your own words." : "Helium starts it for you, on your own account.")
+                Text(isElsewhere ? "Add it once. Then ask for music there, in your own words." : isReady ? "\(Conversation.invitation)." : "Helium starts it for you, on your own account.")
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
@@ -85,18 +90,22 @@ private struct Musicians: View {
                 if case .blocked(let error) = readiness { trouble(error, musician) }
             }
             Spacer()
-            switch readiness {
-            case .working: ProgressView().controlSize(.small)
-            case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
-            case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
-            case nil:
-                if let found, !found.contains(musician) {
-                    RowButton(title: "Get") { openURL(musician.website) }
-                        .accessibilityLabel("Get \(musician.name)")
-                } else {
-                    RowButton(title: "Choose") { conversation.choose(musician) }
-                        .disabled(found == nil)
-                        .accessibilityLabel("Choose \(musician.name)")
+            ZStack(alignment: .trailing) {
+                // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
+                RowButton(title: "Choose") {}.hidden()
+                switch readiness {
+                case .working: ProgressView().controlSize(.small)
+                case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
+                case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
+                case nil:
+                    if let found, !found.contains(musician) {
+                        RowButton(title: "Get") { openURL(musician.website) }
+                            .accessibilityLabel("Get \(musician.name)")
+                    } else {
+                        RowButton(title: "Choose") { conversation.choose(musician) }
+                            .disabled(found == nil)
+                            .accessibilityLabel("Choose \(musician.name)")
+                    }
                 }
             }
         }
@@ -133,6 +142,8 @@ private struct Elsewhere: View {
 
     @Environment(\.openURL) private var openURL
     @State private var copied: Agent?
+    /// It is in Antigravity's settings now.
+    @State private var isInAntigravity = false
     @State private var failure: String?
 
     var body: some View {
@@ -177,6 +188,10 @@ private struct Elsewhere: View {
             case .claudeApp:
                 RowButton(title: "Add", action: addToClaude)
                     .accessibilityLabel("Add to \(agent.rawValue)")
+            case .antigravityApp:
+                RowButton(title: isInAntigravity ? "Added" : "Add", action: addToAntigravity)
+                    .disabled(isInAntigravity)
+                    .accessibilityLabel(isInAntigravity ? "Added to \(agent.rawValue)" : "Add to \(agent.rawValue)")
             }
         }
         .padding(.vertical, -2)
@@ -194,8 +209,9 @@ private struct Elsewhere: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
         } else {
-            Text("No agent connected yet")
+            Text(isInAntigravity ? "Quit Antigravity and open it again. Then ask for music in a new conversation." : "No agent connected yet")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -205,6 +221,15 @@ private struct Elsewhere: View {
         Task {
             try? await Task.sleep(for: .seconds(2))
             if copied == agent { copied = nil }
+        }
+    }
+
+    private func addToAntigravity() {
+        do {
+            try AntigravitySettings.add(helper: Agent.helper)
+            (isInAntigravity, failure) = (true, nil)
+        } catch {
+            failure = "Helium could not be added to Antigravity. \(error.localizedDescription)"
         }
     }
 
