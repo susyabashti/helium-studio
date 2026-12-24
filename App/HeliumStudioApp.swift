@@ -162,8 +162,9 @@ struct StudioCommands: Commands {
             Button(conversation.singalong.kind == .sing ? "Stop Recording" : "Record Vocals") { conversation.toggle(.sing) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(conversation.singalong.kind == .hum)
-            Button("Type Instead") { conversation.isTyping = true }
+            Button("Type Instead") { conversation.type(true) }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(conversation.singalong.isOn)
             Button("Never Mind") { conversation.stopWorking() }
                 .keyboardShortcut(".")
                 .disabled(!conversation.isWorking)

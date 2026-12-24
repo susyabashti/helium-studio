@@ -305,7 +305,7 @@ private struct Bubble: View {
 
 // MARK: - The pill
 
-/// The only control there is: play or pause, talk, and what just happened.
+/// The only control there is: play or pause, talk or type, and what just happened.
 private struct Pill: View {
     let studio: Studio
     @Bindable var conversation: Conversation
@@ -325,6 +325,11 @@ private struct Pill: View {
             }
             .help("Talk, or hold Space")
             .accessibilityLabel(conversation.isListening ? "Stop listening" : "Talk")
+
+            Button { conversation.type(!conversation.isTyping) } label: { Image(systemName: "keyboard") }
+                .disabled(conversation.singalong.isOn)
+                .help("Type instead")
+                .accessibilityLabel(conversation.isTyping ? "Stop typing" : "Type instead")
 
             singalong(.hum, "waveform", "Hum a melody", stop: "Stop humming")
             singalong(.sing, "music.microphone", "Record vocals", stop: "Stop recording")
@@ -426,12 +431,13 @@ private struct TypeField: View {
             .frame(maxWidth: 280)
             .padding(.leading, 6)
             .padding(.trailing, 16)
-            .onAppear { isFocused = true }
+            // After the click that opened it. Before that, the field doesn't get the cursor.
+            .onAppear { DispatchQueue.main.async { isFocused = true } }
             .onSubmit {
-                conversation.isTyping = false
+                conversation.type(false)
                 conversation.say(Sentence(text))
             }
-            .onExitCommand { conversation.isTyping = false }
+            .onExitCommand { conversation.type(false) }
     }
 }
 

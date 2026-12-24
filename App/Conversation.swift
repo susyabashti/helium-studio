@@ -40,7 +40,7 @@ final class Conversation {
 
     var attention: StageInput.Attention { isListening ? .voice : singalong.isOn ? .hum : isWorking ? .agent(lane) : .music }
     /// There is a field to write in, for a room that is too loud or too quiet to talk.
-    var isTyping = false
+    private(set) var isTyping = false
     /// Nothing is going on, so the controls may step aside.
     var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil }
     /// The agent is working on something the person said.
@@ -85,6 +85,7 @@ final class Conversation {
         guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
         let isDone = Flag(), session = studio.session, turn = studio.turn
+        isTyping = false
         words = ""
         isListening = true
         show(nil)
@@ -143,6 +144,12 @@ final class Conversation {
         endListening(isDone)
     }
 
+    /// Opens the field to write in, or closes it. Nobody listens meanwhile.
+    func type(_ isTyping: Bool) {
+        if isTyping { dropWords() }
+        self.isTyping = isTyping
+    }
+
     private func endListening(_ isDone: Flag) {
         guard listening?.isDone === isDone else { return }
         listening = nil
@@ -168,6 +175,7 @@ final class Conversation {
 
     private func sing(_ song: @escaping (Singalong) async throws -> Step) {
         dropWords()
+        isTyping = false
         Task {
             do { _ = try await song(singalong) } catch Singalong.Failure.dropped {} catch { show(error.localizedDescription, briefly: true) }
         }

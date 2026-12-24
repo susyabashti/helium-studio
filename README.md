@@ -37,11 +37,13 @@ If you'd rather have your agent listen to your voice itself, press ⌘, and choo
 
 With wireless headphones on, Helium listens with your Mac's own microphone. Theirs would make the music stutter and sound like a phone call.
 
+If you can't talk where you are, click the keyboard next to the microphone and write what you want.
+
 Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "loop the chorus", "no drums in the intro", "play the whole song", "undo", "stop".
 
 ## Hum a melody
 
-Click the waveform next to the microphone, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
+Click the waveform, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
 
@@ -160,7 +162,7 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | ⇧⌘R | Record your voice. Space keeps what you have so far |
 | Esc | Never mind |
-| ⇧⌘T | Type instead of talking |
+| ⇧⌘T | Type instead of talking. Or click the keyboard next to the microphone |
 | ⌘→ and ⌘← | Next section, and the one before. While the session is told step by step, ⌘→ brings in all the tracks |
 | L | Stay with this section, or let the song go on |
 | ⌘R | Start over |
