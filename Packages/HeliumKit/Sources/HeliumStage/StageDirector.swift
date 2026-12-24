@@ -143,7 +143,9 @@ public struct StageDirector {
         if case .agent = input.attention { look.isThinking = true }
         (look.level, look.head) = (voice.level.value, voice.head)
         look.turn = SIMD2(hand.across.value, hand.up.value) * .pi / 180
-        if let last, input.press.count != last.input.press.count { look.press = input.press.place * look.size }
+        // On a wall somebody can also press next to the picture, where there is nothing to touch.
+        let place = input.press.place, isOnPicture = (0...1).contains(place.x) && (0...1).contains(place.y)
+        if isOnPicture, let last, input.press.count != last.input.press.count { look.press = place * look.size }
         (look.motion, look.isCalm, look.onWall) = (motion, input.isCalm, wall.value)
         return look
     }

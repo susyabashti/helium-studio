@@ -252,6 +252,22 @@ struct LookDirectorTests {
         }
     }
 
+    /// On a wall, somebody can also press next to the picture. Seen from a crooked one, that can be endlessly far away.
+    @Test func aPressNextToThePictureDoesNothing() throws {
+        /// How many rings there are on the water of Aurora right after it.
+        func rings(pressing place: SIMD2<Double>) throws -> Int32 {
+            var director = StageDirector(), input = input
+            input.look = .aurora
+            play(&director, input, from: 0, seconds: 0.2)
+            (input.press.count, input.press.place) = (1, place)
+            play(&director, input, from: 0.4, seconds: 0.1)
+            guard case .aurora(let picture) = try #require(director.frame.layers.first).picture else { return -1 }
+            return picture.uniforms.ringCount
+        }
+        let none = try rings(pressing: [1.2, 0.9])
+        #expect(try rings(pressing: [0.5, 0.9]) == none + 1 && rings(pressing: [.infinity, .nan]) == none)
+    }
+
     @Test func aLookHearsEveryTrack() throws {
         let notes = [Note(beat: 0, length: 1, pitch: 60)], moment = Moment(beat: 20, isPlaying: true)
         func role(_ lane: Lane, _ track: Track) throws -> Role {
