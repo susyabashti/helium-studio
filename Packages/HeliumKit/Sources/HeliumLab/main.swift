@@ -6,12 +6,15 @@
 // helium-lab sing <folder> <width> <height>                          somebody sings, and turns into other people
 // helium-lab wall <folder> <width> <height>                          the picture moves to a wall, and what a projector gets
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
+// helium-lab mix <file.wav or file.m4a>                              the whole song, as the app exports it
+// helium-lab file <recording> <folder>                               what there is to know about a sound file, and how it goes with the song
+// helium-lab grow <folder>                                           longer songs: one with sections and a sound file, one with every track there can be
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
 // helium-lab voices <recording> <folder>                             a recording that starts on the first beat, as every voice
 // helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
 //
 // All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
-// Pictures show the ring. For another look, start with: helium-lab --look <name> ...
+// Pictures show the ring. For another look, start with: helium-lab --look <name> ... and for the timeline: helium-lab --view timeline ...
 
 import AVFAudio
 import CoreImage
@@ -24,7 +27,7 @@ import Metal
 import QuartzCore
 
 var given = Array(CommandLine.arguments.dropFirst()), chosen: [String: String] = [:]
-while given.count > 1, ["--song", "--look"].contains(given[0]) {
+while given.count > 1, ["--song", "--look", "--view"].contains(given[0]) {
     chosen[given[0]] = given[1]
     given.removeFirst(2)
 }
@@ -38,7 +41,7 @@ func fail(_ message: String) -> Never {
 }
 
 func song(at path: String) -> Session {
-    do { return try Songbook().open(URL(filePath: path)) } catch { fail("\(path) can't be opened. \(error.localizedDescription)") }
+    do { return AudioFile.unpack(try Songbook().open(URL(filePath: path))) } catch { fail("\(path) can't be opened. \(error.localizedDescription)") }
 }
 
 func called(_ name: String) -> Look {
@@ -66,6 +69,10 @@ struct Rehearsal {
         renderer = try StageRenderer(device: device)
         try renderer.prepare(look)
         input.look = look
+        if chosen["--view"] == "timeline" { input.view = .timeline }
+        input.lanes = TimelineLayout.lanes(for: played.song.tracks.keys)
+        input.takes = Dictionary(played.takes.map { ($0.id, $0.line) }) { $1 }
+        input.audio = Dictionary(played.audio.map { ($0.id, $0) }) { $1 }
         size = [Double(width), Double(height)]
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
@@ -135,7 +142,8 @@ extension SIMD2<Double> {
     var cgSize: CGSize { CGSize(width: x, height: y) }
 }
 
-let session = Arrangement(played, from: 0, spacing: Song.beats)
+/// How the song came to be, step by step. One with several sections plays from start to end instead.
+let session = played.form.order.count > 1 ? Arrangement(played.form) : Arrangement(played, from: 0, spacing: Song.beats)
 let finished = Arrangement(always: played.song)
 let beatsPerFrame = played.song.tempo / 60 / Rehearsal.rate
 
@@ -305,7 +313,7 @@ case "sing":
         if voice == .choir { for _ in 0..<3 { try picture("becoming-choir", after: 0.12) } }
         try picture(voice.rawValue, after: 2)
     }
-    (stage.input.view, stage.input.hasVocals, stage.input.arrangement) = (.timeline, true, Arrangement(always: singing(.harmony)))
+    (stage.input.view, stage.input.lanes, stage.input.arrangement) = (.timeline, TimelineLayout.lanes(for: singing(.harmony).tracks.keys), Arrangement(always: singing(.harmony)))
     try picture("timeline", after: 3)
     stage.input.open = StageInput.OpenTrack(lane: .vocals)
     for seconds in [0.15, 2] { try picture("open", after: seconds) }
@@ -402,6 +410,60 @@ case "sound":
     let beats = arguments.count > 2 ? number(2) : Double(played.steps.count + 1) * Song.beats
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
+case "mix":
+    guard arguments.count > 1 else { fail("Which file?") }
+    let file = URL(filePath: arguments[1]), start = ContinuousClock.now
+    try await Mixdown.write(Arrangement(played.form), takes: played.takes, audio: played.audio, as: Mixdown.Kind(rawValue: file.pathExtension) ?? .wav, to: file)
+    print("\(Int(played.form.beats)) beats in \(start.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
+
+case "file":
+    let folder = URL(filePath: arguments[2]), shelf = Shelf(folder: folder.appending(path: "Audio")), start = ContinuousClock.now
+    let file = try await AudioFile.learn(URL(filePath: arguments[1]), shelf: shelf), clip = Clip(file, at: played.song.tempo)
+    func short(_ number: Double) -> String { number.formatted(.number.precision(.fractionLength(0...3))) }
+    print("\(file.name).\(file.kind), \(short(file.seconds)) seconds, learned in \(start.duration(to: .now).formatted(.units(allowed: [.milliseconds])))")
+    print("tempo \(file.tempo.map(short) ?? "unknown"), a bar at \(file.bar.map(short) ?? "unknown"), key \(file.key ?? "unknown"), \(short(file.gain)) dB")
+    print("something to hear:", file.sounding.map { "\(short($0.lowerBound)) to \(short($0.upperBound))" }.joined(separator: ", "))
+    print("in the song: from \(short(clip.from)) to \(short(clip.to)) on beat \(short(clip.beat)), \(short(clip.speed(at: played.song.tempo))) times as fast, again after \(short(clip.period(at: played.song.tempo))) beats")
+    var song = played
+    song.keep(file)
+    song.add(did: "Added a file", [.add(.vocals, Track(name: file.name, clip)), .order([SongForm.Turn(SongForm.first, times: 4)])])
+    try await Mixdown.write(Arrangement(song.form), takes: song.takes, audio: song.audio, to: folder.appending(path: "with the song.wav"), shelf: shelf)
+    for lane in Lane.band { song.add(did: "Quiet", [.mute(lane, true)]) }
+    try await Mixdown.write(Arrangement(song.form), takes: song.takes, audio: song.audio, to: folder.appending(path: "alone.wav"), shelf: shelf)
+
+case "grow":
+    let folder = URL(filePath: arguments[1]), shelf = Shelf(folder: folder.appending(path: "Audio")), book = Songbook(folder: folder), tempo = played.song.tempo
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    // A line of the song at another speed, as if somebody had found it somewhere.
+    var line = Song()
+    (line.tempo, line.tracks[.lead]) = (100, played.song.tracks[.lead])
+    line.tracks[.lead]?.instrument = .strings
+    let found = folder.appending(path: "Found line 100 BPM.wav")
+    try SoundFile.write(SoundFile.render(Arrangement(always: line), beats: 2 * Song.beats), to: found)
+    let file = try await AudioFile.learn(found, shelf: shelf)
+
+    var sections = played
+    sections.keep(file)
+    sections.add(did: "Added the line", [.add(.vocals, Track(name: "Found line", Clip(file, at: tempo)))])
+    sections.add(did: "Added a chorus", [
+        .renameSection(SongForm.first, "Verse"), .addSection(2, name: "Chorus", like: SongForm.first), .within(2, .rest(.vocals, true)), .within(2, .rest(.tambourine, true)),
+        .within(2, .write(.bass, (played.song.tracks[.bass]?.notes ?? []).map { Note(beat: $0.beat, length: $0.length / 2, pitch: $0.pitch + 12) }, from: 0, to: Song.beats)),
+    ])
+    sections.add(did: "Added a break", [.addSection(3, name: "Break", like: SongForm.first)] + [Lane.drums, .bass, .chords, .lead].map { .within(3, .rest($0, true)) })
+    sections.add(did: "Verse, chorus, break, chorus", [.order([.init(1), .init(2, times: 2), .init(3), .init(2)])])
+    sections.title = "Sections"
+    try book.save(shelf.packed(sections), to: folder.appending(path: "Sections.helium"))
+
+    var full = played
+    full.title = "Everybody"
+    for lane in Lane.allCases where full.song.tracks[lane] == nil {
+        guard var track = played.song.tracks[lane.family] ?? played.song.tracks[.chords] else { continue }
+        (track.name, track.mix.level) = ("\(track.name) \(lane.rawValue / 8 + 1)", -9)
+        full.add(did: "Added \(track.name)", [.add(lane, track)])
+    }
+    try book.save(full, to: folder.appending(path: "Everybody.helium"))
+    print(folder.path)
+
 default:
-    fail("Use: helium-lab frames | idle | speed | poses | timeline | sing | wall | sound | hear | hum | voices")
+    fail("Use: helium-lab frames | idle | speed | poses | timeline | sing | wall | sound | mix | file | grow | hear | hum | voices")
 }

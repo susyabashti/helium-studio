@@ -32,7 +32,7 @@ let package = Package(
         .executableTarget(name: "HeliumLab", dependencies: ["HeliumSong", "HeliumSound", "HeliumStage", "HeliumTalk"]),
 
         .testTarget(name: "HeliumSongTests", dependencies: ["HeliumSong"]),
-        .testTarget(name: "HeliumSoundTests", dependencies: ["HeliumSound", "HeliumDSP"]),
+        .testTarget(name: "HeliumSoundTests", dependencies: ["HeliumSound", "HeliumDSP"], resources: [.copy("Files")]),
         .testTarget(name: "HeliumStageTests", dependencies: ["HeliumStage"]),
         .testTarget(name: "HeliumAgentTests", dependencies: ["HeliumAgent"]),
         .testTarget(name: "HeliumTalkTests", dependencies: ["HeliumTalk"]),

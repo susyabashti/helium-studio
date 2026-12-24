@@ -89,7 +89,7 @@ public enum AudioFile {
         try Task.checkCancellation()
 
         // What the file says about itself is trusted more than what a computer hears in it.
-        let said = await tags(place), heard = await listen(to: place), tempo = Audio.tempo(in: file.name) ?? said.tempo
+        let said = await tags(place), heard = await listen(to: sides, rate: rate), tempo = Audio.tempo(in: file.name) ?? said.tempo
         let pulse = Pulse(beats: heard.beats, bars: heard.bars, tempo: tempo)
         (file.tempo, file.bar, file.key) = (tempo ?? pulse?.tempo, pulse?.bar, Audio.key(in: file.name) ?? said.key ?? heard.key)
     }
@@ -108,10 +108,13 @@ public enum AudioFile {
     }
 
     /// What macOS hears in it: the beats, the bars and the key. It has only been able to do that since macOS 27.
-    private static func listen(to place: URL) async -> (beats: [Double], bars: [Double], key: String?) {
+    private static func listen(to sides: [[Float]], rate: Double) async -> (beats: [Double], bars: [Double], key: String?) {
         #if canImport(MusicUnderstanding)
         if #available(macOS 27, *) {
-            let asset = AVURLAsset(url: place, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            // It gets to hear what will be played, because not everybody agrees on where an MP3 begins.
+            let copy = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString).wav"), asset = AVURLAsset(url: copy)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            try? SoundFile.write((sides[0], sides[1]), to: copy, sampleRate: rate)
             guard let session = try? await MusicUnderstandingSession(asset: asset), let result = try? await session.analyze(for: [.rhythm, .key]) else { return ([], [], nil) }
             let key = result.key?.ranges.max { $0.range.duration < $1.range.duration }?.value
             return (result.rhythm?.beats.map(\.seconds) ?? [], result.rhythm?.bars.map(\.seconds) ?? [], key.map(name(of:)))

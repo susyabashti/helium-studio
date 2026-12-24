@@ -20,12 +20,12 @@ public enum Mixdown {
     nonisolated private static let countIn = 2.0
 
     /// Plays a song from its first beat to its last, and then until the room is quiet. `progress` goes from 0 to 1.
-    public static func write(_ song: Arrangement, takes: [Take], audio: [Audio], as kind: Kind = .wav, to url: URL, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+    public static func write(_ song: Arrangement, takes: [Take], audio: [Audio], as kind: Kind = .wav, to url: URL, shelf: Shelf = Shelf(), progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
         let tempo = song.paces.last { $0.from <= 0 }?.tempo ?? Song.defaultTempo
         guard song.end.isFinite, song.end > 0 else { throw CocoaError(.featureUnsupported) }
 
         // Everything it needs is made again for this, so that it comes out the same whatever the Mac is connected to.
-        let synth = Synth(sampleRate: rate), booth = Booth(rate: rate), rack = Rack(rate: rate)
+        let synth = Synth(sampleRate: rate), booth = Booth(rate: rate, shelf: shelf), rack = Rack(rate: rate)
         booth.keep(takes, audio)
         await booth.prepare(song)
         for plugIn in Set(song.parts.flatMap(\.track.plugIns)) where plugIn.isOn { _ = try? await rack.open(plugIn) }
