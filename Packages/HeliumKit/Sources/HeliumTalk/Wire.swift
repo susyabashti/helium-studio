@@ -110,7 +110,9 @@ actor Wire {
                 }
                 return
             }
-            Task { [handler] in
+            // Whatever it told us before it asked comes first: it may ask about something that it has just announced.
+            Task { [handler, order] in
+                await order?.value
                 do {
                     reply(["jsonrpc": "2.0", "id": id, "result": try await handler(method, params)])
                 } catch {

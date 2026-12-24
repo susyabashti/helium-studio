@@ -100,6 +100,23 @@ private final class Events: Sendable {
         #expect(heard.first { $0["id"]?.number == 92 }?["error"]?["code"]?.number == -32601)
     }
 
+    @Test func aQuestionWaitsForWhatWasSaidBefore() async throws {
+        let agent = try ScriptedAgent("""
+            m = hear()
+            send({"method": "told", "params": {}})
+            send({"id": 1, "method": "asked", "params": {}})
+            hear(); answer(m, {}); hear()
+            """)
+        let events = Events(), wire = try Wire(agent.command) { method, _ in
+            if method == "told" { try await Task.sleep(for: .milliseconds(100)) }
+            events.add(.says(method))
+            return [:]
+        }
+        _ = try await wire.ask("go", [:])
+        await wire.stop()
+        #expect(events.all == [.says("told"), .says("asked")])
+    }
+
     @Test func anAgentWithoutRoomForInstructionsHearsThemFirst() async throws {
         let agent = try ScriptedAgent("""
             m = hear(); answer(m, {"protocolVersion": 1})
