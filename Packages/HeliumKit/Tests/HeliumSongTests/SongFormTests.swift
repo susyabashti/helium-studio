@@ -479,6 +479,21 @@ struct AudioTests {
                      "https://nas.local/a", "https://router/a", "https://me:secret@example.com/a", "https://example.com:8443/a", "ftp://example.com/a", "https:///a"] { #expect(!isPublic(link), "\(link)") }
     }
 
+    @Test func aPageTellsWhereItsSoundsAre() {
+        let page = """
+            <html><head><meta property="og:audio" content="https://cdn.example.org/a/Voice.mp3?x=1&amp;y=2"><link href="/style.css"></head>
+            <a href="/download/Voice/Lead%20Vocal.WAV">Download</a> <a href='files/Lead Vocal 2.flac'>And this</a> <a href="//cdn.example.org/b.m4a#t=3">b</a>
+            <audio src="http://old.example.org/c.aif"></audio> <a href="https://cdn.example.org/a/Voice.mp3?x=1&amp;y=2">once more</a>
+            <script>var all = {"name":"Quiet.mp3","url":"https:\\/\\/cdn.example.org\\/d.mp3?a=1\\u0026b=2","image":"https://cdn.example.org/cover.png"};</script>
+            <p>Or take https://example.org/e.wav if you like, but not my.mp3 or <a href="http://192.168.1.1/f.wav">this</a>.</p></html>
+            """
+        #expect(Audio.links(in: page, at: URL(string: "https://example.org/people/jane/")!).map(\.absoluteString) == [
+            "https://cdn.example.org/a/Voice.mp3?x=1&y=2", "https://example.org/download/Voice/Lead%20Vocal.WAV", "https://example.org/people/jane/files/Lead%20Vocal%202.flac",
+            "https://cdn.example.org/b.m4a#t=3", "https://old.example.org/c.aif", "https://cdn.example.org/d.mp3?a=1&b=2", "https://example.org/e.wav",
+        ])
+        #expect(Audio.links(in: "", at: URL(string: "https://example.org")!).isEmpty)
+    }
+
     @Test func songsFromElsewhereCannotReachOtherFolders() throws {
         let shelf = Shelf(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)), id = String(repeating: "0a", count: 32)
         defer { try? FileManager.default.removeItem(at: shelf.folder) }

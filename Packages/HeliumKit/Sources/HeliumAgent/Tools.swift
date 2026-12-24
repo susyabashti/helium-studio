@@ -33,8 +33,9 @@ public enum Tools {
 
         When they want a voice or a sound that nobody here can make, find a sound file and add it with audio_add: a file on this Mac \
         if they name one, or else one from the web. Search for one that everybody may use, such as public domain or Creative Commons, \
-        in the tempo and the key of the song if you can, and take the https link to the file itself. Put who made it and the license \
-        into credit. You can't hear it, so read what audio_add says about it.
+        in the tempo and the key of the song if you can, and take the https link to the file itself. If you only find the page it is \
+        on, call audio_add with that, and it answers with the links to the sound files there. Put who made it and the license into \
+        credit. You can't hear it, so read what audio_add says about it.
 
         Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
         """
@@ -244,7 +245,7 @@ public enum Tools {
             name: "audio_add", title: "Add a sound file",
             about: "Adds a sound file as a track of its own: a voice, a loop, or any other sound. It is stretched to the speed of the song, with its bars on the bars of the song, and it stays in tune. A long one runs on through the sections that follow. The answer says how long it is, how fast, in what key, and when there is something to hear in it. That can take a few seconds for a file from the web.\n\nWAV, AIFF, CAF, MP3, M4A and FLAC work, up to 10 minutes long.",
             schema: object([
-                ("file", #"{"type":"string","description":"A full path on this Mac, such as ~/Downloads/vocals.wav, or the https link to a sound file. The link to a web page about it doesn't work."}"#),
+                ("file", #"{"type":"string","description":"A full path on this Mac, such as ~/Downloads/vocals.wav, or the https link to a sound file. With the link to a web page nothing is added, but the answer lists the sound files that the page links to."}"#),
                 ("name", #"{"type":"string","description":"What to call the track, such as Vocals. The name of the file if you leave it out."}"#),
                 ("section", section),
                 ("credit", #"{"type":"string","description":"For a file from the web: who made it and what the license is, such as \"Jane Doe, CC BY 4.0\". The person gets to see it."}"#),

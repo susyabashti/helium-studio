@@ -251,6 +251,27 @@ extension Audio {
         guard names.count > 1, let last = names.last, last.allSatisfy({ $0.isLetter || $0 == "-" || $0.isNumber }), last.contains(where: \.isLetter), !last.hasPrefix("0x") else { return false }
         return !["local", "localhost", "localdomain", "internal", "intranet", "lan", "home", "corp", "private", "arpa"].contains(String(last))
     }
+
+    /// The sound files that a web page links to, in the order they come. Agents get to read what a page says, but often not where
+    /// its links lead.
+    public static func links(in page: String, at address: URL) -> [URL] {
+        var links: [URL] = [], before = ""
+        for piece in page.split(whereSeparator: { "\"'<>".contains($0) }) {
+            // Some are written into a script, where a slash looks like \/ and an & like \u0026.
+            let text = piece.replacing("\\/", with: "/").replacing("&amp;", with: "&").replacing("\\u0026", with: "&").trimmingCharacters(in: .whitespacesAndNewlines)
+            let isLink = before.hasSuffix("href=") || before.hasSuffix("src=")
+            before = text.suffix(8).lowercased()
+            for word in isLink ? [text[...]] : text.split(whereSeparator: \.isWhitespace) {
+                guard isLink || word.hasPrefix("http://") || word.hasPrefix("https://"), let kind = word.prefix(while: { $0 != "?" && $0 != "#" }).split(separator: ".").last?.lowercased() else { continue }
+                guard ["wav", "aif", "aiff", "caf", "flac", "m4a", "mp3"].contains(kind), let url = URL(string: String(word), relativeTo: address) ?? word.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap({ URL(string: $0, relativeTo: address) }) else { continue }
+                // Old pages have old links, and most of those servers have a lock by now.
+                guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { continue }
+                if parts.scheme == "http" { parts.scheme = "https" }
+                if let link = parts.url, isPublic(link), !links.contains(link) { links.append(link) }
+            }
+        }
+        return links
+    }
 }
 
 extension Clip {

@@ -5,6 +5,8 @@ import HeliumSong
 public final class Download: NSObject, URLSessionDownloadDelegate {
     /// In bytes. Ten minutes in the best quality fit into this.
     static let largest: Int64 = 250_000_000
+    /// How much of a web page is searched for links. That is far more than most have.
+    private static let longestPage = 3_000_000
 
     private let link: URL
     private var answer: CheckedContinuation<(file: URL, name: String), any Error>?
@@ -52,14 +54,18 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
         guard status == 200 else { return problem = AudioFile.Problem("The server answered \(status) for \(link.absoluteString).") }
         let start = (try? FileHandle(forReadingFrom: place).read(upToCount: 512)) ?? Data()
         guard Audio.kind(of: start) != nil else {
-            let isPage = String(decoding: start, as: UTF8.self).lowercased().contains("<html") || downloadTask.response?.mimeType == "text/html"
-            return problem = AudioFile.Problem(isPage ? "\(link.absoluteString) is a web page and not a sound file. Look for the link to the file itself." : "\(link.absoluteString) is not a sound file that Helium can read. \(AudioFile.kinds) work.")
+            let kind = downloadTask.response?.mimeType ?? "", isPage = String(decoding: start, as: UTF8.self).lowercased().contains("<html") || kind == "text/html"
+            let text = isPage || kind.hasPrefix("text/") || kind.hasSuffix("json") || kind.hasSuffix("xml") ? (try? FileHandle(forReadingFrom: place).read(upToCount: Self.longestPage)) ?? Data() : Data()
+            let links = Audio.links(in: String(decoding: text, as: UTF8.self), at: downloadTask.response?.url ?? link).map(\.absoluteString)
+            let what = isPage ? "a web page and not a sound file." : "not a sound file that Helium can read."
+            let help = links.isEmpty ? isPage ? "Look for the link to the file itself." : "\(AudioFile.kinds) work." : "It has links to these: \(links.prefix(12).joined(separator: " "))\(links.count > 12 ? " and \(links.count - 12) more" : "")"
+            return problem = AudioFile.Problem("\(link.absoluteString) is \(what) \(help)")
         }
         // The system deletes the file as soon as this returns.
         let mine = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)")
         do {
             try FileManager.default.moveItem(at: place, to: mine)
-            let name = downloadTask.response?.suggestedFilename ?? link.lastPathComponent
+            let name = downloadTask.response?.suggestedFilename.flatMap { $0.hasPrefix("Unknown") ? nil : $0 } ?? link.lastPathComponent
             self.answer = nil
             answer.resume(returning: (mine, (name as NSString).deletingPathExtension.removingPercentEncoding ?? name))
         } catch {

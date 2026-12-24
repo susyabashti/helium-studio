@@ -18,7 +18,7 @@ struct DownloadTests {
     }
 
     @Test(arguments: [
-        ("https://github.com/librosa/data", "is a web page"), ("https://raw.githubusercontent.com/librosa/data/main/audio/nothing.ogg", "answered 404"),
+        ("https://github.com/librosa/data", "is a web page"), ("https://archive.org/details/VocalInterlude", "https://archive.org/download/VocalInterlude/acapulcointerlude.mp3"), ("https://raw.githubusercontent.com/librosa/data/main/audio/nothing.ogg", "answered 404"),
         ("https://raw.githubusercontent.com/librosa/data/main/README.md", "is not a sound file"), ("http://librosa.org/data/audio/5703-47212-0000.ogg", "only fetches files from https"),
     ])
     func whatIsNoSoundFileIsRefused(_ link: String, _ problem: String) async {
