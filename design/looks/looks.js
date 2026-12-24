@@ -40,8 +40,9 @@
         const w = layers.findIndex(l => l.id === want), top = layers[w], pace = dt / .9;
         layers.forEach((l, i) => { if (i > w) l.on = first ? 0 : Math.max(0, l.on - pace); });
         top.on = first || !layers.some((l, i) => i < w && l.on) ? 1 : Math.min(1, top.on + pace); if (top.on === 1) layers.forEach((l, i) => { if (i < w) l.on = 0; });
+        // The ring's canvas also feels every touch, for whichever look is on, so it turns clear and is never hidden.
         for (const l of layers) {
-          l.canvas.style.visibility = l.on ? 'visible' : 'hidden'; if (!l.on) { if (l.art && l.state === 'ready' && !l.small && (l.rest += dt) > 2) small(l); continue; } if (l.art) { if (l.small) full(l); l.rest = 0; } l.canvas.style.opacity = (l.on * l.on * (3 - 2 * l.on)).toFixed(3);
+          l.canvas.style.visibility = l.on || l.id === 'ring' ? 'visible' : 'hidden'; if (!l.on) { l.canvas.style.opacity = 0; if (l.art && l.state === 'ready' && !l.small && (l.rest += dt) > 2) small(l); continue; } if (l.art) { if (l.small) full(l); l.rest = 0; } l.canvas.style.opacity = (l.on * l.on * (3 - 2 * l.on)).toFixed(3);
           if (l.id === 'ring') ring.frame(f); else l.art.frame(ask, S, dt, ring.path, f.info.lead.row);
         }
         if (first) $('app').classList.add('lit');
