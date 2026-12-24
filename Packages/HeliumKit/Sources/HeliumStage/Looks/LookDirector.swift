@@ -4,7 +4,7 @@ import HeliumSong
 /// Keeps the looks beside the ring going. Each remembers a little from one picture to the next, for as long as it is to be seen.
 struct LookDirector {
     private var fade: LookFade
-    private var bloom = BloomLook()
+    private var bloom = BloomLook(), pixel = PixelLook()
 
     /// The moment they show. When the music jumps, this rings out until it is dark, and then the new one takes its place.
     private var shown: LookMoment?
@@ -40,8 +40,9 @@ struct LookDirector {
     }
 
     private mutating func show(_ moment: LookMoment, _ hasJumped: Bool) {
-        // Before the first picture there was nothing, and after a pause in drawing nobody remembers the last one.
-        if hasJumped, shown != nil, moment.seconds > 0 { isLeaving = true }
+        // Before the first picture there was nothing, and after a pause in drawing nobody remembers the last one. With less motion
+        // asked for, a look doesn't move when somebody starts to talk. It changes in the dark.
+        if let shown, moment.seconds > 0, hasJumped || moment.isCalm && moment.floor != shown.floor { isLeaving = true }
         guard isLeaving, var old = shown else {
             light = min(light + moment.seconds / Self.back, 1)
             return shown = moment
@@ -61,6 +62,7 @@ struct LookDirector {
         for look in looks {
             switch look {
             case .bloom: bloom = BloomLook()
+            case .pixel: pixel = PixelLook()
             default: break
             }
         }
@@ -69,6 +71,7 @@ struct LookDirector {
     private mutating func picture(of look: Look, _ moment: LookMoment) -> LookPicture {
         switch look {
         case .bloom: .bloom(bloom.picture(of: moment))
+        case .pixel: .pixel(pixel.picture(of: moment))
         default: .ring
         }
     }

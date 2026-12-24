@@ -54,11 +54,20 @@ struct LookMoment {
     /// 1 when it hangs on a wall, where there are no controls to leave room for.
     var onWall = 0.0
 
+    /// Who has the floor.
+    var floor: [Bool] { [isTalking, isHumming, isThinking] }
+
     /// All tracks with the same part, as if they were one.
     subscript(role: Role) -> Heard { Heard(tracks.filter { $0.role == role }) }
 
     /// How much there is to see at all.
     var isAnything: Double { min(tracks.reduce(0) { $0 + $1.presence }, 1) }
+
+    /// Every blow has a number of its own, also when the loop comes round again. What it scatters stays where it is by that.
+    func number(of hit: Hit) -> Int {
+        let loop = ((beat - hit.age / secondsPerBeat - hit.beat) / Song.beats).rounded()
+        return Int((loop * Song.beats + hit.beat) * 24)
+    }
 
     /// The chord under the music, if there are any.
     var chord: ChordMoment? { chords?.at(beat) }
@@ -136,7 +145,7 @@ struct HeardTrack {
                 guard seconds <= Self.reach, (moment.beat - since >= track.arrival - 0.001) != isOld else { continue }
                 hits.append(Hit(
                     age: seconds, length: note.length / moment.beatsPerSecond, strength: note.velocity * presence,
-                    pitch: note.pitch, drum: note.drum?.beat, beat: note.beat, row: note.row ?? 0
+                    pitch: note.pitch, drum: note.drum?.beat, beat: note.beat, row: note.row ?? (Double(note.pitch) - track.look.middle) / track.look.span
                 ))
             }
         }
@@ -256,6 +265,8 @@ struct ChordShape: Equatable {
     private var tones: Set<Int> { Set(pitches.map { $0 % 12 }) }
 
     /// All the chords in a track. Notes that start together are a chord, and a single one in between belongs to the chord before it.
+    /// So does a chord that is over within a beat, first of all one between the beats. A lively piano would never let a shape come to
+    /// rest otherwise.
     static func all(in notes: [Note]) -> [ChordShape] {
         var struck: [(beat: Double, pitches: Set<Int>)] = [], bars: [(beat: Double, pitches: Set<Int>)] = []
         for note in notes.sorted(by: { $0.beat < $1.beat }) where note.drum == nil {
@@ -263,16 +274,22 @@ struct ChordShape: Equatable {
             let bar = (note.beat / Song.beatsPerBar).rounded(.down) * Song.beatsPerBar
             if bars.last?.beat == bar { bars[bars.count - 1].pitches.insert(note.pitch) } else { bars.append((bar, [note.pitch])) }
         }
-        func chords(_ groups: [(beat: Double, pitches: Set<Int>)]) -> [ChordShape] { groups.map { ChordShape($0.pitches, at: $0.beat) }.filter { $0.tones.count > 1 } }
+        func chords(_ groups: [(beat: Double, pitches: Set<Int>)]) -> [ChordShape] { tidy(groups.map { ChordShape($0.pitches, at: $0.beat) }.filter { $0.tones.count > 1 }) }
         var all = chords(struck)
-        if all.isEmpty { all = chords(bars) }                                       // played one note at a time
-        // The same chord again is still the same chord, also from the end of the loop to its start.
-        all = all.indices.filter { index in all.count == 1 || index == 0 || !all[index].isLike(all[index - 1]) }.map { all[$0] }
-        if all.count > 1, all[0].isLike(all[all.count - 1]) { all.removeFirst() }
-        for index in all.indices {
-            let next = all[(index + 1) % all.count].beat
-            all[index].length = all.count == 1 ? Song.beats : (next - all[index].beat).wrapped(to: Song.beats)
+        while all.count > 1, let passing = all.filter({ $0.length < 0.99 }).max(by: { ($0.weakness, -$0.length) < ($1.weakness, -$1.length) }) {
+            all = tidy(all.filter { $0.beat != passing.beat })
         }
+        return all.isEmpty ? chords(bars) : all                                     // played one note at a time
+    }
+
+    /// 0 on the first beat of a bar, 1 on another beat, and 2 between them.
+    private var weakness: Int { abs(beat - beat.rounded()) > 0.13 ? 2 : Int(beat.rounded()) % 4 == 0 ? 0 : 1 }
+
+    /// The same chord again is still the same chord, also from the end of the loop to its start. Each lasts until the next one.
+    private static func tidy(_ chords: [ChordShape]) -> [ChordShape] {
+        var all = chords.indices.filter { $0 == 0 || !chords[$0].isLike(chords[$0 - 1]) }.map { chords[$0] }
+        if all.count > 1, all[0].isLike(all[all.count - 1]) { all.removeFirst() }
+        for index in all.indices { all[index].length = all.count == 1 ? Song.beats : (all[(index + 1) % all.count].beat - all[index].beat).wrapped(to: Song.beats) }
         return all
     }
 
@@ -299,6 +316,35 @@ struct ChordMoment {
     var last: ChordShape?
     /// Beats since it began, and until the next one.
     var age, left: Double
+
+    /// Seconds since it began, for a change that takes this long. If the chord is over sooner, time runs faster, so no shape is cut short.
+    func age(for change: Double, in moment: LookMoment) -> Double {
+        age * moment.secondsPerBeat * max(1, change / (now.length * moment.secondsPerBeat * 0.96))
+    }
+}
+
+/// A form that gives way to another one with every chord.
+struct Turn<Form> {
+    private var forms: (now: Form, before: Form)?
+    private var last: ChordShape?
+    /// Seconds since the new form began. It can begin later than its chord, if another track took over the chords.
+    private var played = 0.0, late = 0.0
+
+    /// `change` is how many seconds it takes, and `rest` the form without any chords.
+    mutating func follow(_ chord: ChordMoment?, in moment: LookMoment, for change: Double, rest: Form, _ form: (ChordShape) -> Form) -> (now: Form, before: Form, age: Double) {
+        let before = played
+        played = chord?.age(for: change, in: moment) ?? played + moment.seconds
+        guard let forms else {
+            if chord == nil { played = 60 }
+            (self.forms, last) = ((chord.map { form($0.now) } ?? rest, chord?.last.map(form) ?? rest), chord?.now)
+            return (self.forms!.now, self.forms!.before, played)
+        }
+        if chord?.now != last || played < before - 0.05 {
+            (self.forms, last) = ((chord.map { form($0.now) } ?? rest, forms.now), chord?.now)
+            late = max(played - moment.seconds * 2, 0)
+        }
+        return (self.forms!.now, self.forms!.before, played - late)
+    }
 }
 
 /// The chords of a song, from the track that plays them or from what the song says.
@@ -336,10 +382,17 @@ struct ChordTrack {
 
 /// Something with weight. It starts wherever it is first told to go.
 struct Ease {
-    private(set) var spring: Spring?
+    private var spring: Spring?
 
+    /// For places and shapes. With less motion asked for they don't travel, they are there.
     mutating func move(to goal: Double, speed: Double, damping: Double = 1, in moment: LookMoment) -> Double {
-        var now = moment.isCalm ? Spring(goal) : spring ?? Spring(goal)
+        if moment.isCalm { spring = nil }
+        return glow(to: goal, speed: speed, damping: damping, in: moment)
+    }
+
+    /// For light, which is soft for everybody.
+    mutating func glow(to goal: Double, speed: Double, damping: Double = 1, in moment: LookMoment) -> Double {
+        var now = spring ?? Spring(goal)
         now.move(to: goal, speed: speed, damping: damping, over: moment.seconds)
         spring = now
         return now.value
@@ -366,6 +419,12 @@ func land(_ age: Double, speed: Double = 8, damping: Double = 0.6) -> Double {
 /// A blow and its ring. The light is up within a few pictures and never in one, because light that jumps looks like a fault.
 func blow(_ age: Double, fall: Double, rise: Double = 0.06) -> Double { smooth(0, rise, age) * exp(-max(0, age - rise) * fall) }
 
+/// A number from 0 to 1 that looks like chance, and is the same every time.
+func dice(_ one: Double, _ other: Double) -> Double {
+    let x = sin(one * 127.1 + other * 311.7) * 43758.5453
+    return x - x.rounded(.down)
+}
+
 /// A colour for every note. They go round the circle of fifths, so notes that belong together have colours that do.
 func hue(of pitch: Int) -> SIMD3<Float> { fifths[pitch * 7 % 12] }
 
@@ -374,10 +433,11 @@ private let fifths: [SIMD3<Float>] = [
     [0.05, 0.80, 0.20], [0.40, 0.80, 0.04], [0.88, 0.70, 0.02], [1, 0.62, 0.03], [1, 0.50, 0.04], [1, 0.40, 0.045],
 ]
 
-/// Writes as many values as there is room for into one of the lists that shaders read, and makes the rest zero.
-func fill<List>(_ list: inout List, with values: [SIMD4<Float>]) {
+/// Writes as many values as there is room for into one of the lists that shaders read. Answers how many that were.
+@discardableResult func fill<List, Value: BitwiseCopyable>(_ list: inout List, with values: [Value]) -> Int32 {
     withUnsafeMutableBytes(of: &list) { bytes in
-        let all = bytes.bindMemory(to: SIMD4<Float>.self)
-        for index in all.indices { all[index] = index < values.count ? values[index] : .zero }
+        let all = bytes.bindMemory(to: Value.self), count = min(values.count, all.count)
+        for index in 0..<count { all[index] = values[index] }
+        return Int32(count)
     }
 }

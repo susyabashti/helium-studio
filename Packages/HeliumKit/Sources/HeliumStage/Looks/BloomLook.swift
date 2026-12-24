@@ -19,8 +19,7 @@ struct BloomLook {
     private var swell = Ease(), push = Ease(), chord = Ease(), glitter = Ease()
     /// Seconds since each press. A ring of light runs outward from it.
     private var presses: [Double] = []
-    /// The last shape there was, and seconds since the chords went away.
-    private var last: Form?, gone = 0.0
+    private var forms = Turn<Form>()
 
     // MARK: - Shapes
 
@@ -33,7 +32,7 @@ struct BloomLook {
         /// Before there are any chords.
         static let bud = Form(petals: 6, weave: 9, twist: 3.4, width: 0.17, tint: Form.tint(of: 2))
 
-        init(petals: Double, weave: Double, twist: Double, width: Double, tint: [SIMD3<Float>]) {
+        private init(petals: Double, weave: Double, twist: Double, width: Double, tint: [SIMD3<Float>]) {
             (self.petals, self.weave, self.twist, self.width, self.tint) = (petals, weave, twist, width, tint)
         }
 
@@ -81,34 +80,28 @@ struct BloomLook {
     // MARK: - One picture
 
     mutating func picture(of moment: LookMoment) -> BloomPicture {
-        let motion = moment.isCalm ? 0 : moment.motion, live = moment.live
+        let motion = moment.isCalm ? 0 : moment.motion, move = min(motion, 1), live = moment.live
         time += moment.seconds * motion
         roll += moment.seconds * motion * 2.2
-        let listen = listen.move(to: moment.isTalking ? 1 : 0, speed: 4.4, in: moment), think = think.move(to: moment.isThinking ? 1 : 0, speed: 5, in: moment)
-        let level = level.move(to: moment.level, speed: 16, in: moment), open = open.move(to: moment.isTalking ? 1 : 0, speed: 4.2, damping: 0.9, in: moment)
+        let listen = listen.move(to: moment.isTalking ? 1 : 0, speed: 4.4, in: moment), think = think.glow(to: moment.isThinking ? 1 : 0, speed: 5, in: moment)
+        let level = level.glow(to: moment.level, speed: 16, in: moment), open = open.move(to: moment.isTalking ? 1 : 0, speed: 4.2, damping: 0.9, in: moment)
         let drums = moment[.drums], bass = moment[.bass].level(), stabs = moment[.stabs], arpeggio = moment[.arpeggio], shaker = moment[.shaker]
 
         var picture = BloomPicture(), uniforms = BloomUniforms()
 
         // Shape. The front of a new chord crosses the flower in a little over a second.
-        let chord = moment.chord, presence = moment.chords?.presence ?? 0, new = chord.map { Form($0.now) } ?? .bud
-        var old = chord?.last.map { Form($0) } ?? .bud, age = chord.map { $0.age * moment.secondsPerBeat } ?? 9
-        if chord != nil {
-            (last, gone) = (new, 0)
-        } else if let last {
-            gone += moment.seconds
-            (old, age) = (last, gone)
-        }
-        let share = mix(0.62, 1, presence) * (1 + 0.10 * swell.move(to: bass, speed: 10, in: moment)), spin = time * 0.22
+        let chord = moment.chord, presence = moment.chords?.presence ?? 0
+        let (new, old, age) = forms.follow(chord, in: moment, for: 1.3, rest: .bud, Form.init)
+        let share = mix(0.62, 1, presence) * (1 + 0.10 * move * swell.glow(to: bass, speed: 10, in: moment)), spin = time * 0.22
         (uniforms.shape, uniforms.old) = (new.shape(width: share, spin: spin), old.shape(width: share, spin: spin))
         uniforms.color = (new.tint[0], new.tint[1], old.tint[0], old.tint[1])
         uniforms.front = Float(age / 0.95)
         // The petals fold up just before the chord and fall open on it.
-        let fold = chord.map { $0.left < 0.7 ? smooth(0.7, 0, $0.left) : 1 - land($0.age, speed: 3.6, damping: 0.46) } ?? 0
+        let fold = chord.map { mix(1 - land($0.age, speed: 3.6, damping: 0.46), 1, smooth(0.7, 0, $0.left)) } ?? 0
         uniforms.fold = Float(fold * presence * motion * (1 - listen) * live)
         (uniforms.open, uniforms.thin) = (Float(open), Float(listen))
         (uniforms.voice, uniforms.time) = (Float(0.018 * level * listen + 0.003 * listen), Float(time))
-        uniforms.heart = Float(mix(0.235, 0.84, open) * (1 + 0.03 * push.move(to: bass, speed: 9, in: moment)))
+        uniforms.heart = Float(mix(0.235, 0.84, open) * (1 + 0.03 * move * push.glow(to: bass, speed: 9, in: moment)))
         uniforms.tips = Float(mix(1, 1.06, open))
 
         // What runs through it.
@@ -126,18 +119,15 @@ struct BloomLook {
         let sparks = arpeggio.hits.filter { $0.age < 1.9 }.map { hit in
             SIMD4<Float>(Float(0.10 + hit.age / 2.2 + hit.row * 0.018), Float(-(hit.beat / 4 + 0.25) * 2 * .pi), Float(live * hit.strength * smooth(0, 0.02, hit.age) * exp(-hit.age * 1.7)), 0)
         }
-        fill(&uniforms.kicks, with: kicks)
-        fill(&uniforms.stabs, with: stabbed)
-        fill(&uniforms.sparks, with: sparks)
-        uniforms.kickCount = Int32(min(kicks.count, Int(BloomKickCount)))
-        uniforms.stabCount = Int32(min(stabbed.count, Int(BloomStabCount)))
-        uniforms.sparkCount = Int32(min(sparks.count, Int(BloomSparkCount)))
+        uniforms.kickCount = fill(&uniforms.kicks, with: kicks)
+        uniforms.stabCount = fill(&uniforms.stabs, with: stabbed)
+        uniforms.sparkCount = fill(&uniforms.sparks, with: sparks)
 
         // Light.
-        let some = moment.isAnything, sung = self.chord.move(to: moment[.chords].level(full: 2.2), speed: 7, in: moment)
+        let some = moment.isAnything, sung = self.chord.glow(to: moment[.chords].level(full: 2.2), speed: 7, in: moment)
         uniforms.light = Float((mix(0.10, 0.34, some) + 0.24 * sung) * (1 + 0.5 * listen))
         uniforms.core = Float(mix(0.8, 1, some) * (1 + 0.4 * sung) * (1 + 1.2 * listen))
-        uniforms.glint = Float(0.0025 + 0.012 * glitter.move(to: shaker.level(), speed: 18, in: moment) + 0.003 * drums.presence)
+        uniforms.glint = Float(0.0025 + 0.012 * glitter.glow(to: shaker.level(), speed: 18, in: moment) + 0.003 * drums.presence)
         (uniforms.glintLight, uniforms.glintTime) = (Float(3.2 * live), Float(time * 0.55))
 
         // It leans back, and turns to face whoever talks.

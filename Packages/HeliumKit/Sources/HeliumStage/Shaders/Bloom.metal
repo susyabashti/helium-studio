@@ -25,6 +25,9 @@ struct BloomSpot {
     float grown;            // 1 where the new shape has replaced the old one
 };
 
+/// The flower sinks while its petals stand up, so they stay in the picture.
+constant float sinking = .22;
+
 static BloomSpot spotAt(float u, float angle, float side, constant BloomUniforms &b) {
     BloomSpot spot = { 0, 0, 0, smoothstep(0.0, 1.0, (b.front - u) / .34) };
     for (int i = 0; i < b.kickCount; i++) spot.hit += b.kicks[i].y * bump((u - b.kicks[i].x) / .055);
@@ -34,7 +37,7 @@ static BloomSpot spotAt(float u, float angle, float side, constant BloomUniforms
     float2 wave = mix(petal(b.old, u, angle, side), petal(b.shape, u, angle, side), spot.grown) * reach;
     float r = mix(b.heart, b.tips * (1 - .26 * b.fold), pow(u, 1.38)) + wave.x * (1 + .35 * spot.stab) * (1 - .35 * max(b.fold, 0.0)) + spot.hit * .018 * away;
     r += b.voice * (1 - u) * (.55 * sin(angle * 5 + b.time * 3.1) + .30 * sin(angle * 9 - b.time * 4.7) + .15 * sin(angle * 17 + b.time * 6.3));
-    float height = side * .10 * sin(M_PI_F * pow(u, .7)) * (1 - .8 * b.open) + wave.y * .62 + (.16 + .44 * b.fold) * u * u;
+    float height = side * .10 * sin(M_PI_F * pow(u, .7)) * (1 - .8 * b.open) + wave.y * .62 + (.16 + .44 * b.fold) * u * u - sinking * b.fold;
     height += (spot.hit * .075 + spot.stab * .05 * side) * away * (1 - b.open);
     spot.place = float3(cos(angle) * r, sin(angle) * r, height);
     return spot;
@@ -110,7 +113,7 @@ vertex BloomPoint bloomThreadVertex(uint vertexID [[vertex_id]], uint instance [
     StagePathPoint at = pathAt(path, line.phase - along, line.row);
     float r = line.place + at.height * .055;
     BloomPoint v;
-    v.position = b.viewProjection * float4(cos(angle) * r, sin(angle) * r, .17 + .05 * sin(angle * 3 + line.phase * fullTurn), 1);
+    v.position = b.viewProjection * float4(cos(angle) * r, sin(angle) * r, .17 + .05 * sin(angle * 3 + line.phase * fullTurn) - sinking * b.fold, 1);
     v.width = max(1.6, .0125 * line.width * b.lens / v.position.w) + 1;
     v.size = v.width;
     v.color = (line.color * at.light * .85 + float3(1, .95, 1) * at.heat * 1.1) * line.strength;

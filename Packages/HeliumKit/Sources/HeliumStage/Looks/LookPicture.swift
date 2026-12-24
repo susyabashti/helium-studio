@@ -19,11 +19,13 @@ enum LookPicture {
     /// The frame itself holds the ring.
     case ring
     case bloom(BloomPicture)
+    case pixel(PixelPicture)
 
     var finish: Finish {
         switch self {
         case .ring: .ring
         case .bloom: BloomLook.finish
+        case .pixel: PixelLook.finish
         }
     }
 }
@@ -33,6 +35,7 @@ extension Look {
     func words(in size: SIMD2<Double>, onWall: Bool) -> (middle: SIMD2<Double>, radius: Double)? {
         switch self {
         case .bloom: BloomLook.words(in: size, onWall: onWall)
+        case .pixel: PixelLook.words(in: size, onWall: onWall)
         default: nil
         }
     }
@@ -51,7 +54,7 @@ struct LookLines {
         guard strength > 0.003, all.count < Self.most else { return }
         all.append(LookLine(
             color: line.color, phase: Float((moment.beat / Song.beats).wrapped(to: 1)), strength: Float(strength),
-            width: Float(line.width), row: Float(all.count), place: Float(place)
+            width: Float(line.width), row: Float(all.count), place: Float(place), isVoice: line.isVoice ? 1 : 0
         ))
         path += line.points
     }

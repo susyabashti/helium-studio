@@ -62,6 +62,26 @@ struct ChordTests {
         #expect(ChordShape.all(in: [Note(beat: 0, length: 1, pitch: 60)]).isEmpty && ChordShape.all(in: Harmony()).isEmpty)
     }
 
+    /// A lively piano strikes other notes in between. Shapes only follow what lasts for a beat, and get there before it is over.
+    @Test func quickChordsDontCutAShapeShort() throws {
+        let struck = [(0.0, [60, 64, 67]), (0.5, [62, 65]), (1, [57, 60, 64]), (2, [60, 64, 67]), (3.5, [59, 62]), (4, [57, 60, 64])]
+        let shapes = ChordShape.all(in: struck.flatMap { chord in chord.1.map { Note(beat: chord.0, length: 0.4, pitch: $0) } })
+        #expect(shapes.map(\.beat) == [0, 1, 2, 4] && shapes.map(\.length) == [1, 1, 2, 12])
+
+        let track = try #require(ChordTrack(.stabs, shapes, arrival: 0, presence: 1))
+        var turn = Turn<Int>(), moment = LookMoment(), last = 0.0
+        moment.seconds = 1 / 60
+        for frame in 0..<600 {
+            moment.beat = Double(frame) / 60 / moment.secondsPerBeat
+            let chord = track.at(moment.beat), form = turn.follow(chord, in: moment, for: 1.2, rest: -1) { $0.root }
+            #expect(form.now == chord.now.root)
+            if form.age < last { #expect(last > 1.1) }
+            last = form.age
+        }
+        // Without chords it goes back to rest, from the beginning.
+        #expect(turn.follow(nil, in: moment, for: 1.2, rest: -1) { $0.root }.age < 0.1)
+    }
+
     /// The first chord of a song has none before it. Once round the loop, it has.
     @Test func aChordKnowsItsNeighbours() throws {
         let shapes = ChordShape.all(in: try #require(DiscoSession.session.song.tracks[.chords]).notes)
@@ -113,6 +133,18 @@ struct LookDirectorTests {
         #expect(least < 0.01 && last == 1)
     }
 
+    /// Shapes would have to move to make room for words. With less motion asked for, the look goes dark for a moment instead.
+    @Test func withLessMotionALookChangesInTheDark() {
+        for isCalm in [true, false] {
+            var director = StageDirector(), input = input, least = 1.0
+            input.isCalm = isCalm
+            play(&director, input, from: 0, seconds: 1)
+            input.attention = .voice
+            play(&director, input, from: 2, seconds: 1.5) { least = min(least, $0.frame.layers[0].share) }
+            #expect((least < 0.01) == isCalm && director.frame.layers[0].share == 1)
+        }
+    }
+
     @Test func aLookHearsEveryTrack() throws {
         let notes = [Note(beat: 0, length: 1, pitch: 60)], moment = Moment(beat: 20, isPlaying: true)
         func role(_ lane: Lane, _ track: Track) throws -> Role {
@@ -142,7 +174,7 @@ struct LookDirectorTests {
     private static let width = 640, height = 400
 
     /// Every look has light in the middle, and never loses a number on the way.
-    @Test(arguments: [Look.bloom]) func aLookIsAPicture(look: Look) throws {
+    @Test(arguments: [Look.bloom, .pixel]) func aLookIsAPicture(look: Look) throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
         descriptor.usage = .renderTarget

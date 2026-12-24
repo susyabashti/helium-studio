@@ -20,6 +20,7 @@ typedef struct {
     float width;
     float row;
     float place;                            // where the look puts it
+    int isVoice;
 } LookLine;
 
 // MARK: - Bloom
@@ -54,5 +55,47 @@ typedef struct {
     simd_float4 sparks[BloomSparkCount];    // how far out, at which angle, how bright
     int kickCount, stabCount, sparkCount;
 } BloomUniforms;
+
+// MARK: - Pixel
+
+enum { PixelShadeCount = 7 };                           // colours in the picture at a time
+enum { PixelStarCount = 80, PixelLinkCount = 48, PixelBarCount = 48 };
+enum { PixelKickCount = 10, PixelClapCount = 4, PixelSwellCount = 24, PixelKeyCount = 4 };
+
+/// The light of one time of day: around the moon or the sun, along the horizon, of the stars, and on the clouds.
+typedef struct {
+    float disc, horizon, stars, clouds;
+    float sun;                              // 0 is the moon, and 1 the sun
+} PixelAir;
+
+/// Distances are parts of the height of the picture, counted from the middle of the horizon. Pixels are counted from the bottom left.
+///
+/// Where there are two of a thing, the first is for pixels that the new light hasn't reached yet.
+typedef struct {
+    simd_float2 pixel;                      // how large one is
+    simd_float2 middle;                     // the one in the middle of the horizon
+    simd_float2 cell;                       // how large one is on the display
+    float corner, height;                   // where the first one starts there, and how high the picture is
+    simd_float3 shades[2 * PixelShadeCount];// from black to almost white
+    PixelAir air[2];
+    simd_float4 disc[2];                    // the moon or the sun: where it stands, how large it is, how far away its shadow
+    float front, runs, scatter;             // how far the new light has come, whether it runs outward, and how torn its edge is
+    float time, shift;                      // shift is how far the picture was turned
+    float cover;                            // how high the clouds stand
+    float bass;
+    float listen, think, spot;              // spot is where the light of the agent runs along the horizon
+    simd_float2 birds;                      // the first one of the flock
+    float flap;                             // and how often they have beaten their wings
+    float head, loop;                       // where melodies are written, and how long a loop of them is
+    simd_float4 stars[PixelStarCount];      // which pixel, how bright
+    simd_float4 links[PixelLinkCount];      // from one pixel to another
+    float traces[PixelLinkCount];           // how bright each link is
+    simd_float4 kicks[PixelKickCount];      // how far out, how strong
+    simd_float4 claps[PixelClapCount];      // where in the clouds, how bright
+    simd_float4 swells[PixelSwellCount];    // how far in from the horizon, how strong
+    float keys[PixelKeyCount];
+    float bars[PixelBarCount];              // how loud somebody was, the last moment first
+    int starCount, linkCount, kickCount, clapCount, swellCount, lineCount;
+} PixelUniforms;
 
 #endif

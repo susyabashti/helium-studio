@@ -204,6 +204,7 @@ private extension Look {
     func painter(_ workshop: Workshop) throws -> any Painter {
         switch self {
         case .bloom: try BloomPainter(workshop)
+        case .pixel: try PixelPainter(workshop)
         default: throw StageError.missing("a painter for \(name)")
         }
     }
