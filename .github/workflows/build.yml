@@ -43,6 +43,9 @@ jobs:
           xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/app" -quiet
           ditto -c -k --keepParent "$RUNNER_TEMP/app/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/out/Helium Studio.zip"
 
+      - name: Agent tools
+        run: python3 .github/check-helper.py "$RUNNER_TEMP/app/Build/Products/Release/Helium Studio.app/Contents/Helpers/helium-mcp"
+
       - uses: actions/upload-artifact@v6
         with:
           name: helium-studio
