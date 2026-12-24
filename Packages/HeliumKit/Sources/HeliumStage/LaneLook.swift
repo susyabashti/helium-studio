@@ -10,6 +10,8 @@ struct LaneLook {
     /// Half the height of its glass, and the height of one row of notes.
     var halfHeight: Float
     var rowHeight: Float
+    /// The height of one row in the timeline, as a part of its lane.
+    var flatRow: Float
     /// How pitch becomes a row: the note in the middle, and how many semitones make one row.
     var middle: Double
     var span: Double
@@ -59,13 +61,13 @@ extension Lane {
     var look: LaneLook { Self.looks[rawValue] }
 
     private static let looks = [
-        LaneLook(color: [1.00, 0.070, 0.200], radius: 1.000, halfHeight: 0.040, rowHeight: 0.026, middle: 40, span: 6),      // 706.5 nm
-        LaneLook(color: [1.00, 0.190, 0.085], radius: 0.905, halfHeight: 0.046, rowHeight: 0.026, middle: 45, span: 6.5),    // 667.8 nm
-        LaneLook(color: [1.00, 0.500, 0.150], radius: 0.812, halfHeight: 0.050, rowHeight: 0.022, middle: 60, span: 5),      // 587.6 nm
-        LaneLook(color: [0.220, 1.00, 0.640], radius: 0.722, halfHeight: 0.050, rowHeight: 0.022, middle: 72, span: 4),      // 501.6 nm
-        LaneLook(color: [0.300, 0.860, 1.00], radius: 0.642, halfHeight: 0.024, rowHeight: 0.020, middle: 54, span: 4),      // 492.2 nm
-        LaneLook(color: [0.090, 0.360, 1.00], radius: 0.570, halfHeight: 0.056, rowHeight: 0.020, middle: 81, span: 4.2),    // 471.3 nm
-        LaneLook(color: [0.500, 0.230, 1.00], radius: 0.490, halfHeight: 0.062, rowHeight: 0.016, middle: 70, span: 1.6),    // 447.1 nm
+        LaneLook(color: [1.00, 0.070, 0.200], radius: 1.000, halfHeight: 0.040, rowHeight: 0.026, flatRow: 0.16, middle: 40, span: 6),      // 706.5 nm
+        LaneLook(color: [1.00, 0.190, 0.085], radius: 0.905, halfHeight: 0.046, rowHeight: 0.026, flatRow: 0.17, middle: 45, span: 6.5),    // 667.8 nm
+        LaneLook(color: [1.00, 0.500, 0.150], radius: 0.812, halfHeight: 0.050, rowHeight: 0.022, flatRow: 0.15, middle: 60, span: 5),      // 587.6 nm
+        LaneLook(color: [0.220, 1.00, 0.640], radius: 0.722, halfHeight: 0.050, rowHeight: 0.022, flatRow: 0.15, middle: 72, span: 4),      // 501.6 nm
+        LaneLook(color: [0.300, 0.860, 1.00], radius: 0.642, halfHeight: 0.024, rowHeight: 0.020, flatRow: 0.15, middle: 54, span: 4),      // 492.2 nm
+        LaneLook(color: [0.090, 0.360, 1.00], radius: 0.570, halfHeight: 0.056, rowHeight: 0.020, flatRow: 0.14, middle: 81, span: 4.2),    // 471.3 nm
+        LaneLook(color: [0.500, 0.230, 1.00], radius: 0.490, halfHeight: 0.062, rowHeight: 0.016, flatRow: 0.10, middle: 70, span: 1.6),    // 447.1 nm
     ]
 
     /// How the lane's notes look, unless the note is a drum of its own.
@@ -78,7 +80,7 @@ extension Lane {
         NoteLook(radius: 0.0046, cool: 2.8, hot: 2.0, flash: 1.9),
         NoteLook(radius: 0.0042, cool: 2.6, hot: 1.6, flash: 1.4),
         NoteLook(radius: 0.0058, cool: 3.2, hot: 2.4, flash: 2.0),
-        NoteLook(radius: 0.0070, cool: 0, hot: 0, flash: 0),        // drawn as a line instead
+        NoteLook(radius: 0.0070, cool: 2.4, hot: 1.6, flash: 1.0),      // on the ring they are drawn as a line instead
     ]
 
     func noteLook(of note: Note) -> NoteLook {

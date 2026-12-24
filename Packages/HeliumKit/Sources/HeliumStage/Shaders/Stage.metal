@@ -340,6 +340,14 @@ fragment half4 reflectionFragment(ScreenVertex v [[stage_in]], constant StagePos
     return half4(sharp.sample(smooth, v.uv).rgb * half(post.weights.x) + soften(soft, v.uv, post.texel) * half(post.weights.y), 0);
 }
 
+/// How much of a pixel the needle covers.
+static float cover(StageNeedle needle, float2 pixel) {
+    float along = (pixel.y - needle.top) / (needle.bottom - needle.top);
+    float line = saturate(needle.width * .5 + .5 - abs(pixel.x - needle.x)) * smoothstep(0.0, .02, along) * smoothstep(1.0, .92, along);
+    float head = saturate(needle.width * 3 + .5 - distance(pixel, float2(needle.x, needle.top)));
+    return max(line * .85, head) * needle.light;
+}
+
 static float noise(float2 p) {
     p = fract(p * float2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -352,6 +360,8 @@ fragment float4 finishFragment(ScreenVertex v [[stage_in]], constant StagePost &
     float peak = max3(c.r, c.g, c.b);
     c = mix(c, float3(peak), smoothstep(1.4, 10.0, peak) * .6);     // very hot light bleaches toward white, as film does
     c = post.headroom * (1 - exp(-c / post.headroom));              // rolls off at the brightest the display can show
+
+    c = mix(c, white, cover(post.needle, v.position.xy));
 
     // Dither, so that black rolls off without bands.
     float grain = noise(v.position.xy + post.seed) + noise(v.position.xy * 1.31 + post.seed * 1.7) - 1;

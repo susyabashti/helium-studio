@@ -29,7 +29,7 @@ struct TrackState {
         var appeared = last
         while appeared > 0, parts[appeared - 1].to == parts[appeared].from { appeared -= 1 }
         var written = last
-        while written > appeared, parts[written - 1].track.notes == part.track.notes { written -= 1 }
+        while written > appeared, parts[written].isEdit || parts[written - 1].track.notes == parts[written].track.notes { written -= 1 }
         let turns = { (part: Arrangement.Part) in part.track.amount(of: .rotary) > 0.05 }
         var turned = last
         while turned > appeared, turns(parts[turned - 1]) { turned -= 1 }

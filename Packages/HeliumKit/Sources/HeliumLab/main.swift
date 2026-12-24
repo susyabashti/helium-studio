@@ -2,6 +2,7 @@
 // helium-lab idle <folder> <width> <height> <seconds>                the finished song, turning in silence
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
 // helium-lab poses <folder> <width> <height>                         while somebody talks or hums, and while an agent works
+// helium-lab timeline <folder> <width> <height>                      the ring unrolls into the timeline, and tracks open there
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
 // helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
@@ -199,6 +200,36 @@ case "poses":
         try stage.save(URL(filePath: arguments[1]).appending(path: "humming-\(wanted).png"))
     }
 
+case "timeline":
+    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3))), beat = 2.0, pictures = 0
+    stage.input.arrangement = finished
+    stage.input.isIdle = false
+    stage.input.scale = number(3) / 800
+    /// Plays on, and takes pictures at these times after a change.
+    func pictures(_ name: String, at times: [Double], _ change: (inout StageInput) -> Void) throws {
+        change(&stage.input)
+        var now = 0.0
+        for time in times {
+            for _ in 0..<Int(((time - now) * Rehearsal.rate).rounded()) {
+                stage.advance(to: beat)
+                beat += beatsPerFrame
+            }
+            now = time
+            stage.draw()
+            pictures += 1
+            try stage.save(URL(filePath: arguments[1]).appending(path: String(format: "%02d-%@-%.2f.png", pictures, name, time)))
+        }
+    }
+    func open(_ lane: Lane) -> StageInput.OpenTrack? { played.song.tracks[lane].map { StageInput.OpenTrack(lane: lane, rows: NoteRows(for: $0, on: lane)) } }
+    try pictures("ring", at: [3]) { _ in }
+    try pictures("unrolling", at: [0.15, 0.3, 0.45, 0.6, 0.8, 1.1, 3]) { $0.view = .timeline }
+    try pictures("piano", at: [0.2, 2]) { $0.open = open(.piano) }
+    try pictures("drums", at: [0.2, 2]) { $0.open = open(.drums) }
+    try pictures("lead", at: [2]) { $0.open = open(.lead) }
+    try pictures("closed", at: [2]) { $0.open = nil }
+    try pictures("agent", at: [1]) { $0.attention = .agent(.bass) }
+    try pictures("back", at: [0.2, 0.4, 0.7, 1.2, 3]) { ($0.attention, $0.view) = (.music, .ring) }
+
 case "hear":
     for path in arguments.dropFirst() {
         let ear = Ear(.file(URL(filePath: path)))
@@ -232,5 +263,5 @@ case "sound":
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
-    fail("Use: helium-lab frames | idle | speed | poses | sound | hear | hum")
+    fail("Use: helium-lab frames | idle | speed | poses | timeline | sound | hear | hum")
 }

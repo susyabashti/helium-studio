@@ -13,8 +13,16 @@ struct Camera {
     var height: Double
     /// Slides the picture up without turning the camera, as a fraction of its height.
     var rise: Double
+    /// Slides it to the right, as a fraction of its width.
+    var slide = 0.0
 
     private static let fieldOfView = 24 * Double.pi / 180
+
+    /// It looks at a point a little in front of the middle of the ring.
+    private static let nearer = 0.04
+
+    /// How much of an upright plane through the middle of the ring is seen from straight ahead, from top to bottom.
+    static func seen(height: Double) -> Double { height + 2 * nearer * tan(fieldOfView / 2) }
 
     struct View {
         var viewProjection: simd_float4x4
@@ -26,13 +34,13 @@ struct Camera {
         let zoom = 1 / tan(Self.fieldOfView / 2), distance = max(height, width / aspect) / 2 * zoom
         let (sp, cp, sy, cy) = (sin(pitch), cos(pitch), sin(yaw), cos(yaw))
         let back = SIMD3(cp * sy, sp, cp * cy), right = SIMD3(cy, 0, -sy), up = SIMD3(-sp * sy, cp, -sp * cy)
-        let eye = SIMD3(0, aim, 0.04) + distance * back
+        let eye = SIMD3(0, aim, Self.nearer) + distance * back
         let view = simd_double4x4(rows: [
             SIMD4(right, -dot(right, eye)), SIMD4(up, -dot(up, eye)), SIMD4(back, -dot(back, eye)), SIMD4(0, 0, 0, 1),
         ])
         let near = 0.1, far = 60.0
         let projection = simd_double4x4(rows: [
-            SIMD4(zoom / aspect, 0, 0, 0), SIMD4(0, zoom, -2 * rise, 0),
+            SIMD4(zoom / aspect, 0, -2 * slide, 0), SIMD4(0, zoom, -2 * rise, 0),
             SIMD4(0, 0, far / (near - far), near * far / (near - far)), SIMD4(0, 0, -1, 0),
         ])
         let both = projection * view

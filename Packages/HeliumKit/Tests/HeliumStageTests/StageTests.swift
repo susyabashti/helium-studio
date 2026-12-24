@@ -251,6 +251,121 @@ struct StageDirectorTests {
     }
 }
 
+struct TimelineTests {
+    private static let size = CGSize(width: 1280, height: 800)
+    private let song = DiscoSession.session.song
+
+    /// Unrolls the demo while it plays, on a display with two pixels in a point.
+    private func unroll(open lane: Lane? = nil, isCalm: Bool = false, seconds: Double = 4, size: CGSize = size, then: (inout StageInput) -> Void = { _ in }, each: (Double, StageDirector) -> Void = { _, _ in }) -> StageDirector {
+        var director = StageDirector(), input = StageInput()
+        input.arrangement = Arrangement(always: song)
+        (input.isIdle, input.isCalm, input.scale) = (false, isCalm, 2)
+        input.open = lane.map { StageInput.OpenTrack(lane: $0, rows: NoteRows(for: song.tracks[$0]!, on: $0)) }
+        var beat = 3.0
+        for frame in 0..<Int((1 + seconds) * 60) {
+            if frame == 60 { input.view = .timeline }
+            if frame == Int((1 + seconds / 2) * 60) { then(&input) }
+            director.update(input, clock: Moment(beat: beat, isPlaying: true), seconds: 1 / 60, size: [size.width * 2, size.height * 2])
+            each(beat, director)
+            beat += Song.defaultTempo / 3600
+        }
+        return director
+    }
+
+    /// Where a point of a strip ends up in the window, `s` turns from the middle. The shaders bend it the same way.
+    private func seen(_ s: Double, _ offset: Float, _ up: Float, in director: StageDirector, size: CGSize = size) -> CGPoint {
+        let u = director.frame.uniforms, k = max(1 - Double(u.unroll), 1e-4) / Double(STAGE_RADIUS), angle = k * s * Double(u.length), h = sin(angle / 2), tilt = Double(u.unroll) * .pi / 2
+        let across = Double(offset) - Double(up) * sin(tilt)
+        let x = sin(angle) / k + sin(angle) * across, y = 2 * h * h / k - Double(STAGE_RADIUS * (1 - u.unroll)) - cos(angle) * across
+        let clip = u.viewProjection * SIMD4(u.ring * SIMD3(Float(x), Float(y), up * Float(cos(tilt))) + u.lift, 1)
+        return CGPoint(x: Double(clip.x / clip.w + 1) / 2 * size.width, y: Double(1 - clip.y / clip.w) / 2 * size.height)
+    }
+
+    private func isNear(_ a: CGFloat, _ b: CGFloat, by distance: CGFloat = 0.6) -> Bool { abs(a - b) < distance }
+
+    /// The controls are laid over the picture, so both have to agree about every lane and every beat.
+    @Test(arguments: [CGSize(width: 1280, height: 800), CGSize(width: 1720, height: 900), CGSize(width: 700, height: 500)])
+    func theLanesAreWhereTheControlsExpectThem(size: CGSize) throws {
+        let director = unroll(size: size), layout = TimelineLayout(in: size, shares: TimelineLayout.shares(open: nil))
+        #expect(director.frame.uniforms.unroll > 0.999)
+        for glass in director.frame.glass {
+            let lane = layout.lane(try #require(Lane(rawValue: Int(glass.lane))))
+            let left = seen(-0.5, glass.offset, 0, in: director, size: size), right = seen(0.5, glass.offset, 0, in: director, size: size), top = seen(0, glass.offset, glass.halfHeight, in: director, size: size)
+            #expect(isNear(left.x, lane.minX) && isNear(right.x, lane.maxX) && isNear(left.y, lane.midY) && isNear(right.y, lane.midY))
+            #expect(isNear(top.y, lane.midY - lane.height * 0.4))
+        }
+        let kick = try #require(director.frame.shortNotes.first { $0.color == Lane.drums.look.color && $0.radius > 0.012 })
+        #expect(DiscoSession.session.song.tracks[.drums]!.notes.contains { $0.drum == .kick && isNear(layout.x(of: $0.beat + $0.length / 2), seen(Double(kick.position), 0, 0, in: director, size: size).x) })
+    }
+
+    @Test func theNeedleMovesAndTheNotesStay() {
+        let layout = TimelineLayout(in: Self.size, shares: TimelineLayout.shares(open: nil))
+        var places: Set<Int> = [], needles: [CGFloat] = []
+        _ = unroll(seconds: 9, each: { beat, director in
+            guard director.frame.uniforms.unroll > 0.9995 else { return }
+            let bass = director.frame.longNotes.first { $0.color == Lane.chords.look.color }
+            places.insert(Int((seen(Double(bass?.position ?? 0), 0, 0, in: director).x).rounded()))
+            needles.append(CGFloat(director.frame.needle.x) / 2)
+            #expect(isNear(needles.last!, layout.x(of: beat.truncatingRemainder(dividingBy: 16))))
+        })
+        #expect(places.count <= 2)
+        #expect(needles.max()! - needles.min()! > layout.frame.width * 0.9)
+    }
+
+    /// It is one movement. Nothing jumps on the way, and nothing leaves the picture.
+    @Test func theRingUnrollsWithoutAJump() {
+        var last: [CGPoint] = [], fastest = 0.0, end = 0.0
+        for isBack in [false, true] {
+            _ = unroll(seconds: 6, then: { if isBack { $0.view = .ring } }, each: { _, director in
+                let offsets = director.frame.glass.map(\.offset), needle = Double(director.frame.uniforms.needle)
+                let points = [offsets.min()!, offsets.max()!].flatMap { offset in [-0.12, 0, 0.12].map { seen(needle + $0, offset, 0, in: director) } }
+                if director.frame.uniforms.unroll > 0.001, !last.isEmpty {
+                    let moved = zip(points, last).map { hypot($0.x - $1.x, $0.y - $1.y) }.max()!
+                    if needle > -0.45 { (fastest, end) = (max(fastest, moved), moved) }
+                    #expect(points.allSatisfy { $0.y > 0 && $0.y < 800 })
+                }
+                last = points
+            })
+        }
+        #expect(fastest < 40)
+        #expect(end < 6)
+    }
+
+    @Test func aNoteInAnOpenTrackSitsOnItsRow() throws {
+        for lane in [Lane.piano, .drums, .lead] {
+            let track = song.tracks[lane]!, rows = NoteRows(for: track, on: lane), director = unroll(open: lane)
+            let layout = TimelineLayout(in: Self.size, shares: TimelineLayout.shares(open: lane)), shown = (director.frame.shortNotes + director.frame.longNotes).filter { $0.color == lane.look.color }
+            #expect(shown.count >= track.notes.count)
+            for note in track.notes {
+                let x = layout.x(of: note.beat + note.length / 2), y = layout.y(ofRow: Double(rows.row(of: note)), rows.span, in: lane)
+                #expect(shown.contains { let at = seen(Double($0.position), $0.offset, $0.row, in: director); return isNear(at.x, x) && isNear(at.y, y) })
+            }
+            #expect(shown.allSatisfy { Double($0.radius) * 2 < Double(layout.rowHeight(rows.span, in: lane)) * 2.03 / 800 })
+        }
+    }
+
+    @Test func rowsHaveRoomForEveryNote() {
+        let bass = song.tracks[.bass]!, rows = NoteRows(for: bass, on: .bass)
+        #expect(rows.range.count == 25 && bass.notes.allSatisfy { rows.range.contains($0.pitch) })
+        let high = rows.moved(bass.notes[0], to: rows.range.upperBound + 3), more = rows.holding(bass.notes + [high])
+        #expect(more.range.contains(high.pitch) && more.range.lowerBound <= rows.range.lowerBound)
+        #expect(rows.holding(bass.notes) == rows)
+        let kit = NoteRows(for: song.tracks[.drums]!, on: .drums), hat = kit.note(on: 6, at: 1, length: 1)
+        #expect(kit.range.count == Drum.allCases.count && hat.drum == .hat && hat.length == Drum.hat.length && !kit.hasLengths)
+        #expect(kit.moved(hat, to: 0).drum == .kick)
+        #expect(Lane.allCases.map { TimelineLayout.shares(open: $0).reduce(0, +) }.allSatisfy { abs($0 - 1) < 1e-9 })
+    }
+
+    @Test func anEditIsNotWrittenAnew() throws {
+        var arrangement = Arrangement(always: song), track = song.tracks[.bass]!
+        track.notes[0].pitch += 2
+        arrangement.change(.bass, to: track, at: 5, isEdit: true)
+        let bass = try #require(TrackState(.bass, in: arrangement.parts, at: Moment(beat: 5.5, isPlaying: true)))
+        #expect(bass.arrival == -.infinity && bass.previous == nil && bass.track.notes == track.notes)
+        #expect(arrangement.parts.count == 8)
+    }
+}
+
 struct StageRendererTests {
     /// Draws the full song, and checks that there is light in the middle of the picture and none in its corners.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) func aFrameHasARingInIt() throws {

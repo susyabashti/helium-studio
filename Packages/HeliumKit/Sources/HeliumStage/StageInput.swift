@@ -8,6 +8,10 @@ public struct StageInput: Sendable {
     public var muted: Set<Lane> = []
     /// Turn slowly in silence, instead of following the song's clock.
     public var isIdle = true
+    /// How the song is laid out.
+    public var view = View.ring
+    /// The track that is open in the timeline.
+    public var open: OpenTrack?
     /// How far the ring has been dragged so far, in degrees across and down.
     public var drag = SIMD2<Double>.zero
     public var isDragging = false
@@ -21,8 +25,25 @@ public struct StageInput: Sendable {
     public var isCalm = false
     /// How much brighter than white the display can go right now.
     public var headroom: Float = 1
+    /// Pixels in one point.
+    public var scale = 1.0
 
     public init() {}
+
+    public enum View: Equatable, Sendable {
+        /// The song turns around in front of you.
+        case ring
+        /// The same strips of glass, straightened out and facing you. The needle moves, and the notes stay where they are.
+        case timeline
+    }
+
+    /// Its lane is taller than the others. Without rows it only grows, and with them every note sits on the row of its pitch.
+    public struct OpenTrack: Equatable, Sendable {
+        public var lane: Lane
+        public var rows: NoteRows?
+
+        public init(lane: Lane, rows: NoteRows? = nil) { (self.lane, self.rows) = (lane, rows) }
+    }
 
     public enum Attention: Equatable, Sendable {
         case music

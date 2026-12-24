@@ -192,6 +192,7 @@ public final class StageRenderer {
         values.exposure = frame.exposure
         values.headroom = max(frame.headroom, 1)
         values.seed = (frame.uniforms.time * 7.13).truncatingRemainder(dividingBy: 61)
+        values.needle = frame.needle
         let address = arena.push(values)
         pass(into: picture, load: .dontCare) { encoder in
             encoder.setRenderPipelineState(pipelines.finish)

@@ -6,14 +6,14 @@ import os
 
 /// The stage in a window. It draws on a thread of its own, so a busy app never costs it a picture.
 public final class StageView: NSView {
-    /// What to show. Drags and the display's brightness are filled in here.
+    /// What to show. Drags and what depends on the display are filled in here.
     public var input: StageInput {
         get { loop.input.withLock { $0 } }
         set {
             loop.input.withLock {
                 let mine = $0
                 $0 = newValue
-                ($0.drag, $0.isDragging, $0.headroom) = (mine.drag, mine.isDragging, mine.headroom)
+                ($0.drag, $0.isDragging, $0.headroom, $0.scale) = (mine.drag, mine.isDragging, mine.headroom, mine.scale)
             }
         }
     }
@@ -82,7 +82,9 @@ public final class StageView: NSView {
     private func matchSize() {
         let size = convertToBacking(bounds.size)
         guard size.width >= 16, size.height >= 16 else { return }
-        metal.contentsScale = window?.backingScaleFactor ?? 2
+        let scale = window?.backingScaleFactor ?? 2
+        loop.input.withLock { $0.scale = scale }
+        metal.contentsScale = scale
         metal.drawableSize = size
     }
 

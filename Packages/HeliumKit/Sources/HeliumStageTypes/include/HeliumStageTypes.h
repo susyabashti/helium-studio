@@ -85,12 +85,20 @@ typedef struct {
     float size;
 } StageSpark;
 
+/// The needle of the timeline: an upright line with a dot on top, in pixels.
+typedef struct {
+    float x, top, bottom;
+    float width;
+    float light;                            // 0 while there is none
+} StageNeedle;
+
 typedef struct {
     simd_float2 texel;
     simd_float2 weights;
     float exposure;
     float headroom;                         // how much brighter than white the display can go
     float seed;
+    StageNeedle needle;
 } StagePost;
 
 #endif

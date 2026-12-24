@@ -23,6 +23,8 @@ public struct StageFrame {
     var exposure: Float = 1
     /// How much brighter than white the brightest light may get.
     var headroom: Float = 1
+    /// The needle of the timeline, in pixels. It is drawn on top of the picture, because light would blur it.
+    var needle = StageNeedle()
 
     public init() {}
 

@@ -9,6 +9,8 @@ struct Pose {
     var open = 0.0
     /// 1 when the camera has come closer to watch somebody hum.
     var near = 0.0
+    /// 0 is a ring, and 1 is a straight timeline.
+    var flat = 0.0
     /// How high it floats.
     var lift: Double
     /// Degrees.
@@ -24,7 +26,10 @@ struct Pose {
     /// It lies there, seen from a little higher up and closer, for as long as you hum.
     static let humming = Pose(near: 1, lift: 0.20, pitch: 30, yaw: 8, width: 2.30, height: 1.72, aim: 0.08, fog: 0.5)
 
-    var camera: Camera { Camera(pitch: pitch * .pi / 180, yaw: yaw * .pi / 180, aim: aim, width: width, height: height, rise: 0.022) }
+    /// It rises out of the water, straightens out and faces you.
+    static let timeline = Pose(stand: 90, flat: 1, lift: 1.6, pitch: 0, yaw: 0, width: 0, height: 2, aim: 1.6, fog: 0)
+
+    var camera: Camera { Camera(pitch: pitch * .pi / 180, yaw: yaw * .pi / 180, aim: aim, width: width, height: height, rise: 0.022 * (1 - flat)) }
 
     /// Turns the ring about its left-to-right axis.
     var ring: simd_float3x3 {
@@ -34,22 +39,23 @@ struct Pose {
 }
 
 /// A pose on its way to another one. It is one movement: how high the ring floats and how much of it is seen follow from
-/// how far it stands up. With springs of their own they drift apart, and the rim dips into the water or leaves the picture.
+/// how far it stands up and how straight it is. With springs of their own they drift apart, and the rim dips into the water or leaves the picture.
 struct PoseSprings {
-    private var stand, open, near, pitch, yaw, fog: Spring
+    private var stand, open, near, flat, pitch, yaw, fog: Spring
 
     init(_ pose: Pose, pitch: Double, yaw: Double) {
-        (stand, open, near, fog) = (Spring(pose.stand), Spring(pose.open), Spring(pose.near), Spring(pose.fog))
+        (stand, open, near, flat, fog) = (Spring(pose.stand), Spring(pose.open), Spring(pose.near), Spring(pose.flat), Spring(pose.fog))
         (self.pitch, self.yaw) = (Spring(pitch), Spring(yaw))
     }
 
     var value: Pose {
-        let from = Pose.lying, up = Pose.standing, close = Pose.humming, way = sin(stand.value * .pi / 180) / sin(up.stand * .pi / 180)
+        let from = Pose.lying, up = Pose.standing, close = Pose.humming, straight = Pose.timeline, flat = min(max(flat.value, 0), 1), way = sin(stand.value * .pi / 180) / sin(up.stand * .pi / 180)
         func at(_ part: KeyPath<Pose, Double>) -> Double {
-            from[keyPath: part] + (up[keyPath: part] - from[keyPath: part]) * way + (close[keyPath: part] - from[keyPath: part]) * near.value
+            let bent = from[keyPath: part] + (up[keyPath: part] - from[keyPath: part]) * way + (close[keyPath: part] - from[keyPath: part]) * near.value
+            return bent + (straight[keyPath: part] - bent) * flat
         }
         return Pose(
-            stand: stand.value, open: open.value, near: near.value, lift: at(\.lift), pitch: pitch.value, yaw: yaw.value,
+            stand: stand.value, open: open.value, near: near.value, flat: flat, lift: at(\.lift), pitch: pitch.value, yaw: yaw.value,
             width: at(\.width), height: at(\.height), aim: at(\.aim), fog: fog.value
         )
     }
@@ -63,6 +69,7 @@ struct PoseSprings {
         stand.move(to: goal.stand, speed: 4.4, damping: 0.86, over: seconds)
         open.move(to: goal.open, speed: 4.8, over: seconds)
         near.move(to: goal.near, speed: 3.8, over: seconds)
+        flat.move(to: goal.flat, speed: 4.6, over: seconds)
         pitch.move(to: goal.pitch, speed: turning, over: seconds)
         yaw.move(to: goal.yaw, speed: turning, over: seconds)
         fog.move(to: goal.fog, speed: 4, over: seconds)
@@ -93,15 +100,5 @@ struct VoiceSprings {
             radius.move(to: goal.radius, speed: 5, over: seconds)
             comet.move(to: goal.comet, speed: 6, over: seconds)
         }
-    }
-}
-
-public enum StageLayout {
-    /// The room inside the standing ring, for the words somebody says. In points from the top left corner.
-    public static func words(in size: CGSize) -> CGRect {
-        let pose = Pose.standing, seen = max(pose.height, pose.width * size.height / size.width)
-        let radius = 0.635 * size.height / seen
-        let middle = CGPoint(x: size.width / 2, y: size.height * (0.5 - (pose.lift - pose.aim) / seen - pose.camera.rise))
-        return CGRect(x: middle.x - radius * 0.84, y: middle.y - radius * 0.75, width: radius * 1.68, height: radius * 1.5)
     }
 }

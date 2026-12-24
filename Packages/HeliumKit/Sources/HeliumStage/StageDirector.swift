@@ -17,6 +17,11 @@ public struct StageDirector {
 
     /// The first picture looks from higher up and further round, and settles from there.
     private var pose = PoseSprings(.lying, pitch: 38, yaw: -50)
+    private var timeline = Timeline()
+    /// The beat in the middle of the timeline. The ring turns under a needle that stays at the front instead.
+    private var page: Double?
+    /// Where the needle is, in turns from the middle of the picture.
+    private var needle = 0.0, needleLight = Spring(0)
     private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
     private var voice = VoiceSprings()
     private var singing: Singing?
@@ -38,8 +43,9 @@ public struct StageDirector {
 
         var moment = clock
         if input.isIdle {
-            moment = Moment(beat: idleBeat, isPlaying: true)
-            idleBeat += seconds * moment.beatsPerSecond
+            // Only the ring turns by itself. In the timeline, notes that move are notes that play.
+            moment = Moment(beat: idleBeat, isPlaying: input.view == .ring)
+            idleBeat += seconds * moment.beatsPerSecond * (1 - pose.value.flat)
         }
         if let last, last.input.take != input.take { fading = (last.input.arrangement, last.moment, 0) }
 
@@ -53,8 +59,9 @@ public struct StageDirector {
 
         var tracks = Lane.allCases.compactMap { TrackState($0, in: input.arrangement.parts, at: moment) }
         follow(input, &tracks, at: moment, seconds: seconds)
+        let dark = 0.07 + 0.13 * pose.value.flat                                  // its notes can still be read in the timeline
         for track in tracks {
-            let lane = track.lane.rawValue, light = input.muted.contains(track.lane) ? 0.07 : Self.light(of: track.track.mix)
+            let lane = track.lane.rawValue, light = input.muted.contains(track.lane) || track.track.mix.isMuted ? dark : Self.light(of: track.track.mix)
             dim[lane] += (light - dim[lane]) * (1 - exp(-9 * seconds))
         }
         let kicks = tracks.first { $0.lane == .drums && dim[$0.lane.rawValue] > 0.1 }.map { hits(of: .kick, in: $0, at: moment) } ?? []
@@ -62,13 +69,12 @@ public struct StageDirector {
 
         frame.clear()
         aim(input, seconds: seconds, motion: motion, size: size)
+        unroll(input, at: moment, seconds: seconds, size: size)
         frame.exposure = Float(exposure.value)
         frame.headroom = Float(headroom.value)
         frame.uniforms.time = Float(time)
         frame.uniforms.loop = Float(Song.beats / moment.beatsPerSecond)
         frame.uniforms.live = Float(live.value)
-        frame.uniforms.rest = 0.034
-        frame.uniforms.wet = 0.40
         ripple(kicks, strength: 0.26 * (input.isCalm ? 0.4 : 1) * dim[Lane.drums.rawValue])
 
         for track in tracks { add(track, at: moment, thump: thump, fade: 1) }
@@ -84,37 +90,63 @@ public struct StageDirector {
         last = (input, moment)
     }
 
-    /// A quieter track shines less, and a muted one is only glass.
-    private static func light(of mix: Mix) -> Double {
-        mix.isMuted ? 0.07 : min(max(pow(10, mix.level / 40), 0.2), 1.2)
-    }
+    /// A quieter track shines less.
+    private static func light(of mix: Mix) -> Double { min(max(pow(10, mix.level / 40), 0.2), 1.2) }
 
     // MARK: - Camera and floor
 
     private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>) {
         if let last { turned += input.drag - last.input.drag }
         if input.isDragging { rest = 1.4 } else { rest -= seconds }
-        if rest < 0 { turned = .zero }
+        if rest < 0 || input.view == .timeline { turned = .zero }
         var goal = switch input.attention { case .voice: Pose.standing; case .hum: Pose.humming; case .music, .agent: Pose.lying }
-        turned.y = min(max(turned.y, 1 - goal.pitch), 86 - goal.pitch)
+        if input.view == .timeline { goal = .timeline }
+        turned.y = min(max(turned.y, min(1 - goal.pitch, 0)), 86 - goal.pitch)
         goal.pitch += turned.y
         goal.yaw += turned.x
         pose.move(to: goal, turning: rest > 0 ? 9 : 3.4, over: input.isCalm ? nil : seconds)
 
-        let now = pose.value
+        let now = pose.value, sway = motion * (1 - now.flat) * .pi / 180, points = CGSize(width: size.x / input.scale, height: size.y / input.scale)
+        timeline.move(to: input.open, flat: now.flat, in: points, over: input.isCalm || now.flat == 0 ? nil : seconds)
         var camera = now.camera
-        camera.pitch += sin(time * 0.16 + 1) * 1.1 * motion * .pi / 180
-        camera.yaw += sin(time * 0.21) * 3.2 * motion * .pi / 180
+        camera.pitch += sin(time * 0.16 + 1) * 1.1 * sway
+        camera.yaw += sin(time * 0.21) * 3.2 * sway
+        camera.slide = (timeline.layout.frame.midX / points.width - 0.5) * now.flat
         let view = camera.view(aspect: size.x / size.y)
         frame.uniforms.viewProjection = view.viewProjection
         frame.uniforms.eye = view.eye
         frame.uniforms.ring = now.ring
         frame.uniforms.lift = [0, Float(now.lift), 0]
         frame.uniforms.fog = [view.distance - 1, Float(now.fog)]
-        frame.uniforms.length = 2 * .pi * STAGE_RADIUS
-        frame.uniforms.thickness = 0.0042
         frame.uniforms.sheen = 1
         frame.uniforms.pointScale = Float(size.y / 820)
+    }
+
+    /// The ring straightens out into the timeline. Meanwhile the needle leaves the front, and the notes come to rest.
+    private mutating func unroll(_ input: StageInput, at moment: Moment, seconds: Double, size: SIMD2<Double>) {
+        let flat = timeline.flat, half = Song.beats / 2, round = 2 * .pi * STAGE_RADIUS
+        if input.view == .ring, flat < 0.0005 {
+            page = nil
+        } else if input.view == .timeline, flat > 0.998 {
+            page = (moment.beat / Song.beats).rounded(.down) * Song.beats + half
+        } else if page == nil || last?.input.take != input.take {
+            page = ((moment.beat - half) / Song.beats).rounded() * Song.beats + half
+        }
+        needle = page.map { (moment.beat - $0) / Song.beats * Double(flat) } ?? 0
+
+        frame.uniforms.unroll = flat
+        frame.uniforms.needle = Float(needle)
+        frame.uniforms.length = round + (timeline.length - round) * flat
+        frame.uniforms.thickness = 0.0042 - 0.0012 * flat
+        frame.uniforms.rest = 0.034 + 0.166 * flat
+        frame.uniforms.wet = 0.40 * (1 - flat) * (1 - flat)
+
+        needleLight.move(to: input.isIdle ? 0 : 1, speed: 8, over: seconds)
+        let lanes = timeline.layout.frame, scale = size.y / Double(timeline.layout.size.height), way = max(0, 1 - (1 - Double(flat)) * 12)
+        frame.needle = StageNeedle(
+            x: Float((lanes.midX + needle * lanes.width) * scale), top: Float((lanes.minY - 12) * scale), bottom: Float((lanes.maxY + 6) * scale),
+            width: Float(1.5 * scale), light: Float(min(max(needleLight.value, 0), 1) * way * way)
+        )
     }
 
     /// Seconds since each of the last hits of a drum, newest first.
@@ -146,51 +178,72 @@ public struct StageDirector {
         look.radius + (0.80 + (look.radius - 0.49) * 0.392 - look.radius) * Float(pose.value.open)
     }
 
-    /// Where a lane's strip is. A new lane's ring grows out of the middle, and every ring dips a little on the kick.
-    private func strip(_ track: TrackState, thump: Double) -> (radius: Float, height: Float) {
-        let radius = radius(of: track.look)
-        return (0.42 + (radius - 0.42) * Float(track.growth), -Float(thump) * 0.030 * (1.15 - radius))
+    /// Where a lane's strip is. A new lane's ring grows out of the middle.
+    private func place(_ track: TrackState) -> LanePlace {
+        timeline.place(track.look, on: track.lane, radius: 0.42 + (radius(of: track.look) - 0.42) * Float(track.growth))
+    }
+
+    /// Every ring dips a little on the kick.
+    private func dip(_ look: LaneLook, thump: Double) -> Float { -Float(thump) * 0.030 * (1.15 - radius(of: look)) * (1 - timeline.flat) }
+
+    /// The point under the needle, as high up a strip. The shaders bend all of the strips like this.
+    private func underNeedle(_ place: LanePlace, height: Float, up: Float) -> SIMD3<Float> {
+        let u = frame.uniforms, bend = max(1 - u.unroll, 1e-4) / STAGE_RADIUS, angle = bend * u.needle * u.length, h = sin(angle / 2)
+        let normal = SIMD2(sin(angle), -cos(angle)), tilt = u.unroll * .pi / 2
+        let point = SIMD2(sin(angle) / bend, 2 * h * h / bend - STAGE_RADIUS * (1 - u.unroll)) + normal * (place.offset - up * sin(tilt))
+        return u.ring * SIMD3(point, height + up * cos(tilt)) + u.lift
     }
 
     private mutating func add(_ track: TrackState, at moment: Moment, thump: Double, fade: Double) {
-        let look = track.look, presence = Float(track.presence * fade), strength = presence * Float(dim[track.lane.rawValue])
-        let (radius, height) = strip(track, thump: thump)
-        frame.glass.append(StageGlass(offset: radius - STAGE_RADIUS, height: height, halfHeight: look.halfHeight, alpha: presence, lane: Float(track.lane.rawValue)))
+        let presence = Float(track.presence * fade), place = place(track), height = dip(track.look, thump: thump)
+        var strength = presence * Float(dim[track.lane.rawValue])
+        frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: presence, lane: Float(track.lane.rawValue)))
         if track.lane == .lead {
-            if singing?.isOn(track) != true { addLine(track, at: moment, radius: radius, height: height, strength: strength) }
-            return
+            // A melody is a line. Its notes come out of it when the track is open.
+            let open = timeline.openness(of: .lead)
+            if singing?.isOn(track) != true { addLine(track, at: moment, place, height: height, strength: strength * (1 - 0.65 * open)) }
+            guard open > 0.01 else { return }
+            strength *= open
         }
 
         for index in cover.indices { cover[index] = 0 }
         for note in track.previous ?? [] {
-            add(note, of: track, isPrevious: true, at: moment, radius: radius, height: height, strength: strength)
+            add(note, of: track, isPrevious: true, at: moment, place, height: height, strength: strength)
         }
         for note in track.track.notes {
-            add(note, of: track, isPrevious: false, at: moment, radius: radius, height: height, strength: strength)
+            add(note, of: track, isPrevious: false, at: moment, place, height: height, strength: strength)
         }
         lightLane(track)
     }
 
-    private mutating func add(_ note: Note, of track: TrackState, isPrevious: Bool, at moment: Moment, radius: Float, height: Float, strength: Float) {
-        let look = track.look, noteLook = track.lane.noteLook(of: note), velocity = Float(note.velocity)
+    private mutating func add(_ note: Note, of track: TrackState, isPrevious: Bool, at moment: Moment, _ place: LanePlace, height: Float, strength: Float) {
+        let noteLook = track.lane.noteLook(of: note), velocity = Float(note.velocity)
         let since = (moment.beat - note.beat).wrapped(to: Song.beats), wasPlayed = moment.beat - since >= track.arrival - 0.001
         let age = since / moment.beatsPerSecond, written = Float(min(track.age, 1e4))
-        let position = ((note.beat + note.length / 2 - moment.beat) / Song.beats), halfLength = Float(note.length / 2 / Song.beats)
+        let position = (note.beat + note.length / 2 - moment.beat) / Song.beats + needle, halfLength = Float(note.length / 2 / Song.beats)
 
-        let instance = StageNote(
-            color: look.color,
+        var instance = StageNote(
+            color: track.look.color,
             position: Float(position - (position + 0.5).rounded(.down)), halfLength: halfLength,
-            offset: radius - STAGE_RADIUS, height: height, row: look.height(of: note),
-            radius: noteLook.radius,
+            offset: place.offset, height: height, row: place.height(of: note),
+            radius: place.radius(noteLook.radius),
             flash: wasPlayed && !isPrevious ? noteLook.flash * velocity * Float(exp(-age * 7.5) * live.value) : 0,
             written: isPrevious ? -max(written, 1e-3) : written,
             spin: track.turning.map { Float(min($0, 1e4)) } ?? -1,
             cool: noteLook.cool * (0.5 + 0.5 * velocity), hot: noteLook.hot * velocity,
             strength: strength
         )
-        guard frame.shortNotes.count + frame.longNotes.count < StageFrame.maximumNotes else { return }
-        if halfLength > 0.04 { frame.longNotes.append(instance) } else { frame.shortNotes.append(instance) }
         if !isPrevious { shine(instance) }
+        show(instance)
+        // The timeline has two ends. What crosses one of them goes on at the other.
+        guard timeline.flat > 0.001, abs(instance.position) + halfLength > 0.5 else { return }
+        instance.position -= instance.position < 0 ? -1 : 1
+        show(instance)
+    }
+
+    private mutating func show(_ note: StageNote) {
+        guard frame.shortNotes.count + frame.longNotes.count < StageFrame.maximumNotes else { return }
+        if note.halfLength > 0.04 { frame.longNotes.append(note) } else { frame.shortNotes.append(note) }
     }
 
     /// Adds one note to how much light there is along its lane.
@@ -212,7 +265,7 @@ public struct StageDirector {
         let width = Int(StageLightWidth), row = track.lane.rawValue * width, written = Float(min(track.age, 1e4))
         frame.light.withUnsafeMutableBufferPointer { light in
             for x in 0..<width where cover[x] > 0 {
-                let turns = 0.5 - (Float(x) + 0.5) / Float(width), age = (turns - turns.rounded(.down)) * u.loop
+                let turns = u.needle + 0.5 - (Float(x) + 0.5) / Float(width), age = (turns - turns.rounded(.down)) * u.loop
                 if age > written { continue }
                 let cool = noteLook.cool * (exp(-age * 2.6) + 0.34 * exp(-age * 0.62)), hot = noteLook.hot * 0.8 * exp(-age * 5.5)
                 light[row + x] += SIMD4(look.color * min(2.4, cover[x]) * ((cool + hot) * u.live + u.rest), 0)
@@ -221,8 +274,8 @@ public struct StageDirector {
     }
 
     /// A melody is one line of light rather than separate notes, because that is how a voice moves.
-    private mutating func addLine(_ track: TrackState, at moment: Moment, radius: Float, height: Float, strength: Float) {
-        draw(melody(of: track), look: track.look, color: track.look.color, on: track.lane, written: Float(min(track.age, 1e4)), at: moment, radius: radius, height: height, strength: strength)
+    private mutating func addLine(_ track: TrackState, at moment: Moment, _ place: LanePlace, height: Float, strength: Float) {
+        draw(melody(of: track), color: track.look.color, on: track.lane, written: Float(min(track.age, 1e4)), at: moment, place, height: height, strength: strength)
     }
 
     private mutating func melody(of track: TrackState) -> Melody {
@@ -232,21 +285,21 @@ public struct StageDirector {
     }
 
     /// `shine` is how much of its light falls on the glass.
-    private mutating func draw(_ melody: Melody, look: LaneLook, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, radius: Float, height: Float, strength: Float, shine: Float = 1) {
+    private mutating func draw(_ melody: Melody, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, _ place: LanePlace, height: Float, strength: Float, shine: Float = 1) {
         let u = frame.uniforms, rest = 0.8 * u.rest + 0.025, count = Int(StagePathLength), row = frame.path.count
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
             let age = Float((moment.beat - beat).wrapped(to: Song.beats) / moment.beatsPerSecond), on = age > written ? 0 : melody.sung[index]
             frame.path.append(StagePathPoint(
-                height: look.height(of: Double(melody.pitch[index])),
+                height: place.height(of: Double(melody.pitch[index])),
                 light: on * (rest + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * u.live),
                 width: on, heat: on * 2.6 * exp(-age * 4.5) * u.live
             ))
         }
 
-        let phase = (moment.beat / Song.beats).wrapped(to: 1)
+        let phase = (moment.beat / Song.beats - needle).wrapped(to: 1)
         frame.lines.append(StageLine(
-            color: color, offset: radius - STAGE_RADIUS, height: height, radius: Lane.lead.noteLook.radius,
+            color: color, offset: place.offset, height: height, radius: place.radius(Lane.lead.noteLook.radius),
             gain: strength, phase: Float(phase), row: Float(row / count), sideways: 0
         ))
         let width = Int(StageLightWidth), first = lane.rawValue * width
@@ -319,25 +372,26 @@ public struct StageDirector {
 
     private mutating func addSinging(_ tracks: [TrackState], at moment: Moment, thump: Double) {
         guard let now = singing else { return }
-        let lane = now.singer.lane, look = now.look, radius = radius(of: look), height = -Float(thump) * 0.030 * (1.15 - radius), glow = Float(now.glow.value), snap = Float(now.snap.value)
+        let lane = now.singer.lane, look = now.look, place = timeline.place(look, on: lane, radius: radius(of: look)), height = dip(look, thump: thump), glow = Float(now.glow.value), snap = Float(now.snap.value)
         let own = tracks.first(where: now.isOn)
         if own == nil {
             let leaving = Float(tracks.first { $0.lane == lane }?.presence ?? 0)
-            frame.glass.append(StageGlass(offset: radius - STAGE_RADIUS, height: height, halfHeight: look.halfHeight, alpha: glow * (1 - leaving), lane: Float(lane.rawValue)))
+            frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: glow * (1 - leaving), lane: Float(lane.rawValue)))
         }
         // It becomes the melody where a melody is a line too. Elsewhere it makes way for the notes.
         var line = Melody(now.readings, octaves: now.octaves, start: now.singer.from, until: moment.beat, count: Int(StagePathLength)), strength = glow * Float(dim[lane.rawValue])
         if lane == .lead, let own { line.settle(onto: melody(of: own), by: snap) } else { strength *= 1 - snap }
+        if lane == .lead { strength *= 1 - 0.65 * timeline.openness(of: .lead) }
         let white = SIMD3<Float>(0.80, 0.84, 0.95), color = lane == .lead ? white + (look.color - white) * snap : white
-        draw(line, look: look, color: color, on: lane, written: .infinity, at: moment, radius: radius, height: height, strength: strength, shine: 0.35 + 0.65 * snap)
+        draw(line, color: color, on: lane, written: .infinity, at: moment, place, height: height, strength: strength, shine: 0.35 + 0.65 * snap)
     }
 
     /// A voice throws sparks for as long as it lasts, more of them the louder it is.
     private mutating func sparkle(_ input: StageInput, seconds: Double) {
         guard input.attention == .hum, let now = singing, let pitch = now.readings.last?.pitch else { return }
-        let level = Float(min(max(input.voice(), 0), 1)), look = now.look, radius = radius(of: look)
+        let level = Float(min(max(input.voice(), 0), 1)), look = now.look, place = timeline.place(look, on: now.singer.lane, radius: radius(of: look))
         guard sparks.count < StageFrame.maximumSparks, random.next(in: 0...1) < Float(seconds) * (8 + 50 * level) else { return }
-        let origin = frame.uniforms.ring * SIMD3(0, -radius, look.height(of: pitch + Double(now.octaves))) + frame.uniforms.lift, angle = random.next(in: 0...(2 * .pi)), speed = random.next(in: 0.02...0.12)
+        let origin = underNeedle(place, height: 0, up: place.height(of: pitch + Double(now.octaves))), angle = random.next(in: 0...(2 * .pi)), speed = random.next(in: 0.02...0.12)
         sparks.append(Spark(
             position: origin, velocity: [cos(angle) * speed, random.next(in: 0.10...(0.22 + 0.25 * level)), sin(angle) * speed],
             color: [0.80, 0.84, 0.95], size: random.next(in: 0.8...1.8), age: 0, life: random.next(in: 0.5...1.2)
@@ -351,8 +405,10 @@ public struct StageDirector {
         switch input.attention {
         case .music, .hum: (goal.radius, goal.glow) = (isEmpty ? 0.705 : 0.43, isEmpty ? 1 : 0)
         case .voice: (goal.radius, goal.glow) = (0.705, 1)
-        case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map { Double(radius(of: $0.look)) } ?? (isEmpty ? 0.705 : 0.43), 1, 1)
+        case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map { Double(timeline.place($0.look, on: $0, radius: radius(of: $0.look)).offset + STAGE_RADIUS) } ?? (isEmpty ? 0.705 : 0.43), 1, 1)
         }
+        // The timeline has no middle for a circle to be in. Only the light on a track goes along with it.
+        if input.view == .timeline, goal.comet == 0 || input.attention == .agent(nil) { goal.glow = 0 }
         voice.move(to: goal, over: seconds, isCalm: input.isCalm)
         guard voice.glow.value > 0.002 else { return }
 
@@ -402,11 +458,11 @@ public struct StageDirector {
         for track in tracks where !muted.contains(track.lane) && !track.track.mix.isMuted {
             let isNew = to - track.arrival < Song.beats
             guard isNew || track.lane == .arpeggiator || track.lane == .tambourine else { continue }
-            let look = track.look, (radius, height) = strip(track, thump: 0)
+            let look = track.look, place = place(track)
             for note in track.track.notes {
                 let since = (to - note.beat).wrapped(to: Song.beats)
                 guard since < to - from, to - since >= track.arrival - 0.001 else { continue }
-                let origin = frame.uniforms.ring * SIMD3(0, -radius, height + look.height(of: note)) + frame.uniforms.lift
+                let origin = underNeedle(place, height: 0, up: place.height(of: note))
                 for _ in 0..<(isNew ? 4 : note.velocity > 0.9 ? 2 : 1) where sparks.count < StageFrame.maximumSparks {
                     let angle = random.next(in: 0...(2 * .pi)), speed = random.next(in: 0.04...(isNew ? 0.24 : 0.14))
                     sparks.append(Spark(

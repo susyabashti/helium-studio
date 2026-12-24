@@ -6,6 +6,8 @@ public struct Arrangement: Hashable, Sendable {
         /// Beats since the song started. `to` is not included.
         public var from: Double
         public var to: Double
+        /// This is the part before it, corrected by hand, and not another idea.
+        public var isEdit = false
     }
 
     /// From `from` on, the song goes at this speed.
@@ -38,23 +40,20 @@ public struct Arrangement: Hashable, Sendable {
     }
 
     /// From `beat` on, play this song instead. Tracks that stay the same carry on untouched.
-    public mutating func change(to song: Song, at beat: Double) {
-        parts.removeAll { $0.from >= beat }
-        for lane in Lane.allCases {
-            let playing = parts.lastIndex { $0.lane == lane && $0.to >= beat }
-            if let playing {
-                if parts[playing].track == song.tracks[lane] {
-                    parts[playing].to = .infinity
-                    continue
-                }
-                parts[playing].to = beat
-            }
-            if let track = song.tracks[lane] {
-                parts.append(Part(lane: lane, track: track, from: beat, to: .infinity))
-            }
-        }
+    public mutating func change(to song: Song, at beat: Double, isEdit: Bool = false) {
+        for lane in Lane.allCases { change(lane, to: song.tracks[lane], at: beat, isEdit: isEdit) }
         paces.removeAll { $0.from >= beat }
         if paces.last?.tempo != song.tempo { paces.append(Pace(from: paces.isEmpty ? -.infinity : beat, tempo: song.tempo)) }
+    }
+
+    /// Changes a single track, and leaves the others to what they are doing.
+    public mutating func change(_ lane: Lane, to track: Track?, at beat: Double, isEdit: Bool = false) {
+        parts.removeAll { $0.lane == lane && $0.from >= beat }
+        if let playing = parts.lastIndex(where: { $0.lane == lane && $0.to >= beat }) {
+            if parts[playing].track == track { return parts[playing].to = .infinity }
+            parts[playing].to = beat
+        }
+        if let track { parts.append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit)) }
     }
 
     /// Forgets what can no longer be heard or seen, so a long evening doesn't slow the song down.
