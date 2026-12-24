@@ -1,12 +1,12 @@
 # Helium Studio
 
-A native Mac music studio that you play by talking and humming. Ask for disco chords and a track appears. Hum a line and it becomes a melody. The whole song is a ring of glass and neon light, and a projector can put it on your wall.
+A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. The whole song is a ring of glass and neon light, and a projector can put it on your wall.
 
 Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Gemini CLI and Cursor.
 
 ## Where it stands
 
-The first six steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, the timeline, and the projector. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. Press 3, and you can put the ring on your wall. Recording a voice is the next step in the [build order](docs/stack.md).
+All seven steps of the [build order](docs/stack.md) are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, the timeline, the projector, and vocals with plug-ins. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. Press 3, and you can put the ring on your wall.
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -38,6 +38,32 @@ Short commands work at once and without an agent: "mute the drums", "only the ba
 Click the waveform next to the microphone, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
+
+## Record your voice
+
+Click the microphone with a note, press ⇧⌘R, or say "record my voice". Helium counts you in and records for one time round the loop. When the loop comes round again, your voice is part of the song, as a white line on a ring of its own. Space stops early, and Esc forgets it.
+
+Then choose what it should be, or say it, such as "make my voice a choir":
+
+| Voice | What it does |
+| --- | --- |
+| Natural | You, as you sang it |
+| Tuned | Every note pulled onto the key, as in modern pop |
+| Helium | The same notes from a tiny throat |
+| Deep | A big, low voice |
+| High | A small, high voice |
+| Choir | Six people who sing the same |
+| Harmony | Two more voices, above and below, that follow the chords |
+| Robot | A machine that sings the chords of the song |
+| Whisper | All breath and no tone |
+
+The recording itself is never changed, so you can go back to **Natural** at any time. "Sing it again" replaces it, and "add a second voice" records another one next to it.
+
+If you wear headphones, the music plays on as it is. With speakers it steps back a little, and Helium takes what the microphone still hears of it out of the recording. Headphones sound better.
+
+## Use your plug-ins
+
+Open a track in the studio and click the plug next to its name. The menu lists the Audio Unit effects on your Mac, and each opens in its own window. You can also ask your agent for one by name. Plug-ins run outside of Helium, so one that crashes doesn't take your song with it.
 
 ## Edit it by hand
 
@@ -79,11 +105,12 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | ⇧⌘P | Put the ring on the projector, or take it off |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
+| ⇧⌘R | Record your voice. Space keeps what you have so far |
 | Esc | Never mind |
 | ⇧⌘T | Type instead of talking |
 | ⌘→ | Bring in all the tracks on the next bar |
 | ⌘R | Start over |
-| ⌘1 to ⌘7 | Mute a track, or bring it back |
+| ⌘1 to ⌘8 | Mute a track, or bring it back |
 | ⌘0 | Hear all tracks |
 | ⇧⌘S | Turn the sound off or on |
 | ⌘Z and ⇧⌘Z | Undo, and redo |
@@ -108,7 +135,7 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, with `-humOnLaunch YES` it takes the recording for a hum, and with `-singOnLaunch YES` for singing. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
 
 ## Try the design preview
 
