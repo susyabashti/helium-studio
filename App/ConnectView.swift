@@ -88,8 +88,12 @@ private struct Musicians: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(musician.name)
                 if case .blocked(let error) = readiness { trouble(error, musician) }
+                if isChosen, let refusal = conversation.refusal {
+                    Text(refusal).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
+            if case .ready = readiness, !conversation.choices.isEmpty { ChoiceMenu(conversation: conversation) }
             ZStack(alignment: .trailing) {
                 // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
                 RowButton(title: "Choose") {}.hidden()
@@ -132,6 +136,29 @@ private struct Musicians: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Tells which model plays and how long it thinks. The menu behind it has everything else the agent offers.
+private struct ChoiceMenu: View {
+    let conversation: Conversation
+
+    var body: some View {
+        let summary = Choice.summary(of: conversation.choices)
+        Menu {
+            ForEach(conversation.choices) { choice in
+                Picker(choice.name, selection: Binding { choice.chosen } set: { conversation.choose($0, for: choice.kind) }) {
+                    ForEach(choice.options) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            Text(summary).lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Model and thinking")
+        .accessibilityValue(summary)
     }
 }
 
