@@ -1,0 +1,136 @@
+import AppKit
+import HeliumSong
+import HeliumStage
+
+/// The keys that need no ⌘: tap Space to play or pause, hold it to talk, and what the open track does with the others.
+final class Keys {
+    private let studio: Studio
+    private let conversation: Conversation
+    private let editor: NoteEditor
+    private var monitor: Any?
+    private var observer: (any NSObjectProtocol)?
+    /// Space is down. After a moment that means talking.
+    private var press: (start: ContinuousClock.Instant, talk: Task<Void, Never>)?
+
+    /// A tap is over sooner than this.
+    private static let hold = Duration.milliseconds(150)
+    /// Somebody who holds it no longer than this and says nothing only tapped slowly.
+    private static let slowTap = Duration.milliseconds(350)
+
+    init(studio: Studio, conversation: Conversation, editor: NoteEditor) {
+        self.studio = studio
+        self.conversation = conversation
+        self.editor = editor
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self else { return event }
+            return self.handles(event) ? nil : event
+        }
+        // Another app gets the key when it is let go there.
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.release() }
+        }
+    }
+
+    private func handles(_ event: NSEvent) -> Bool {
+        switch (event.type, event.keyCode) {
+        case (.keyDown, 49):
+            if press != nil { return true }                                   // it repeats while it is held
+            guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]), !event.isARepeat, isOnStage(event) else { return false }
+            down()
+            return true
+        case (.keyUp, 49):
+            guard press != nil else { return false }
+            release()
+            return true
+        case (.keyDown, 53) where isOnStage(event):
+            if conversation.isListening {
+                conversation.dropWords()
+            } else if conversation.isWorking || conversation.singalong.isOn {
+                conversation.stopWorking()
+            } else {
+                return stepOut()
+            }
+            return true
+        case (.keyDown, _) where isOnStage(event):
+            return edits(event)
+        default:
+            return false
+        }
+    }
+
+    /// The arrows move the corner that was last taken hold of, by single points of the projector.
+    private func nudges(_ event: NSEvent, isFar: Bool) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]), let way = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)][Int(event.keyCode)] else { return false }
+        studio.projector.nudge(x: Double(way.0) * (isFar ? 10 : 1), y: Double(way.1) * (isFar ? 10 : 1))
+        return true
+    }
+
+    /// From a drag to the notes, from the notes to the track, and from the track to the timeline. Lets go of a corner, and
+    /// uncovers a display that the picture fills.
+    private func stepOut() -> Bool {
+        if studio.projector.held != nil {
+            studio.projector.held = nil
+            return true
+        }
+        if studio.projector.isOn, studio.projector.screen?.isStudio == true {
+            studio.projector.stop()
+            return true
+        }
+        guard studio.view == .studio, editor.lane != nil else { return false }
+        if editor.isDragging { editor.cancel() } else if !editor.selection.isEmpty { editor.select([]) } else { editor.open(nil) }
+        return true
+    }
+
+    private func edits(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift]), isFar = modifiers == .shift
+        if modifiers.isEmpty, let key = event.charactersIgnoringModifiers, let view: Studio.View = ["1": .stage, "2": .studio, "3": .projector][key] {
+            studio.view = view
+            return true
+        }
+        if studio.projector.held != nil, studio.view == .projector || studio.projector.showsCorners { return nudges(event, isFar: isFar) }
+        guard studio.view == .studio, let rows = editor.rows, editor.shown != nil else { return false }
+        if modifiers == .command, event.charactersIgnoringModifiers == "a" {
+            editor.selectAll()
+            return true
+        }
+        guard modifiers.isEmpty || isFar, !editor.selection.isEmpty else { return false }
+        switch event.keyCode {
+        case 51, 117: editor.remove(editor.selection)
+        case 123: editor.nudge(beats: isFar ? -Song.beatsPerBar : -NoteEditor.grid, rows: 0)
+        case 124: editor.nudge(beats: isFar ? Song.beatsPerBar : NoteEditor.grid, rows: 0)
+        case 125: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? -12 : -1)
+        case 126: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? 12 : 1)
+        default: return false
+        }
+        return true
+    }
+
+    /// Not while somebody types, and not behind a panel.
+    private func isOnStage(_ event: NSEvent) -> Bool {
+        guard let window = event.window, window.attachedSheet == nil, !window.isSheet else { return false }
+        return !(window.firstResponder is NSText)
+    }
+
+    private func down() {
+        press = (.now, Task {
+            try? await Task.sleep(for: Self.hold)
+            if !Task.isCancelled { conversation.talk() }
+        })
+    }
+
+    private func release() {
+        guard let press else { return }
+        self.press = nil
+        press.talk.cancel()
+        if conversation.singalong.isOn { return conversation.singalong.finish() }
+        let time = press.start.duration(to: .now)
+        if time < Self.hold {
+            conversation.isListening ? conversation.stopTalking() : studio.togglePlaying()
+        } else if time < Self.slowTap, conversation.words.isEmpty {
+            conversation.dropWords()
+            studio.togglePlaying()
+        } else {
+            conversation.stopTalking()
+        }
+    }
+}

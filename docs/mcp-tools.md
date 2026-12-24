@@ -1,43 +1,94 @@
 # MCP tools
 
-Status: draft. Argument names will settle when the server is built and tested with real agents.
-
-## Rules every tool follows
-
-- Time is counted in beats from the start of the loop, so nothing depends on the tempo.
-- Pitch is a note name such as `D4`, or a MIDI number.
-- A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
-- Changes start on the next bar, so an edit never breaks the beat.
-- Each answer says what changed and when it will be heard. The agent does not have to read the whole song again.
-- An error says how to fix the call. For example: "There is no track called keys. The tracks are drums, bass and chords."
-
-## Tools
-
-| Tool | Arguments | What it does |
-| --- | --- | --- |
-| `session_get` | `detail`: `summary` or `notes` | Reads the tempo, key, chords, tracks and list of steps |
-| `track_add` | `name`, `instrument`, optional `notes` | Adds a track with an instrument |
-| `track_update` | `track`, optional `instrument`, optional `settings` | Changes a track's instrument or its settings |
-| `track_remove` | `track` | Takes a track out |
-| `chords_set` | `chords`: a list of `name` and `beats` | Sets the chords and how long each one lasts |
-| `notes_write` | `track`, `notes`: a list of `beat`, `length`, `pitch` and `velocity`, `mode`: `replace` or `add` | Writes or replaces the notes in a track |
-| `effect_add` | `track`, `effect`, optional `settings` | Adds an effect to a track |
-| `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
-| `tempo_set` | `bpm` | Changes the speed |
-| `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next spoken sentence and returns it |
-| `hum_get` | `feel`: `tight`, `natural` or `loose` | Returns the last hummed line as notes |
-| `stage_set` | optional `view`, `brightness`, `motion` | Changes the view, the look or the projector |
-| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
-
-`voice_next` is for people who talk to their agent in its own window. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again.
+These are the tools an agent plays Helium Studio with. The texts that agents read are in [Tools.swift](../Packages/HeliumKit/Sources/HeliumAgent/Tools.swift).
 
 ## Adding Helium to an agent
 
-The app will show the line to paste for each agent.
+Helium starts Claude, Codex or Gemini CLI by itself and hands it these tools, so there is nothing to add for talking to Helium. This is for using Helium from an agent that runs somewhere else.
+
+Choose **Agent > Choose an Agent > Use another agent** in the app. The Claude app and Cursor are added with a click, and both ask you to confirm. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
 
 ```sh
 HELIUM="/Applications/Helium Studio.app/Contents/Helpers/helium-mcp"
 claude mcp add --scope user helium -- "$HELIUM"
 codex mcp add helium -- "$HELIUM"
-gemini mcp add helium "$HELIUM"
+gemini mcp add --scope user helium "$HELIUM"
 ```
+
+Any other agent needs only the path of the helper. If you move the app later, add it again, because the path is then a different one.
+
+## Rules every tool follows
+
+- The song is a loop of four bars. Time is counted in beats from 0 up to 16, so nothing depends on the tempo.
+- A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
+- A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
+- A change starts on the next bar, so it never breaks the beat. The first change to a song also starts it playing.
+- Each answer says what changed and when it will be heard. The agent does not have to read the whole song again.
+- An error says how to fix the call. For example: "There is no track called keys. The tracks are Drums, Bass and Chords."
+- Tools that change the song take an optional `caption`, a few words that appear under the ring when the change is heard.
+
+## Tools
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `session_get` | optional `detail`: `summary` or `notes`, optional `track` | Reads the tempo, chords, tracks and list of steps |
+| `session_new` | `title`, optional `bpm` | Starts an empty song. The one that was open is kept |
+| `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `level`, `pan`, `effects` | Adds a track, up to seven |
+| `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
+| `track_remove` | `track` | Takes a track out |
+| `chords_set` | `chords`: a list of `name` and `beats`, optional `track` | Sets the chords and plays them |
+| `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every` | Writes the notes of a track, or of a part of it |
+| `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
+| `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
+| `tempo_set` | `bpm` | Changes the speed |
+| `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
+| `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `project` puts the ring on a second screen or takes it off. It changes nothing in the song |
+| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
+| `vocals_record` | optional `track` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
+| `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
+| `plugins_find` | optional `search` | Lists the Audio Unit effects on this Mac |
+| `plugin_set` | `track`, `plugin`, optional `parameters`, `search`, `on`, `remove` | Puts a plug-in on a track, sets its parameters, switches it off or takes it away. With only the track and the plug-in, it lists the parameters |
+| `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
+| `hum_get` | optional `listen`, `track`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
+
+`voice_next` is for agents that run somewhere else. While one of them waits in it, what you say goes there instead of to the agent that Helium started. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again. The agent that Helium starts doesn't get this tool, because it is handed every sentence.
+
+`hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
+
+`vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
+
+## Notes
+
+The less an agent has to write, the sooner you hear it. So an entry in `notes` can be one of two things.
+
+For drums and chords, it has beats and pitches. All of the pitches play together at each of the beats, and `repeat_every` repeats the entry through the loop.
+
+```json
+{
+  "track": "Drums",
+  "notes": [
+    { "pitches": ["kick"], "beats": [0], "repeat_every": 1 },
+    { "pitches": ["clap"], "beats": [1], "repeat_every": 2, "velocity": 0.7 },
+    { "pitches": ["open hat"], "beats": [0.5], "repeat_every": 1, "velocity": 0.5 }
+  ]
+}
+```
+
+For melodies and bass lines, it has a line: one pitch for each step of a grid, `"."` for a rest and `"-"` to hold the note before it. This is a bar of eighth notes with a held note, a rest and an accent on every beat:
+
+```json
+{
+  "track": "Lead",
+  "notes": [
+    { "line": ["A4", "-", "C5", "D5", ".", "C5", "A4", "G4"], "grid": 0.5, "velocities": [0.9, 0.6] }
+  ]
+}
+```
+
+## How a call reaches the app
+
+The agent starts `helium-mcp`, a small program inside the app, and talks MCP to it over standard input and output. The helper answers what the tools are by itself, so starting an agent does not open Helium. The first call that needs the song opens the app if it is closed.
+
+Calls that an agent sends together are carried out in the order it wrote them.
+
+The helper hands each call to the app through a socket in your own Library folder that only your account can use. Nothing listens on the network. Each call has a connection of its own, so you can close and open the app while the agent keeps running.

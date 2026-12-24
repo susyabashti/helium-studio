@@ -1,0 +1,263 @@
+import Foundation
+import HeliumAgent
+
+/// The agent Helium started. It gets one sentence at a time, and Helium's tools to answer it with.
+///
+/// The Agent Client Protocol is in here and nowhere else.
+public actor Partner {
+    /// What it does while it works on a sentence.
+    public enum Event: Equatable, Sendable {
+        /// It is about to use one of Helium's tools, on this track if the tool has one.
+        case reaches(tool: String, track: String?)
+        /// More of what it says.
+        case says(String)
+    }
+
+    public struct Reply: Equatable, Sendable {
+        public var text: String
+        /// It was told to stop, or gave up.
+        public var isComplete: Bool
+    }
+
+    public enum Failure: LocalizedError, Equatable {
+        case needsSignIn
+        case tooOld
+
+        public var errorDescription: String? {
+            switch self {
+            case .needsSignIn: "It needs you to sign in first."
+            case .tooOld: "It speaks another version of the protocol."
+            }
+        }
+    }
+
+    /// How to reach Helium's tools.
+    public struct Tools: Sendable {
+        var helper: String
+        var environment: [String: String]
+
+        /// `environment` is for the helper, on top of what tells it that this agent is ours.
+        public init(helper: String, environment: [String: String] = [:]) {
+            self.helper = helper
+            self.environment = environment.merging([HeliumAgent.Tools.partnerVariable: "1"]) { $1 }
+        }
+    }
+
+    private let wire: Wire
+    private let tools: Tools
+    private let folder: URL
+    private let ears: Ears
+    private var session: Session?
+
+    private struct Session {
+        var id: String
+        /// Goes in front of the first sentence when the agent has no other place for it.
+        var briefing: String?
+    }
+
+    /// Starts the program. It works in `folder`, which should be empty: a song is all it has to work on.
+    public init(_ command: Command, tools: Tools, folder: URL, onEvent: @escaping @Sendable (Event) -> Void) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.tools = tools
+        self.folder = folder
+        let ears = Ears(onEvent: onEvent)
+        self.ears = ears
+        var command = command
+        command.folder = folder
+        wire = try Wire(command) { try await ears.hear($0, $1) }
+    }
+
+    /// Gets it ready to be asked. Takes a few seconds the first time, so it is best done before anybody speaks.
+    public func getReady() async throws { _ = try await open() }
+
+    /// Hands it a sentence, and returns when it is done with it. `song` is what it should know about the song by now.
+    public func ask(_ sentence: String, song: String) async throws -> Reply {
+        let session = try await open()
+        self.session?.briefing = nil
+        await ears.start()
+        let words = [session.briefing, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
+        let answer: JSON
+        do {
+            answer = try await wire.ask("session/prompt", [
+                "sessionId": .text(session.id),
+                "prompt": .list(words.map { ["type": "text", "text": .text($0)] }),
+            ])
+        } catch let refused as Wire.Refused where refused.code == -32000 {
+            throw Failure.needsSignIn
+        }
+        return Reply(text: await ears.said, isComplete: answer["stopReason"]?.text == "end_turn")
+    }
+
+    /// Tells it to drop what it is doing. `ask` returns soon after.
+    public func cancel() async {
+        guard let session else { return }
+        await wire.tell("session/cancel", ["sessionId": .text(session.id)])
+    }
+
+    public func stop() async { await wire.stop() }
+
+    // MARK: - Starting
+
+    private var opening: Task<Session, any Error>?
+
+    private func open() async throws -> Session {
+        if let session { return session }
+        let task = opening ?? Task { try await newSession() }
+        opening = task
+        defer { opening = nil }
+        let session = try await task.value
+        if self.session == nil { self.session = session }
+        return self.session ?? session
+    }
+
+    /// What it said it can do.
+    private var capabilities: JSON?
+
+    private func greet() async throws -> JSON {
+        if let capabilities { return capabilities }                           // a second try, after signing in
+        let hello = try await wire.ask("initialize", [
+            "protocolVersion": 1,
+            "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false],
+            "clientInfo": ["name": "helium-studio", "title": "Helium Studio", "version": "1"],
+        ])
+        guard hello["protocolVersion"]?.number == 1 else { throw Failure.tooOld }
+        let capabilities = hello["agentCapabilities"] ?? [:]
+        self.capabilities = capabilities
+        return capabilities
+    }
+
+    private func newSession() async throws -> Session {
+        let capabilities = try await greet()
+        // Some only notice at the first sentence, so it is better to ask.
+        if capabilities["auth"]?["status"] != nil, try await wire.ask("auth/status", [:])["state"]?.text == "unauthenticated" { throw Failure.needsSignIn }
+
+        var request: [String: JSON] = [
+            "cwd": .text(folder.path),
+            "mcpServers": [[
+                "name": "helium", "command": .text(tools.helper), "args": [],
+                "env": .list(tools.environment.sorted { $0.key < $1.key }.map { ["name": .text($0.key), "value": .text($0.value)] }),
+            ]],
+            "_meta": Self.onlyMusic,
+        ]
+        let canBeBriefed = capabilities["sessionCapabilities"]?["systemPrompt"] != nil
+        if canBeBriefed { request["systemPrompt"] = ["mode": "append", "content": [["type": "text", "text": .text(Self.briefing)]]] }
+
+        let answer: JSON
+        do {
+            answer = try await wire.ask("session/new", .object(request))
+        } catch let refused as Wire.Refused where refused.code == -32000 {
+            throw Failure.needsSignIn
+        }
+        guard let id = answer["sessionId"]?.text else { throw Failure.tooOld }
+        await thinkLess(id, answer["configOptions"]?.list ?? [])
+        return Session(id: id, briefing: canBeBriefed ? nil : Self.briefing)
+    }
+
+    /// People wait for the music, and a change to a song doesn't take deep thought.
+    private func thinkLess(_ session: String, _ options: [JSON]) async {
+        guard let option = options.first(where: { $0["category"]?.text == "thought_level" }), let id = option["id"] else { return }
+        let choices = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
+        guard choices.contains("low"), option["currentValue"]?.text != "low" else { return }
+        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": "low"])
+    }
+
+    /// What the two best-known agents need to hear, each in its own words, to leave files, commands and the web alone.
+    /// The rest find out when they ask for permission.
+    private static let onlyMusic: JSON = [
+        "claudeCode": ["options": ["tools": [], "allowedTools": ["mcp__helium"], "strictMcpConfig": true, "settingSources": ["user"], "persistSession": false]],
+        "codex": ["ephemeral": true],
+    ]
+
+    static let briefing = """
+        You are the musician inside Helium Studio, a live music studio on this person's Mac. They talk to you while the music \
+        plays, and everyone in the room hears what you do. The helium tools are your instrument. There are no files to read and \
+        nothing to look up.
+
+        - Each message starts with the song as it is now, so you don't have to read it. Ask for notes only when you need them.
+        - The sentence after it was spoken and turned into text, so a word may be wrong. "Base" is the bass, "cords" are chords. \
+        Go with what makes sense in a studio.
+        - Make the change right away. Don't ask back and don't announce it. When a request is vague, choose what sounds good.
+        - When they want to sing or hum a line, call hum_get with listen set to true at once. It counts them in.
+        - Do what was asked and nothing else.
+        - Then say what you did in at most eight words, without Markdown. It is shown on one line. If you were asked a question, \
+        answer it in one short sentence.
+        """
+}
+
+/// Listens to the agent.
+private actor Ears {
+    private let onEvent: @Sendable (Partner.Event) -> Void
+    private var tools: [String: (name: String, track: String?)] = [:]
+    private(set) var said = ""
+
+    init(onEvent: @escaping @Sendable (Partner.Event) -> Void) { self.onEvent = onEvent }
+
+    func start() {
+        said = ""
+        tools = [:]
+    }
+
+    func hear(_ method: String, _ params: JSON) throws -> JSON {
+        switch method {
+        case "session/update":
+            if let update = params["update"] { take(update) }
+            return [:]
+        case "session/request_permission":
+            return ["outcome": answer(params)]
+        default:
+            throw Wire.Refused.unknown(method)                               // it was told that there are no files and no terminal
+        }
+    }
+
+    private func take(_ update: JSON) {
+        switch update["sessionUpdate"]?.text {
+        case "agent_message_chunk":
+            guard let text = update["content"]?["text"]?.text else { return }
+            said += text
+            onEvent(.says(said))
+        case "tool_call", "tool_call_update":
+            note(update)
+        default:
+            break
+        }
+    }
+
+    /// A call is announced first, and what it is called with may follow later.
+    private func note(_ call: JSON) {
+        guard let id = call["toolCallId"]?.text else { return }
+        let known = tools[id]
+        guard let name = Self.tool(call) ?? known?.name else { return }
+        // Text before a tool call is a plan, not an answer.
+        if known == nil { said = "" }
+        let input = call["rawInput"], track = (input?["track"] ?? input?["arguments"]?["track"])?.text ?? known?.track
+        guard known == nil || known?.track != track else { return }
+        tools[id] = (name, track)
+        onEvent(.reaches(tool: name, track: track))
+    }
+
+    /// Which of Helium's tools this is, if it is one of them. Agents write it as `mcp__helium__track_add`,
+    /// `helium/track_add`, `track_add (helium MCP Server)` and so on.
+    private static func tool(_ call: JSON) -> String? {
+        let input = call["rawInput"]
+        let names = [call["name"]?.text, call["_meta"]?["claudeCode"]?["toolName"]?.text, call["title"]?.text, input?["tool"]?.text].compactMap(\.self)
+        let isOurs = names.contains { $0.lowercased().contains("helium") } || input?["server"]?.text == "helium"
+        guard isOurs else { return nil }
+        for name in names {
+            let words = Set(name.split { !$0.isLetter && $0 != "_" }.flatMap { word in [String(word)] + word.components(separatedBy: "__") })
+            if let tool = HeliumAgent.Tools.all.first(where: { words.contains($0.name) }) { return tool.name }
+        }
+        return nil
+    }
+
+    /// Helium's own tools may always be used. Everything else has nothing to do with the song.
+    private func answer(_ params: JSON) -> JSON {
+        let call = params["toolCall"] ?? [:], isOurs = Self.tool(call) != nil || call["toolCallId"]?.text.flatMap { tools[$0] } != nil
+        let options = params["options"]?.list ?? []
+        for kind in isOurs ? ["allow_always", "allow_once"] : ["reject_once", "reject_always"] {
+            if let option = options.first(where: { $0["kind"]?.text == kind }), let id = option["optionId"] {
+                return ["outcome": "selected", "optionId": id]
+            }
+        }
+        return ["outcome": "cancelled"]
+    }
+}

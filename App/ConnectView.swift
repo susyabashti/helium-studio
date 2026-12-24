@@ -1,0 +1,229 @@
+import HeliumTalk
+import SwiftUI
+
+/// Who plays what the person asks for.
+struct ConnectView: View {
+    let conversation: Conversation
+
+    @Environment(\.dismiss) private var dismiss
+    /// Showing how to add Helium to an agent that runs somewhere else.
+    @State private var isElsewhere = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                Text(isElsewhere ? "Play Helium from another agent" : "Choose who plays with you")
+                    .font(.title2.weight(.semibold))
+                Text(isElsewhere ? "Add it once. Then ask for music there, in your own words." : "Helium starts it for you, on your own account.")
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding([.horizontal, .top], 28)
+
+            if !Agent.isHelperStaying {
+                Text("Move Helium Studio to your Applications folder first, and open it from there. Your agent will look for it in the same place every time.")
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(36)
+            } else if isElsewhere {
+                Elsewhere(conversation: conversation)
+            } else {
+                Musicians(conversation: conversation)
+            }
+
+            HStack(spacing: 12) {
+                Button(isElsewhere ? "Back" : "Use another agent…") { isElsewhere.toggle() }
+                    .buttonStyle(.link)
+                Spacer()
+                Button { dismiss() } label: { Text("Done").frame(width: ButtonWidth.value) }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 440)
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// One width for every button, so that they line up and stay in place when the word changes.
+private enum ButtonWidth { static let value: CGFloat = 60 }
+
+private struct RowButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Text(title).frame(width: ButtonWidth.value) }
+    }
+}
+
+// MARK: - The agents that Helium starts
+
+private struct Musicians: View {
+    let conversation: Conversation
+
+    @Environment(\.openURL) private var openURL
+    /// The ones on this Mac. Nil until it is known.
+    @State private var found: [Musician]?
+    @State private var hasCopied = false
+
+    var body: some View {
+        Form {
+            Section { ForEach(Musician.all, content: row) }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+        .task { found = await conversation.findMusicians() }
+    }
+
+    private func row(_ musician: Musician) -> some View {
+        let isChosen = conversation.musician == musician, readiness = isChosen ? conversation.readiness[musician.id] : nil
+        return HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(musician.name)
+                if case .blocked(let error) = readiness { trouble(error, musician) }
+            }
+            Spacer()
+            switch readiness {
+            case .working: ProgressView().controlSize(.small)
+            case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
+            case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
+            case nil:
+                if let found, !found.contains(musician) {
+                    RowButton(title: "Get") { openURL(musician.website) }
+                        .accessibilityLabel("Get \(musician.name)")
+                } else {
+                    RowButton(title: "Choose") { conversation.choose(musician) }
+                        .disabled(found == nil)
+                        .accessibilityLabel("Choose \(musician.name)")
+                }
+            }
+        }
+        .padding(.vertical, -2)
+    }
+
+    /// What keeps it from playing, and what to do about it.
+    @ViewBuilder private func trouble(_ error: any Error, _ musician: Musician) -> some View {
+        Group {
+            if case Partner.Failure.needsSignIn = error {
+                Text("Sign in once. Paste this line in Terminal:")
+                HStack(spacing: 6) {
+                    Text(musician.signIn).font(.callout.monospaced()).foregroundStyle(.primary).textSelection(.enabled)
+                    Button(hasCopied ? "Copied" : "Copy") {
+                        Clipboard.copy(musician.signIn)
+                        hasCopied = true
+                    }
+                    .buttonStyle(.link)
+                }
+            } else {
+                Text(error.localizedDescription)
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Agents that people start themselves
+
+private struct Elsewhere: View {
+    let conversation: Conversation
+
+    @Environment(\.openURL) private var openURL
+    @State private var copied: Agent?
+    @State private var failure: String?
+
+    var body: some View {
+        Form {
+            if !Agent.apps.isEmpty {
+                Section("Apps") { ForEach(Agent.apps, content: row) }
+            }
+            Section {
+                ForEach(Agent.terminal, content: row)
+            } header: {
+                Text("Terminal")
+            } footer: {
+                Text("Copy the line for your agent, and paste it in Terminal.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                row(.other)
+            } footer: {
+                Text("Copy the settings into your agent’s list of MCP servers.")
+                    .foregroundStyle(.secondary)
+            }
+            Section { status }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Not a LabeledContent, which measures its row from the text at the top but from the button at the bottom.
+    private func row(_ agent: Agent) -> some View {
+        HStack {
+            Text(agent.rawValue)
+            Spacer()
+            switch agent.way {
+            case .copy(let text):
+                RowButton(title: copied == agent ? "Copied" : "Copy") { copy(text, for: agent) }
+                    .help(text)
+                    .accessibilityLabel("Copy for \(agent.rawValue)")
+            case .open(let link):
+                RowButton(title: "Add") { openURL(link) }
+                    .accessibilityLabel("Add to \(agent.rawValue)")
+            case .claudeApp:
+                RowButton(title: "Add", action: addToClaude)
+                    .accessibilityLabel("Add to \(agent.rawValue)")
+            }
+        }
+        .padding(.vertical, -2)
+    }
+
+    @ViewBuilder private var status: some View {
+        if let failure = failure ?? conversation.agentFailure {
+            Label(failure, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let agent = conversation.agent {
+            Label {
+                Text("\(agent) is connected")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+        } else {
+            Text("No agent connected yet")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func copy(_ text: String, for agent: Agent) {
+        Clipboard.copy(text)
+        copied = agent
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if copied == agent { copied = nil }
+        }
+    }
+
+    private func addToClaude() {
+        Task {
+            do {
+                try await ClaudeApp.add(helper: Agent.helper)
+                failure = nil
+            } catch {
+                failure = "Helium could not be added to Claude. \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+private enum Clipboard {
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        AccessibilityNotification.Announcement("Copied").post()
+    }
+}

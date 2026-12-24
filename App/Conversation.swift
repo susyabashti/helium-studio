@@ -1,0 +1,447 @@
+import Foundation
+import HeliumAgent
+import HeliumSong
+import HeliumStage
+import HeliumTalk
+import Observation
+
+/// What the person says, and who answers with music.
+@MainActor @Observable
+final class Conversation {
+    private let studio: Studio
+
+    init(with studio: Studio) {
+        self.studio = studio
+        singalong = Singalong(in: studio, with: ear)
+        let settings = Studio.settings
+        musician = Musician.all.first { $0.id == settings.string(forKey: "musician") }
+        hasTalked = settings.bool(forKey: "hasTalked")
+        listenForAgents()
+        // Both take a moment, and nobody should have to wait for them in the middle of a song.
+        if ear.isAllowed == true { Task { try? await ear.getReady() } }
+        if let musician { getReady(musician) }
+        for (key, start) in [("talkOnLaunch", { self.talk(untilQuiet: true) }), ("humOnLaunch", { self.hum() }), ("singOnLaunch", { self.sing() })] where UserDefaults.standard.bool(forKey: key) {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                start()
+            }
+        }
+    }
+
+    // MARK: - What to show
+
+    /// What is being said, as far as it is understood.
+    private(set) var words = ""
+    private(set) var isListening = false
+    /// Takes the place of the caption for as long as it matters.
+    private(set) var notice: String?
+    /// The track the agent has its hands on.
+    private var lane: Lane?
+
+    var attention: StageInput.Attention { isListening ? .voice : singalong.isOn ? .hum : isWorking ? .agent(lane) : .music }
+    /// There is a field to write in, for a room that is too loud or too quiet to talk.
+    var isTyping = false
+    /// Nothing is going on, so the controls may step aside.
+    var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil }
+    /// The agent is working on something the person said.
+    var isWorking: Bool { sentence != nil }
+
+    private var noticeEnd: Task<Void, Never>?
+
+    /// Shows a notice, for good or for as long as it takes to read it.
+    private func show(_ text: String?, briefly: Bool = false) {
+        noticeEnd?.cancel()
+        notice = text
+        guard briefly, let text else { return }
+        noticeEnd = Task {
+            try? await Task.sleep(for: .seconds(2.5 + Double(text.count) * 0.05))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    // MARK: - Talking
+
+    /// The person has talked to Helium before, so they know how.
+    private(set) var hasTalked: Bool
+
+    let ear = Ear(UserDefaults.standard.string(forKey: "microphone").map { .file(URL(filePath: $0)) } ?? .microphone)
+    private var listening: (task: Task<Void, Never>, isDone: Flag)?
+
+    /// Listens until `stopTalking`, or until the person has been quiet for a moment.
+    func talk(untilQuiet: Bool = false) {
+        guard listening == nil, !singalong.isOn else { return }
+        guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
+
+        let isDone = Flag()
+        words = ""
+        isListening = true
+        show(nil)
+        studio.stepBack(true)
+        listening = (Task {
+            do {
+                let end: Ear.End = untilQuiet ? .quiet { isDone.isSet } : .when { isDone.isSet }
+                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: studio.session.song)) { words in
+                    Task { @MainActor in if !isDone.isDropped { self.words = words } }
+                }
+                guard !isDone.isDropped else { return }
+                studio.stepBack(false)
+                words = sentence
+                if !sentence.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }                  // to see it was understood
+                endListening(isDone)
+                say(sentence)
+            } catch {
+                guard !isDone.isDropped else { return }
+                endListening(isDone)
+                show(error.localizedDescription, briefly: true)
+            }
+        }, isDone)
+    }
+
+    /// The first time, macOS asks the person, and may have to fetch their language.
+    private func getReadyToListen() {
+        guard notice == nil else { return }
+        Task {
+            guard await ear.askToListen() else { return show("Allow the microphone in System Settings", briefly: true) }
+            show("Getting ready to listen")
+            do {
+                try await ear.getReady()
+                show("Hold Space and say what to play", briefly: true)
+            } catch {
+                show(error.localizedDescription, briefly: true)
+            }
+        }
+    }
+
+    func stopTalking() { listening?.isDone.set() }
+
+    /// Forgets what is being said.
+    func dropWords() {
+        guard let (task, isDone) = listening else { return }
+        isDone.drop()
+        task.cancel()
+        endListening(isDone)
+    }
+
+    private func endListening(_ isDone: Flag) {
+        guard listening?.isDone === isDone else { return }
+        listening = nil
+        isListening = false
+        studio.stepBack(false)
+    }
+
+    // MARK: - Humming and singing
+
+    let singalong: Singalong
+
+    /// Counts the person in and turns what they hum into a track.
+    func hum(for track: String? = nil, said words: String? = nil) { sing { try await $0.hum(for: track, said: words) } }
+
+    /// Counts the person in and records them.
+    func sing(on track: String? = nil, isAnother: Bool = false, said words: String? = nil) { sing { try await $0.sing(on: track, isAnother: isAnother, said: words) } }
+
+    /// For a button: starts it, or ends it early.
+    func toggle(_ kind: Singalong.Kind) {
+        guard !singalong.isOn else { return singalong.finish() }
+        switch kind { case .hum: hum(); case .sing: sing() }
+    }
+
+    private func sing(_ song: @escaping (Singalong) async throws -> Step) {
+        dropWords()
+        Task {
+            do { _ = try await song(singalong) } catch Singalong.Failure.dropped {} catch { show(error.localizedDescription, briefly: true) }
+        }
+    }
+
+    // MARK: - What was said
+
+    /// Said, or typed. Short commands are carried out at once, and everything else is for the agent.
+    func say(_ sentence: String) {
+        let sentence = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sentence.isEmpty else { return }
+        if !hasTalked {
+            hasTalked = true
+            Studio.settings.set(true, forKey: "hasTalked")
+        }
+        switch Phrases.order(for: sentence, in: studio.session) {
+        case .neverMind:
+            stopWorking()
+        case .hum(let track):
+            hum(for: track, said: sentence)
+        case .sing(let track, let isAnother):
+            sing(on: track, isAnother: isAnother, said: sentence)
+        case .use(let tool, let arguments):
+            studio.saying = sentence
+            let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
+            studio.saying = nil
+            if answer.isError, tool == "stage_set" {
+                show("Connect a projector first", briefly: true)
+            } else if answer.isError {
+                hand(over: sentence)
+            }
+        case nil:
+            hand(over: sentence)
+        }
+    }
+
+    // MARK: - The agent that Helium starts
+
+    /// The one the person chose.
+    private(set) var musician: Musician?
+    enum Readiness {
+        case working, ready
+        case blocked(any Error)
+    }
+
+    private(set) var readiness: [Musician.ID: Readiness] = [:]
+    /// Somebody has to be chosen before the music can go on.
+    var isChoosing = false
+
+    private var workshop: Task<Workshop, Never>?
+    private var partner: Task<Partner, any Error>?
+    /// What the agent is working on, and what comes after it.
+    private var sentence: String?
+    private var queue: [(sentence: String, isSecondTry: Bool)] = []
+    private var work: Task<Void, Never>?
+
+    /// Which agents are on this Mac.
+    func findMusicians() async -> [Musician] {
+        let workshop = await openWorkshop()
+        return Musician.all.filter(workshop.has)
+    }
+
+    func choose(_ musician: Musician) {
+        if self.musician != musician {
+            leave()
+            self.musician = musician
+            Studio.settings.set(musician.id, forKey: "musician")
+        }
+        getReady(musician)
+    }
+
+    /// Starts the agent, so that it is there by the time somebody speaks.
+    private func getReady(_ musician: Musician) {
+        guard partner == nil else { return playNext() }
+        readiness[musician.id] = .working
+        let starting = Task(priority: .userInitiated) { try await start(musician) }
+        partner = starting
+        Task {
+            do {
+                _ = try await starting.value
+                guard partner == starting else { return }
+                readiness[musician.id] = .ready
+                Studio.settings.set(true, forKey: "hasMetAgent")
+                if !queue.isEmpty { isChoosing = false }
+                playNext()
+            } catch {
+                guard partner == starting else { return }
+                partner = nil
+                readiness[musician.id] = .blocked(error)
+                workshop = nil                                               // whatever is missing may be there next time
+                if !queue.isEmpty { needSomebody() }
+            }
+        }
+    }
+
+    private func start(_ musician: Musician) async throws -> Partner {
+        let command = try await openWorkshop().prepare(musician)
+        let home = ProcessInfo.processInfo.environment["HELIUM_HOME"].map { ["HELIUM_HOME": $0] } ?? [:]
+        let partner = try Partner(command, tools: .init(helper: Agent.helper, environment: home), folder: Songbook.home.appending(path: "Agents/Stage")) { [weak self] event in
+            Task { @MainActor in self?.follow(event) }
+        }
+        do { try await partner.getReady() } catch {
+            await partner.stop()
+            throw error
+        }
+        return partner
+    }
+
+    private func openWorkshop() async -> Workshop {
+        let opening = workshop ?? Task { await Workshop.open() }
+        workshop = opening
+        return await opening.value
+    }
+
+    /// Ends the agent's program.
+    @discardableResult
+    private func leave() -> Task<Void, Never> {
+        let leaving = partner
+        partner = nil
+        leaving?.cancel()
+        show(nil)
+        return Task { if let partner = try? await leaving?.value { await partner.stop() } }
+    }
+
+    private func needSomebody() {
+        show(nil)
+        isChoosing = true
+    }
+
+    /// The panel was closed. Without an agent, there is nobody to ask.
+    func doneChoosing() {
+        if partner == nil { queue = [] }
+    }
+
+    private func hand(over sentence: String) {
+        if hasListener { return tellListener(sentence) }
+        queue.append((sentence, false))
+        guard let musician else { return needSomebody() }
+        getReady(musician)
+        if case .working = readiness[musician.id], work == nil { show("Getting \(musician.name) ready") }
+    }
+
+    /// Takes the sentences one by one, in the order they were said.
+    private func playNext() {
+        guard work == nil, !queue.isEmpty, let musician, let partner, case .ready = readiness[musician.id] else { return }
+        work = Task {
+            while !queue.isEmpty, self.partner == partner {
+                let next = queue.removeFirst()
+                await play(next.sentence, isSecondTry: next.isSecondTry, musician, partner)
+            }
+            work = nil
+            playNext()
+        }
+    }
+
+    private func play(_ sentence: String, isSecondTry: Bool, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
+        self.sentence = sentence
+        lane = nil
+        show("\(musician.name) is on it")
+        defer {
+            self.sentence = nil
+            lane = nil
+        }
+        let steps = studio.session.steps
+        do {
+            let reply = try await starting.value.ask(sentence, song: summary(for: sentence))
+            // What changed is in the caption already. An answer to a question is not.
+            let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
+            show(studio.session.steps == steps && reply.isComplete && !text.isEmpty ? text : nil, briefly: true)
+        } catch {
+            guard partner == starting else { return }
+            partner = nil
+            Task { await (try? starting.value)?.stop() }
+            if case Partner.Failure.needsSignIn = error {
+                readiness[musician.id] = .blocked(error)
+                queue.insert((sentence, false), at: 0)
+                needSomebody()
+            } else if !isSecondTry, studio.session.steps == steps {
+                queue.insert((sentence, true), at: 0)                         // it may have ended long ago, unnoticed
+                getReady(musician)
+            } else {
+                show("\(musician.name) stopped. \(error.localizedDescription)", briefly: true)
+            }
+        }
+    }
+
+    /// The song, with the notes of the tracks that the sentence is about. It saves the agent from asking.
+    private func summary(for sentence: String) -> String {
+        let tracks = Phrases.tracks(in: sentence, of: studio.session.song)
+        let notes = tracks.map { Tools.run(ToolCall(tool: "session_get", ["track": .text($0.name)]), on: studio).text }
+        return ([Tools.run(ToolCall(tool: "session_get", [:]), on: studio).text] + notes).joined(separator: "\n\n")
+    }
+
+    private func follow(_ event: Partner.Event) {
+        let song = studio.session.song
+        guard isWorking, case .reaches(_, let name?) = event, let track = Phrases.find(name, in: song) else { return }
+        lane = Lane.allCases.first { song.tracks[$0]?.name == track.name }
+    }
+
+    /// Never mind.
+    func stopWorking() {
+        singalong.drop()
+        queue = []
+        show(nil)
+        guard isWorking, let partner else { return }
+        Task { await (try? partner.value)?.cancel() }
+    }
+
+    // MARK: - Agents that people start themselves
+
+    /// The agent that played last, by the name people know it by.
+    private(set) var agent: String?
+    /// Why agents can't reach the app.
+    private(set) var agentFailure: String?
+    private var server: BridgeServer?
+
+    /// An agent that waits for the person to speak, and what it is working on.
+    private var listener: (wake: CheckedContinuation<String?, Never>, id: UUID)?
+    private var listenerSentence: (text: String, at: ContinuousClock.Instant)?
+    private var unheard: [String] = []
+
+    private func listenForAgents() {
+        do {
+            server = try BridgeServer { [weak self] call in
+                await self?.answer(call) ?? ToolAnswer("Helium Studio is closing.", isError: true)
+            }
+        } catch {
+            agentFailure = error.localizedDescription
+        }
+    }
+
+    private func answer(_ call: ToolCall) async -> ToolAnswer {
+        let isPartner = isPartner(call), name = isPartner ? musician?.name ?? "Your agent" : Agent.name(call.agent)
+        if agent != name {
+            agent = name
+            Studio.settings.set(true, forKey: "hasMetAgent")
+        }
+        // Only what is done at once belongs to the sentence. Nothing else can come in between.
+        studio.saying = Tools.waits(call.tool) ? nil : isPartner ? sentence : listenerSentence?.text
+        defer { studio.saying = nil }
+        let steps = studio.session.steps
+        let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
+            try await singalong.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
+        } sing: { [self] name in
+            // A name that no track has yet is one for a new track.
+            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
+        }
+        if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
+        return answer
+    }
+
+    /// Codex starts its own copy of the helper when the person added Helium to it before, so its name has to do.
+    private func isPartner(_ call: ToolCall) -> Bool {
+        if call.isPartner == true { return true }
+        guard isWorking, let musician, let agent = call.agent else { return false }
+        return agent.lowercased().hasPrefix(musician.program)
+    }
+
+    /// It is waiting, or it took the last sentence and will be back for the next one.
+    private var hasListener: Bool {
+        listener != nil || listenerSentence.map { $0.at.duration(to: .now) < .seconds(90) } == true
+    }
+
+    private func tellListener(_ sentence: String) {
+        guard let listener else { return unheard.append(sentence) }
+        self.listener = nil
+        listenerSentence = (sentence, .now)
+        listener.wake.resume(returning: sentence)
+    }
+
+    private func nextSentence(within seconds: Double) async -> String? {
+        listenerSentence = nil
+        if !unheard.isEmpty {
+            let sentence = unheard.removeFirst()
+            listenerSentence = (sentence, .now)
+            return sentence
+        }
+        listener?.wake.resume(returning: nil)
+        let id = UUID()
+        return await withCheckedContinuation { wake in
+            listener = (wake, id)
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let listener, listener.id == id else { return }
+                self.listener = nil
+                listener.wake.resume(returning: nil)
+            }
+        }
+    }
+
+    /// For quitting.
+    func close() async {
+        server?.stop()
+        dropWords()
+        singalong.drop()
+        await leave().value
+    }
+}

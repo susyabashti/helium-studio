@@ -1,0 +1,180 @@
+import Foundation
+import HeliumAgent
+import Synchronization
+import Testing
+@testable import HeliumTalk
+
+/// An agent that follows a script. It writes down what it was sent, one message a line, in a file next to it.
+private struct ScriptedAgent {
+    let folder: URL
+
+    init(_ script: String) throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "helium-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let common = """
+            import json, os, sys
+            heard = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "heard"), "w")
+            def send(message):
+                message["jsonrpc"] = "2.0"
+                print(json.dumps(message), flush=True)
+            def answer(message, result): send({"id": message["id"], "result": result})
+            def update(**update): send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
+            def hear():
+                line = sys.stdin.readline()
+                if not line: sys.exit(0)
+                heard.write(line); heard.flush()
+                return json.loads(line)
+
+            """
+        try (common + script).write(to: folder.appending(path: "agent.py"), atomically: true, encoding: .utf8)
+    }
+
+    var command: Command { Command("/usr/bin/env", ["python3", folder.appending(path: "agent.py").path], environment: ProcessInfo.processInfo.environment) }
+
+    var heard: [JSON] {
+        let text = (try? String(contentsOf: folder.appending(path: "heard"), encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(JSON.self, from: Data($0.utf8)) }
+    }
+
+    func partner(onEvent: @escaping @Sendable (Partner.Event) -> Void = { _ in }) throws -> Partner {
+        try Partner(command, tools: .init(helper: "/helium-mcp", environment: ["HELIUM_HOME": "/elsewhere"]), folder: folder.appending(path: "work"), onEvent: onEvent)
+    }
+}
+
+private final class Events: Sendable {
+    private let list = Mutex<[Partner.Event]>([])
+    var all: [Partner.Event] { list.withLock(\.self) }
+    func add(_ event: Partner.Event) { list.withLock { $0.append(event) } }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct PartnerTests {
+    private static let greeting = """
+        m = hear(); answer(m, {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"systemPrompt": {}}}, "authMethods": []})
+
+        """
+
+    @Test func aSentenceBecomesToolCallsAndAnAnswer() async throws {
+        let agent = try ScriptedAgent(Self.greeting + """
+            m = hear(); answer(m, {"sessionId": "s1", "configOptions": [
+                {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "high", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}]})
+            m = hear(); answer(m, {"configOptions": []})
+            m = hear()
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Let me see."})
+            update(sessionUpdate="tool_call", toolCallId="a", title="mcp__helium__notes_write", rawInput={})
+            update(sessionUpdate="tool_call_update", toolCallId="a", rawInput={"track": "Bass", "notes": []})
+            update(sessionUpdate="tool_call", toolCallId="b", title="helium: track_add", rawInput={"server": "helium", "tool": "track_add", "arguments": {"name": "Pad"}})
+            send({"id": 90, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": {"toolCallId": "a"}, "options": [
+                {"optionId": "no", "name": "No", "kind": "reject_once"}, {"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "always", "name": "Always", "kind": "allow_always"}]}})
+            hear()
+            send({"id": 91, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": {"toolCallId": "c", "title": "rm -rf helium", "rawInput": {"command": "rm -rf helium"}}, "options": [
+                {"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}]}})
+            hear()
+            send({"id": 92, "method": "fs/read_text_file", "params": {"sessionId": "s1", "path": "/etc/hosts"}})
+            hear()
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "The bass walks "})
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "now."})
+            answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let events = Events(), partner = try agent.partner { events.add($0) }
+        let reply = try await partner.ask("make the bass livelier", song: "122 BPM")
+        await partner.stop()
+
+        #expect(reply == Partner.Reply(text: "The bass walks now.", isComplete: true))
+        #expect(events.all == [
+            .says("Let me see."), .reaches(tool: "notes_write", track: nil), .reaches(tool: "notes_write", track: "Bass"), .reaches(tool: "track_add", track: nil),
+            .says("The bass walks "), .says("The bass walks now."),
+        ])
+
+        let heard = agent.heard
+        let new = try #require(heard.first { $0["method"]?.text == "session/new" }?["params"])
+        #expect(new["systemPrompt"]?["mode"]?.text == "append")
+        #expect(new["cwd"]?.text == agent.folder.appending(path: "work").path)
+        let server = try #require(new["mcpServers"]?.list?.first)
+        #expect(server["command"]?.text == "/helium-mcp" && server["env"]?.list == [["name": "HELIUM_HOME", "value": "/elsewhere"], ["name": "HELIUM_PARTNER", "value": "1"]])
+        #expect(heard.first { $0["method"]?.text == "session/set_config_option" }?["params"]?["value"]?.text == "low")
+        let prompt = heard.first { $0["method"]?.text == "session/prompt" }?["params"]?["prompt"]?.list
+        #expect(prompt?.compactMap { $0["text"]?.text } == ["<song>\n122 BPM\n</song>", "make the bass livelier"])
+        #expect(heard.first { $0["id"]?.number == 90 }?["result"]?["outcome"] == ["outcome": "selected", "optionId": "always"])
+        #expect(heard.first { $0["id"]?.number == 91 }?["result"]?["outcome"] == ["outcome": "selected", "optionId": "no"])
+        #expect(heard.first { $0["id"]?.number == 92 }?["error"]?["code"]?.number == -32601)
+    }
+
+    @Test func aQuestionWaitsForWhatWasSaidBefore() async throws {
+        let agent = try ScriptedAgent("""
+            m = hear()
+            send({"method": "told", "params": {}})
+            send({"id": 1, "method": "asked", "params": {}})
+            hear(); answer(m, {}); hear()
+            """)
+        let events = Events(), wire = try Wire(agent.command) { method, _ in
+            if method == "told" { try await Task.sleep(for: .milliseconds(100)) }
+            events.add(.says(method))
+            return [:]
+        }
+        _ = try await wire.ask("go", [:])
+        await wire.stop()
+        #expect(events.all == [.says("told"), .says("asked")])
+    }
+
+    @Test func anAgentWithoutRoomForInstructionsHearsThemFirst() async throws {
+        let agent = try ScriptedAgent("""
+            m = hear(); answer(m, {"protocolVersion": 1})
+            m = hear(); answer(m, {"sessionId": "s1"})
+            for _ in range(2): m = hear(); answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let partner = try agent.partner()
+        _ = try await partner.ask("one", song: "")
+        _ = try await partner.ask("two", song: "")
+        await partner.stop()
+        let prompts = agent.heard.filter { $0["method"]?.text == "session/prompt" }.compactMap { $0["params"]?["prompt"]?.list?.count }
+        #expect(prompts == [3, 2])
+    }
+
+    @Test func signingInComesBeforeTheFirstSentence() async throws {
+        let agent = try ScriptedAgent("""
+            m = hear(); answer(m, {"protocolVersion": 1, "agentCapabilities": {"auth": {"status": {}}}})
+            m = hear(); answer(m, {"state": "unauthenticated"})
+            m = hear(); answer(m, {"state": "authenticated"})
+            m = hear(); send({"id": m["id"], "error": {"code": -32000, "message": "Authentication required"}})
+            m = hear(); answer(m, {"state": "authenticated"})
+            m = hear(); answer(m, {"sessionId": "s1"})
+            hear()
+            """)
+        let partner = try agent.partner()
+        await #expect(throws: Partner.Failure.needsSignIn) { try await partner.getReady() }
+        await #expect(throws: Partner.Failure.needsSignIn) { try await partner.getReady() }
+        try await partner.getReady()
+        await partner.stop()
+        #expect(agent.heard.compactMap { $0["method"]?.text } == ["initialize", "auth/status", "auth/status", "session/new", "auth/status", "session/new"])
+    }
+
+    @Test func anAgentThatEndsSaysWhy() async throws {
+        let agent = try ScriptedAgent(Self.greeting + """
+            hear()
+            print("Node 18 is too old", file=sys.stderr)
+            sys.exit(1)
+            """)
+        let partner = try agent.partner()
+        await #expect(throws: Wire.Ended(lastWords: "Node 18 is too old")) { try await partner.getReady() }
+        await #expect(throws: Wire.Ended.self) { _ = try await partner.ask("anything", song: "") }
+    }
+
+    @Test func aSentenceCanBeTakenBack() async throws {
+        let agent = try ScriptedAgent(Self.greeting + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            m = hear()
+            update(sessionUpdate="agent_thought_chunk", content={"type": "text", "text": "Hmm"})
+            assert hear()["method"] == "session/cancel"
+            answer(m, {"stopReason": "cancelled"})
+            hear()
+            """)
+        let partner = try agent.partner()
+        async let reply = partner.ask("no wait", song: "")
+        while !agent.heard.contains(where: { $0["method"]?.text == "session/prompt" }) { try await Task.sleep(for: .milliseconds(5)) }
+        await partner.cancel()
+        #expect(try await reply == Partner.Reply(text: "", isComplete: false))
+        await partner.stop()
+    }
+}

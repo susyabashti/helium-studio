@@ -21,6 +21,8 @@ Moving between them is one movement of the same shape. There is never a cut to a
 
 A hummed line is drawn in white light exactly as you sang it. Then it settles onto the notes of the key and takes the colour of its track.
 
+A recorded voice stays white. It is drawn as the line you sang on a ring of its own, inside all of the others. When you turn it into a choir or a harmony, the line parts into as many lines as there are voices, and each keeps to what that voice sings.
+
 ## Colour
 
 Each track has the colour of one line in the light that helium gives off. The longest wavelength is on the outside of the ring.
@@ -34,12 +36,13 @@ Each track has the colour of one line in the light that helium gives off. The lo
 | Tambourine | 492.2 nm |
 | Arpeggiator | 471.3 nm |
 | Lead | 447.1 nm |
+| Vocals | White, because a voice is not a gas |
 
 The background is pure black. A projector shows black as no light at all, so on a wall the ring floats with no rectangle around it.
 
 ## Projector
 
-The stage goes to the projector as its own full-screen picture. You drag its four corners until it fits the wall, and set brightness and motion there.
+The stage goes to the projector as its own full-screen picture, with no controls and no edge. You drag its four corners until it fits the wall, either on the wall itself or in the window, where the picture hangs in a drawn room. Brightness and motion are set there too. The ring stays round when you make the picture narrower.
 
 ## Looks
 
