@@ -6,7 +6,7 @@ import Testing
 
 /// What becomes of the answers that servers give. Nothing is fetched here: a server of our own stands in for the web.
 struct AnswerTests {
-    @Test(arguments: [("https://sounds.example.com/voice.wav", "voice"), ("https://sounds.example.com/download?id=7", "Big Voice"), ("https://sounds.example.com/moved", "voice")])
+    @Test(arguments: [("https://sounds.example.com/voice.wav", "voice"), ("https://sounds.example.com/download?id=7", "Big Voice"), ("https://sounds.example.com/moved", "voice"), ("https://sounds.example.com/loud/voice.wav", "voice")])
     func aFileComesWithItsName(_ link: String, _ name: String) async throws {
         let answer = try await Download.fetch(#require(URL(string: link)), with: StandIn.settings)
         defer { try? FileManager.default.removeItem(at: answer.file) }
@@ -39,6 +39,7 @@ private final class StandIn: URLProtocol {
         switch path {
         case "/voice.wav": (200, ["Content-Type": "audio/wav"], sound)
         case "/download": (200, ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=\"Big Voice.wav\""], sound)
+        case "/loud/voice.wav": (200, ["Content-Type": "audio/wav", "Content-Disposition": "attachment; filename=\"loud/voice.wav\""], sound)
         case "/moved": (302, ["Location": "https://sounds.example.com/voice.wav"], Data())
         case "/inside": (302, ["Location": "https://192.168.1.1/voice.wav"], Data())
         case "/huge": (200, ["Content-Type": "audio/wav", "Content-Length": "300000000"], sound)

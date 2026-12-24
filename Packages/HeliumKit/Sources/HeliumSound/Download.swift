@@ -69,7 +69,8 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
         let mine = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)")
         do {
             try FileManager.default.moveItem(at: place, to: mine)
-            let name = downloadTask.response?.suggestedFilename.flatMap { $0.hasPrefix("Unknown") ? nil : $0 } ?? link.lastPathComponent
+            // Some servers put its folder in front of the name. Then the link has the better one.
+            let last = link.lastPathComponent, name = downloadTask.response?.suggestedFilename.flatMap { $0.hasPrefix("Unknown") || $0.hasSuffix("_\(last)") ? nil : $0 } ?? last
             self.answer = nil
             answer.resume(returning: (mine, (name as NSString).deletingPathExtension.removingPercentEncoding ?? name))
         } catch {
