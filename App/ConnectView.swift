@@ -90,18 +90,22 @@ private struct Musicians: View {
                 if case .blocked(let error) = readiness { trouble(error, musician) }
             }
             Spacer()
-            switch readiness {
-            case .working: ProgressView().controlSize(.small)
-            case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
-            case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
-            case nil:
-                if let found, !found.contains(musician) {
-                    RowButton(title: "Get") { openURL(musician.website) }
-                        .accessibilityLabel("Get \(musician.name)")
-                } else {
-                    RowButton(title: "Choose") { conversation.choose(musician) }
-                        .disabled(found == nil)
-                        .accessibilityLabel("Choose \(musician.name)")
+            ZStack(alignment: .trailing) {
+                // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
+                RowButton(title: "") {}.hidden()
+                switch readiness {
+                case .working: ProgressView().controlSize(.small)
+                case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
+                case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
+                case nil:
+                    if let found, !found.contains(musician) {
+                        RowButton(title: "Get") { openURL(musician.website) }
+                            .accessibilityLabel("Get \(musician.name)")
+                    } else {
+                        RowButton(title: "Choose") { conversation.choose(musician) }
+                            .disabled(found == nil)
+                            .accessibilityLabel("Choose \(musician.name)")
+                    }
                 }
             }
         }

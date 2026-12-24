@@ -411,11 +411,11 @@ final class Conversation {
         return answer
     }
 
-    /// Codex starts its own copy of the helper when the person added Helium to it before, so its name has to do.
+    /// Codex and Antigravity start their own copy of the helper when the person added Helium to them before, so their name has to do.
     private func isPartner(_ call: ToolCall) -> Bool {
         if call.isPartner == true { return true }
         guard isWorking, let musician, let agent = call.agent else { return false }
-        return agent.lowercased().hasPrefix(musician.program)
+        return agent.lowercased().hasPrefix(musician.name.lowercased())
     }
 
     /// It is waiting, or it took the last sentence and will be back for the next one.

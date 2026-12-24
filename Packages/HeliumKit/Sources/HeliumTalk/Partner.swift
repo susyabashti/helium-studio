@@ -55,6 +55,8 @@ public actor Partner {
         var id: String
         /// Goes in front of the first sentence when the agent has no other place for it.
         var briefing: String?
+        /// The last sentence was taken back. An agent remembers it all the same, and may do it along with the next one.
+        var isTakenBack = false
     }
 
     /// Starts the program. It works in `folder`, which should be empty: a song is all it has to work on.
@@ -76,8 +78,9 @@ public actor Partner {
     public func ask(_ sentence: String, song: String) async throws -> Reply {
         let session = try await open()
         self.session?.briefing = nil
+        self.session?.isTakenBack = false
         await ears.start()
-        let words = [session.briefing, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
+        let words = [session.briefing, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>", sentence].compactMap(\.self)
         let answer: JSON
         do {
             answer = try await wire.ask("session/prompt", [
@@ -93,6 +96,7 @@ public actor Partner {
     /// Tells it to drop what it is doing. `ask` returns soon after.
     public func cancel() async {
         guard let session else { return }
+        self.session?.isTakenBack = true
         await wire.tell("session/cancel", ["sessionId": .text(session.id)])
     }
 
@@ -180,6 +184,8 @@ public actor Partner {
         "claudeCode": ["options": ["tools": ["WebSearch", "WebFetch"], "allowedTools": ["mcp__helium", "WebSearch", "WebFetch"], "strictMcpConfig": true, "settingSources": ["user"], "persistSession": false]],
         "codex": ["ephemeral": true],
     ]
+
+    static let takenBack = "They took back what they asked for before this. Leave it undone, unless they ask for it again now."
 
     static let briefing = """
         You are the musician inside Helium Studio, a live music studio on this person's Mac. They talk to you while the music \

@@ -244,4 +244,27 @@ private final class Events: Sendable {
         #expect(try await reply == Partner.Reply(text: "", isComplete: false))
         await partner.stop()
     }
+
+    /// Antigravity remembered what it was told to drop, and did it along with the next sentence.
+    @Test func whatWasTakenBackStaysUndone() async throws {
+        let agent = try ScriptedAgent(Self.greeting + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            m = hear()
+            assert hear()["method"] == "session/cancel"
+            answer(m, {"stopReason": "cancelled"})
+            for _ in range(2): m = hear(); answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let partner = try agent.partner()
+        async let reply = partner.ask("strings", song: "")
+        while !agent.heard.contains(where: { $0["method"]?.text == "session/prompt" }) { try await Task.sleep(for: .milliseconds(5)) }
+        await partner.cancel()
+        _ = try await reply
+        _ = try await partner.ask("a lead", song: "")
+        _ = try await partner.ask("a bass", song: "")
+        await partner.stop()
+        let requests = agent.heard.filter { $0["method"]?.text == "session/prompt" }.map { $0["params"]?["prompt"]?.list?.compactMap { $0["text"]?.text } ?? [] }
+        #expect(requests.map { $0.contains(Partner.takenBack) } == [false, true, false])
+        #expect(requests.map(\.last) == ["strings", "a lead", "a bass"])
+    }
 }
