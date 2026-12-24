@@ -44,11 +44,11 @@ struct ToolTests {
 
     @Test func theViewIsNotPartOfTheSong() {
         _ = succeed("track_add", #"{"name":"Bass","instrument":"analog bass","notes":[{"pitches":["D2"],"beats":[0]}]}"#)
-        #expect(succeed("stage_set", #"{"view":"studio","track":"bass"}"#) == "They see the timeline now, with Bass open.")
+        #expect(succeed("stage_set", #"{"view":"studio","track":"bass"}"#) == "They see the studio now, with Bass open.")
         #expect(desk.shown == [.bass] && desk.session.steps.count == 1)
-        #expect(succeed("stage_set", #"{"view":"studio"}"#) == "They see the timeline now.")
+        #expect(succeed("stage_set", #"{"view":"studio"}"#) == "They see the studio now.")
         #expect(desk.shown == [])
-        #expect(succeed("stage_set", #"{"view":"stage"}"#) == "They see the ring now." && desk.shown == nil)
+        #expect(succeed("stage_set", #"{"view":"stage"}"#) == "They see the stage now." && desk.shown == nil)
         refuse("stage_set", #"{"view":"projector"}"#, "stage or studio")
         refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
     }

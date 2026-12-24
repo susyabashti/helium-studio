@@ -327,11 +327,11 @@ extension Tools {
         switch try arguments.require("view", arguments.text("view")) {
         case "stage":
             desk.showStage()
-            return "They see the ring now."
+            return "They see the stage now."
         case "studio":
             let open = try arguments.text("track").map { try find($0, in: desk.session.song) }
             desk.showStudio(opening: open)
-            return "They see the timeline now\(open.flatMap { desk.session.song.tracks[$0] }.map { ", with \($0.name) open" } ?? "")."
+            return "They see the studio now\(open.flatMap { desk.session.song.tracks[$0] }.map { ", with \($0.name) open" } ?? "")."
         default: throw Refusal("view should be stage or studio.")
         }
     }
