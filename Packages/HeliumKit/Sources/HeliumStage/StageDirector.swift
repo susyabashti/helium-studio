@@ -40,13 +40,24 @@ public struct StageDirector {
     private var choirs: [Lane: Choir] = [:], fadingChoirs: [Lane: Choir] = [:]
     private var cover = [Float](repeating: 0, count: Int(StageLightWidth))
 
+    /// The looks beside the ring, and whether the ring is to be seen at all.
+    private var looks: LookDirector?, drawsRing = true
+    /// What is sung or played as one line right now, for them. There is no list while nobody needs it.
+    private var heard: [HeardLine]?
+    /// How far the person has turned the picture, in degrees.
+    private var hand = (across: Spring(0), up: Spring(0))
+
     public init() {}
 
     /// `seconds` is the time since the picture before this one, and `size` is in pixels.
     public mutating func update(_ input: StageInput, clock: Moment, seconds: Double, size: SIMD2<Double>) {
-        let seconds = min(max(seconds, 0), 0.1)
+        let since = seconds, seconds = min(max(seconds, 0), 0.1)
         time += seconds
-        let corners = hang(input, seconds: seconds), motion = input.isCalm ? 0 : motion.value
+        let corners = hang(input, seconds: seconds), motion = input.isCalm ? 0 : motion.value, aspect = Double(corners.size(on: CGSize(width: size.x, height: size.y)).aspect)
+        let look = input.view == .timeline ? .ring : input.look
+        var looks = looks ?? LookDirector(look)
+        looks.move(to: look, over: seconds)
+        (drawsRing, heard) = (looks.shows(.ring), looks.showsOnlyRing ? nil : [])
 
         var moment = clock
         if input.isIdle {
@@ -67,7 +78,7 @@ public struct StageDirector {
         var tracks = Lane.allCases.compactMap { TrackState($0, in: input.arrangement.parts, at: moment) }
         for index in tracks.indices { Self.gather(&tracks[index], input.arrangement, input.takes, in: &choirs, at: moment, over: input.isCalm ? nil : seconds) }
         follow(input, &tracks, at: moment, seconds: seconds)
-        let dark = 0.07 + 0.13 * pose.value.flat                                  // its notes can still be read in the timeline
+        let dark = dark
         for track in tracks {
             let lane = track.lane.rawValue, light = input.muted.contains(track.lane) || track.track.mix.isMuted ? dark : Self.light(of: track.track.mix)
             dim[lane] += (light - dim[lane]) * (1 - exp(-9 * seconds))
@@ -76,7 +87,7 @@ public struct StageDirector {
         let thump = moment.isPlaying ? exp(-9 * (kicks.first ?? 9)) * motion : 0
 
         frame.clear()
-        aim(input, seconds: seconds, motion: motion, size: size, aspect: { $0.width / $0.height }(corners.size(on: CGSize(width: size.x, height: size.y))))
+        aim(input, seconds: seconds, motion: motion, size: size, aspect: aspect)
         unroll(input, at: moment, seconds: seconds, size: size)
         frame.exposure = Float(exposure.value * brightness.value)
         frame.headroom = Float(headroom.value)
@@ -86,20 +97,54 @@ public struct StageDirector {
         ripple(kicks, strength: 0.26 * (0.4 + 0.6 * min(motion, 1)) * dim[Lane.drums.rawValue])
 
         for track in tracks { add(track, at: moment, thump: thump, fade: 1) }
-        fadeOut(seconds: seconds)
         addSinging(tracks, at: moment, thump: thump)
         addVoice(input, isEmpty: tracks.isEmpty && singing == nil, hasVocals: tracks.contains { $0.lane == .vocals }, seconds: seconds)
+        let lines = heard
+        heard = nil                                                               // the looks let go of an old song in their own way
+        fadeOut(seconds: seconds)
 
-        if let last, last.input.take == input.take, moment.isPlaying, !input.isCalm {
+        if drawsRing, let last, last.input.take == input.take, moment.isPlaying, !input.isCalm {
             strike(tracks, from: last.moment.beat, to: moment.beat, muted: input.muted)
             sparkle(input, seconds: seconds)
         }
         fly(seconds: seconds)
+
+        let hasJumped = last.map { $0.input.take != input.take || abs(moment.beat - $0.moment.beat - (moment.isPlaying ? since * moment.beatsPerSecond : 0)) > 0.5 } ?? false
+        let seen = lines.map { hear(tracks, $0, input, at: moment, seconds: seconds, motion: motion, size: size, aspect: aspect) }
+        frame.layers = looks.layers(at: seen, hasJumped: hasJumped)
+        self.looks = looks
         last = (input, moment)
+    }
+
+    /// Everything that a look beside the ring needs to know.
+    private func hear(
+        _ tracks: [TrackState], _ lines: [HeardLine], _ input: StageInput, at moment: Moment,
+        seconds: Double, motion: Double, size: SIMD2<Double>, aspect: Double
+    ) -> LookMoment {
+        var look = LookMoment()
+        (look.seconds, look.time) = (seconds, time)
+        look.size = SIMD2(aspect, 1) * size.y / input.scale
+        look.scale = size / look.size
+        (look.beat, look.secondsPerBeat, look.live) = (moment.beat, 1 / moment.beatsPerSecond, live.value)
+        look.tracks = tracks.map { HeardTrack($0, presence: $0.presence * share(of: $0.lane), at: moment, live: live.value) }
+        (look.lines, look.harmony) = (lines, input.arrangement.moods.last { $0.from <= moment.beat }?.harmony ?? Harmony())
+        (look.isTalking, look.isHumming) = (input.attention == .voice, input.attention == .hum)
+        if case .agent = input.attention { look.isThinking = true }
+        (look.level, look.head) = (voice.level.value, voice.head)
+        look.turn = SIMD2(hand.across.value, hand.up.value) * .pi / 180
+        if let last, input.press.count != last.input.press.count { look.press = input.press.place * look.size }
+        (look.motion, look.isCalm, look.onWall) = (motion, input.isCalm, wall.value)
+        return look
     }
 
     /// A quieter track shines less.
     private static func light(of mix: Mix) -> Double { min(max(pow(10, mix.level / 40), 0.2), 1.2) }
+
+    /// What is left of a muted track. In the timeline its notes can still be read.
+    private var dark: Double { 0.07 + 0.13 * pose.value.flat }
+
+    /// How much of a track the looks beside the ring show. What is muted leaves them, instead of staying there dimly.
+    private func share(of lane: Lane) -> Double { max(dim[lane.rawValue] - dark, 0) / (1 - dark) }
 
     // MARK: - The wall
 
@@ -134,7 +179,10 @@ public struct StageDirector {
         turned.y = min(max(turned.y, min(1 - goal.pitch, 0)), 86 - goal.pitch)
         goal.pitch += turned.y
         goal.yaw += turned.x
-        pose.move(to: goal, turning: rest > 0 ? 9 : 3.4, over: input.isCalm ? nil : seconds)
+        let turning = rest > 0 ? 9 : 3.4
+        pose.move(to: goal, turning: turning, over: input.isCalm ? nil : seconds)
+        hand.across.move(to: turned.x, speed: turning, over: seconds)
+        hand.up.move(to: turned.y, speed: turning, over: seconds)
 
         let now = pose.value, sway = motion * (1 - now.flat) * .pi / 180, points = CGSize(width: size.x / input.scale, height: size.y / input.scale)
         timeline.move(to: input.open, hasVocals: input.hasVocals, flat: now.flat, in: points, over: input.isCalm || now.flat == 0 ? nil : seconds)
@@ -233,7 +281,7 @@ public struct StageDirector {
     private mutating func add(_ track: TrackState, at moment: Moment, thump: Double, fade: Double) {
         let presence = Float(track.presence * fade), place = place(track), height = dip(track.look, thump: thump)
         var strength = presence * Float(dim[track.lane.rawValue])
-        frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: presence, lane: Float(track.lane.rawValue)))
+        if drawsRing { frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: presence, lane: Float(track.lane.rawValue))) }
         if let voices = track.voices {
             if singing?.isOn(track) != true { draw(voices, color: track.look.color, on: track.lane, written: Float(min(track.age, 1e4)), at: moment, place, height: height, strength: strength) }
             return
@@ -245,6 +293,7 @@ public struct StageDirector {
             guard open > 0.01 else { return }
             strength *= open
         }
+        guard drawsRing else { return }
 
         for index in cover.indices { cover[index] = 0 }
         for note in track.previous ?? [] {
@@ -327,6 +376,14 @@ public struct StageDirector {
 
     /// `shine` is how much of its light falls on the glass, and `share` is less than 1 for one of many who sing at once.
     private mutating func draw(_ melody: Melody, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, _ place: LanePlace, height: Float, strength: Float, width: Float = 1, shine: Float = 1, share: Float = 1) {
+        if heard != nil {
+            let part = Double(strength) / max(dim[lane.rawValue], 0.01) * self.share(of: lane)
+            heard?.append(HeardLine(
+                melody, middle: place.look.middle, span: place.look.span, color: color, strength: part, width: Double(width), share: Double(share),
+                isVoice: lane == .vocals, written: Double(written), live: live.value, at: moment
+            ))
+        }
+        guard drawsRing else { return }
         let u = frame.uniforms, rest = 0.8 * u.rest + 0.025, count = Int(StagePathLength), row = frame.path.count
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
@@ -433,7 +490,7 @@ public struct StageDirector {
         guard let now = singing else { return }
         let lane = now.singer.lane, look = now.look, place = timeline.place(look, on: lane, radius: radius(of: look)), height = dip(look, thump: thump), glow = Float(now.glow.value), snap = Float(now.snap.value)
         let own = tracks.first(where: now.isOn)
-        if own == nil {
+        if drawsRing, own == nil {
             let leaving = Float(tracks.first { $0.lane == lane }?.presence ?? 0)
             frame.glass.append(StageGlass(offset: place.offset, height: height, halfHeight: place.halfHeight, alpha: glow * (1 - leaving), lane: Float(lane.rawValue)))
         }
@@ -480,7 +537,7 @@ public struct StageDirector {
             voice.stay(at: edge(of: workedOn))                                // it goes out on its track, wherever that moves meanwhile
         }
         voice.move(to: goal, over: seconds, isCalm: input.isCalm)
-        guard voice.glow.value > 0.002 else { return }
+        guard drawsRing, voice.glow.value > 0.002 else { return }
 
         let count = Int(StagePathLength), row = frame.path.count / count, comet = voice.comet.value, level = voice.level.value
         let swing = (0.003 + level * 0.030) * (1 - comet)

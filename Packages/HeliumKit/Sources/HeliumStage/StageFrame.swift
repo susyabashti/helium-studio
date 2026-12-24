@@ -2,9 +2,20 @@ import HeliumStageTypes
 import simd
 
 /// Everything the renderer needs for one picture. Nothing in here knows about music.
+///
+/// What is in here itself is the ring. The other looks come with pictures of their own.
 public struct StageFrame {
     public static let maximumNotes = 1200
     public static let maximumSparks = 320
+
+    /// The looks that are to be seen, and how much of each. There are two while one gives way to the other.
+    var layers = [Layer(look: .ring, share: 1, picture: .ring)]
+
+    struct Layer {
+        var look: Look
+        var share: Double
+        var picture: LookPicture
+    }
 
     var uniforms = StageUniforms()
     var glass: [StageGlass] = []
@@ -18,8 +29,6 @@ public struct StageFrame {
 
     /// How much of the reflection is sharp.
     var gloss: Float = 0.12
-    var bloom: Float = 0.16
-    var bloomSpread: Float = 0.80
     var exposure: Float = 1
     /// How much brighter than white the brightest light may get.
     var headroom: Float = 1
@@ -36,6 +45,7 @@ public struct StageFrame {
 
     public init() {}
 
+    /// Leaves nothing of the ring.
     mutating func clear() {
         glass.removeAll(keepingCapacity: true)
         shortNotes.removeAll(keepingCapacity: true)

@@ -3,10 +3,11 @@ import HeliumSong
 import QuartzCore
 import Synchronization
 import os
+import simd
 
-/// How far the ring has been dragged. Views that share a hand turn together.
+/// How far the picture has been dragged, and where it was pressed. Views that share a hand turn together.
 public final class StageHand: Sendable {
-    fileprivate let state = Mutex((drag: SIMD2<Double>.zero, isDragging: false))
+    fileprivate let state = Mutex((drag: SIMD2<Double>.zero, isDragging: false, press: StageInput.Press()))
 
     public init() {}
 }
@@ -114,7 +115,11 @@ public final class StageView: NSView {
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     public override func mouseDown(with event: NSEvent) {
-        hand.state.withLock { $0.isDragging = true }
+        let point = convert(event.locationInWindow, from: nil), place = (input.wall ?? .full).toView.inverse * SIMD3(point.x / bounds.width, 1 - point.y / bounds.height, 1)
+        hand.state.withLock {
+            $0.isDragging = true
+            ($0.press.count, $0.press.place) = ($0.press.count + 1, SIMD2(place.x, place.y) / place.z)
+        }
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -140,6 +145,8 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
     private var link: CAMetalDisplayLink?
     private var last: Double?
     private var pace = Pace()
+    /// The look that is shown until the one somebody chose is ready.
+    private var look: Look?
 
     private let runLoop = Mutex<CFRunLoop?>(nil)
 
@@ -193,7 +200,12 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
         let seconds = last.map { shown - $0 } ?? 0
         var input = input.withLock { $0 }
-        (input.drag, input.isDragging) = hand.state.withLock { $0 }
+        (input.drag, input.isDragging, input.press) = hand.state.withLock { $0 }
+        // The first picture is in the look that was chosen, and not in another one that gives way to it. The others get ready meanwhile, one by one.
+        look = renderer.look(for: input.look) ?? look
+        guard let look else { return }
+        input.look = look
+        _ = Look.allCases.first { renderer.look(for: $0) == nil }
         last = shown
         let moment = clock(shown)
         director.update(input, clock: moment, seconds: seconds, size: [Double(texture.width), Double(texture.height)])

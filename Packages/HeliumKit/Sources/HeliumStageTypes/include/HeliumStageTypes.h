@@ -22,7 +22,7 @@ enum {
     StageBufferInstances,
     StageBufferLight,
     StageBufferPath,
-    StageBufferPost = StageBufferMesh,
+    StageBufferPost = StageBufferUniforms,
 };
 
 typedef struct {
@@ -92,11 +92,22 @@ typedef struct {
     float light;                            // 0 while there is none
 } StageNeedle;
 
+/// While one look gives way to another, two pictures lie on top of each other.
+enum { StageLayerCount = 2 };
+
+/// How the picture of one look becomes light on the display.
+typedef struct {
+    float share;                            // how much of it there is to see
+    float exposure;
+    float bloom;
+    float bleach;                           // how far very hot light goes toward white
+} StageLayer;
+
 typedef struct {
     simd_float3x3 toPicture;                // from a point of the view to a point of the picture, both from 0 to 1
     simd_float2 texel;
     simd_float2 weights;
-    float exposure;
+    StageLayer layers[StageLayerCount];
     float headroom;                         // how much brighter than white the display can go
     float seed;
     float feather;                          // how much of the picture fades out toward its edges
@@ -106,5 +117,7 @@ typedef struct {
     float height;                           // how high the picture is there, 1 if it is as high as the view
     StageNeedle needle;
 } StagePost;
+
+#include "HeliumLooks.h"
 
 #endif

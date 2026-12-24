@@ -7,9 +7,7 @@
 // Everything is light, so everything is drawn additively and nothing needs a depth test. Highlights are often
 // thinner than a pixel, so glass, notes and lines are shaded for each sample rather than once per pixel.
 
-#include <metal_stdlib>
-#include "../../HeliumStageTypes/include/HeliumStageTypes.h"
-using namespace metal;
+#include "Shared.h"
 
 constant float halfPi = M_PI_2_F;
 constant float3 white = float3(1, .965, .94);
@@ -197,13 +195,6 @@ struct LineVertex {
     uint instance [[flat]];
 };
 
-static StagePathPoint pathAt(device const StagePathPoint *path, float s, float row) {
-    float x = fract(s) * StagePathLength - .5, t = x - floor(x);
-    int start = int(row) * StagePathLength, i = int(floor(x));
-    StagePathPoint a = path[start + (i + StagePathLength) % StagePathLength], b = path[start + (i + 1) % StagePathLength];
-    return { mix(a.height, b.height, t), mix(a.light, b.light, t), mix(a.width, b.width, t), mix(a.heat, b.heat, t) };
-}
-
 vertex LineVertex lineVertex(uint vertexID [[vertex_id]], uint instance [[instance_id]],
                              constant StageUniforms &u [[buffer(StageBufferUniforms)]],
                              device const float2 *mesh [[buffer(StageBufferMesh)]],
@@ -304,17 +295,10 @@ fragment half4 poolFragment(PoolVertex v [[stage_in]], constant StageUniforms &u
 
 // MARK: - The whole picture
 
-struct ScreenVertex {
-    float4 position [[position]];
-    float2 uv;
-};
-
 vertex ScreenVertex screenVertex(uint vertexID [[vertex_id]]) {
     float2 corner = float2(vertexID & 1 ? 3 : -1, vertexID & 2 ? 3 : -1);               // one triangle that covers the screen
     return { float4(corner, 0, 1), float2(corner.x * .5 + .5, .5 - corner.y * .5) };
 }
-
-constexpr sampler smooth(filter::linear, address::clamp_to_edge);
 
 fragment half4 halveFragment(ScreenVertex v [[stage_in]], constant StagePost &post [[buffer(StageBufferPost)]], texture2d<half> source [[texture(0)]]) {
     auto at = [&](float x, float y) { return min(source.sample(smooth, v.uv + float2(x, y) * post.texel).rgb, 40.0h); };
@@ -351,33 +335,44 @@ static float cover(StageNeedle needle, float2 pixel) {
     return max(line * .85, head) * needle.light;
 }
 
-static float noise(float2 p) {
-    p = fract(p * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+/// The light of a whole picture. That of its nearest edge would throw streaks into the room.
+static float3 glow(texture2d<half> haze) {
+    float3 light = 0;
+    for (int i = 0; i < 4; i++) light += float3(haze.sample(smooth, float2(i & 1 ? .7 : .3, i & 2 ? .7 : .3)).rgb) / 4;
+    return light;
 }
 
 /// A dark wall, lit by the picture that hangs on it. `at` is a point of the view, because the wall is straight even if the picture isn't.
-static float3 room(float2 at, constant StagePost &post, texture2d<half> haze) {
+static float3 room(float2 at, constant StagePost &post, float3 light) {
     float3 paint = mix(float3(.0061, .0050, .0075), float3(.0092, .0075, .0111), saturate(at.y / .8));      // down to the floor
-    // It is the light of the whole picture. That of its nearest edge would throw streaks.
-    float3 light = 0;
-    for (int i = 0; i < 4; i++) light += float3(haze.sample(smooth, float2(i & 1 ? .7 : .3, i & 2 ? .7 : .3)).rgb) / 4;
     float2 away = (at - post.middle) * float2(post.aspect * .9, 1) / post.height;
-    return paint + light * post.exposure * .22 * exp(-dot(away, away) * 1.1);
+    return paint + light * .22 * exp(-dot(away, away) * 1.1);
+}
+
+/// The light of one look: its picture, and the glow around it.
+static float3 light(StageLayer layer, texture2d<half> picture, texture2d<half> bloom, float2 at) {
+    return float3(picture.sample(smooth, at).rgb + bloom.sample(smooth, at).rgb * half(layer.bloom)) * layer.exposure * layer.share;
 }
 
 fragment float4 finishFragment(ScreenVertex v [[stage_in]], constant StagePost &post [[buffer(StageBufferPost)]],
-                               texture2d<half> picture [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture2d<half> haze [[texture(2)]]) {
+                               texture2d<half> picture [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture2d<half> haze [[texture(2)]],
+                               texture2d<half> otherPicture [[texture(3)]], texture2d<half> otherBloom [[texture(4)]], texture2d<half> otherHaze [[texture(5)]]) {
     // On a wall the picture hangs by its corners, and has no edge.
     float3 at = post.toPicture * float3(v.uv, 1);
     bool isInFront = at.z > 1e-3;
     float2 uv = at.xy / max(at.z, 1e-3), edge = smoothstep(0, post.feather + 1e-5, uv) * smoothstep(0, post.feather + 1e-5, 1 - uv);
-    float3 c = float3(picture.sample(smooth, uv).rgb + bloom.sample(smooth, uv).rgb * half(post.weights.x)) * post.exposure * (isInFront ? edge.x * edge.y : 0);
-    if (post.room > 0) c += room(v.uv, post, haze) * post.room;
-    float peak = max3(c.r, c.g, c.b);
-    c = mix(c, float3(peak), smoothstep(1.4, 10.0, peak) * .6);     // very hot light bleaches toward white, as film does
-    c = post.headroom * (1 - exp(-c / post.headroom));              // rolls off at the brightest the display can show
+    StageLayer first = post.layers[0], second = post.layers[1];
+    float3 c = light(first, picture, bloom, uv);
+    if (second.share > 0) c += light(second, otherPicture, otherBloom, uv);
+    c *= isInFront ? edge.x * edge.y : 0;
+    if (post.room > 0) {
+        float3 around = glow(haze) * first.exposure * first.share;
+        if (second.share > 0) around += glow(otherHaze) * second.exposure * second.share;
+        c += room(v.uv, post, around) * post.room;
+    }
+    float peak = max3(c.r, c.g, c.b), bleach = first.bleach * first.share + second.bleach * second.share;
+    c = mix(c, float3(peak), smoothstep(1.4, 10.0, peak) * bleach);     // very hot light goes toward white, as it does on film
+    c = post.headroom * (1 - exp(-c / post.headroom));                  // rolls off at the brightest the display can show
 
     c = mix(c, white, cover(post.needle, v.position.xy));
 

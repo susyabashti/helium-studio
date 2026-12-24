@@ -11,6 +11,7 @@
 // helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
 //
 // All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
+// Pictures show the ring. For another look, start with: helium-lab --look <name> ...
 
 import AVFAudio
 import CoreImage
@@ -22,10 +23,13 @@ import HeliumTalk
 import Metal
 import QuartzCore
 
-let given = Array(CommandLine.arguments.dropFirst())
-let hasSong = given.count > 1 && given[0] == "--song"
-let arguments = hasSong ? Array(given.dropFirst(2)) : given
-let played = hasSong ? song(at: given[1]) : DiscoSession.session
+var arguments = Array(CommandLine.arguments.dropFirst()), chosen: [String: String] = [:]
+while arguments.count > 1, ["--song", "--look"].contains(arguments[0]) {
+    chosen[arguments[0]] = arguments[1]
+    arguments.removeFirst(2)
+}
+let played = chosen["--song"].map(song) ?? DiscoSession.session
+let look = chosen["--look"].map { name in Look(rawValue: name.lowercased()) ?? fail("There is no look called \(name).") } ?? .ring
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -54,6 +58,8 @@ struct Rehearsal {
     init(width: Int, height: Int) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
         renderer = try StageRenderer(device: device)
+        try renderer.prepare(look)
+        input.look = look
         size = [Double(width), Double(height)]
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]

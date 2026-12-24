@@ -20,7 +20,7 @@ let package = Package(
 
         // The 3D stage. `HeliumStageTypes` holds the structs that Swift and the shaders share.
         .target(name: "HeliumStageTypes"),
-        .target(name: "HeliumStage", dependencies: ["HeliumSong", "HeliumStageTypes"], resources: [.process("Shaders")]),
+        .target(name: "HeliumStage", dependencies: ["HeliumSong", "HeliumStageTypes"], exclude: ["Shaders/Shared.h"], resources: [.process("Shaders")]),
 
         // The tools agents play with, and the way their calls reach the app.
         .target(name: "HeliumAgent", dependencies: ["HeliumSong"]),

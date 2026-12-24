@@ -1,0 +1,172 @@
+import CoreGraphics
+import HeliumSong
+@testable import HeliumStage
+import HeliumStageTypes
+import Metal
+import Testing
+import simd
+
+struct LookFadeTests {
+    /// Moves on for a while, and hands over what there is to see in every picture.
+    private func run(_ fade: inout LookFade, to look: Look, seconds: Double, each: ([Look: Double]) -> Void) {
+        for _ in 0..<Int((seconds * 60).rounded()) {
+            fade.move(to: look, over: 1 / 60)
+            each(Dictionary(uniqueKeysWithValues: fade.shares.map { ($0.look, $0.share) }))
+        }
+    }
+
+    @Test func oneLookGivesWayToAnotherWithoutAJump() {
+        var fade = LookFade(.ring), last: [Look: Double] = [.ring: 1]
+        // Somebody goes through all of them faster than they can follow, and back again.
+        for (look, seconds) in [(Look.orb, 0.3), (.aurora, 0.1), (.bloom, 1.2), (.cell, 0.3), (.bloom, 0.2), (.cell, 0.1), (.ring, 2)] {
+            run(&fade, to: look, seconds: seconds) { shares in
+                #expect(shares.count <= 2)
+                #expect(abs(shares.values.reduce(0, +) - 1) < 1e-9)
+                for look in Look.allCases { #expect(abs(shares[look, default: 0] - last[look, default: 0]) < 0.08) }
+                last = shares
+            }
+        }
+        #expect(last == [.ring: 1])
+    }
+
+    @Test func theLooksGoRound() {
+        #expect(Look.ring.next() == .orb && Look.ring.next(-1) == .dream && Look.dream.next() == .ring)
+        #expect(Look.aurora.name == "Aurora")
+    }
+}
+
+struct ChordTests {
+    private func chord(_ name: String) throws -> ChordShape { ChordShape(Set(try #require(Chord(name: name, beats: 4).pitches)), at: 0) }
+
+    @Test func aChordHasAShape() throws {
+        let minor = try chord("Dm7"), major = try chord("G"), soft = try chord("Fmaj7")
+        #expect((minor.root, minor.third, minor.seventh) == (2, 3, 10))
+        #expect((major.root, major.third, major.seventh) == (7, 4, 0))
+        #expect((soft.root, soft.third, soft.seventh) == (5, 4, 11))
+    }
+
+    @Test func theDemoHasThreeChords() throws {
+        let song = DiscoSession.session.song, played = ChordShape.all(in: try #require(song.tracks[.chords]).notes)
+        #expect(played.map(\.beat) == [0, 8, 12] && played.map(\.length) == [8, 4, 4])
+        #expect(played.map(\.root) == [2, 5, 7])
+        // Struck again and again, they are still the same three, and so they are if nobody plays them.
+        #expect(ChordShape.all(in: try #require(song.tracks[.piano]).notes).count == 3)
+        #expect(ChordShape.all(in: Harmony(chords: song.chords)).map(\.root) == [2, 5, 7])
+    }
+
+    @Test func strummedAndBrokenChordsAreChordsToo() {
+        let strummed = [(0.0, 60), (0.04, 64), (0.08, 67), (2, 72), (4, 57), (4.05, 60), (4.1, 64)].map { Note(beat: $0.0, length: 1, pitch: $0.1) }
+        #expect(ChordShape.all(in: strummed).map(\.pitches) == [[60, 64, 67], [57, 60, 64]])
+        let broken = [(0.0, 60), (1, 64), (2, 67), (4, 57), (5, 60), (6, 64)].map { Note(beat: $0.0, length: 1, pitch: $0.1) }
+        #expect(ChordShape.all(in: broken).map(\.beat) == [0, 4])
+        #expect(ChordShape.all(in: [Note(beat: 0, length: 1, pitch: 60)]).isEmpty && ChordShape.all(in: Harmony()).isEmpty)
+    }
+
+    /// The first chord of a song has none before it. Once round the loop, it has.
+    @Test func aChordKnowsItsNeighbours() throws {
+        let shapes = ChordShape.all(in: try #require(DiscoSession.session.song.tracks[.chords]).notes)
+        let track = try #require(ChordTrack(.chords, shapes, arrival: 0, presence: 1))
+        #expect(track.at(1).last == nil && track.at(1).next.root == 5 && track.at(1).left == 7)
+        #expect(track.at(9).last?.root == 2 && track.at(9).age == 1)
+        #expect(track.at(17).last?.root == 7)
+    }
+}
+
+struct LookDirectorTests {
+    private func play(_ director: inout StageDirector, _ input: StageInput, from: Double, seconds: Double, each: (StageDirector) -> Void = { _ in }) {
+        for frame in 0..<Int((seconds * 60).rounded()) {
+            director.update(input, clock: Moment(beat: from + Double(frame) * Song.defaultTempo / 3600, isPlaying: true), seconds: 1 / 60, size: [1280, 800])
+            each(director)
+        }
+    }
+
+    private var input: StageInput {
+        var input = StageInput()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        (input.isIdle, input.look) = (false, .bloom)
+        return input
+    }
+
+    @Test func aLookTakesThePlaceOfTheRing() {
+        var director = StageDirector(), input = input
+        play(&director, input, from: 0, seconds: 1)
+        #expect(director.frame.layers.map(\.look) == [.bloom])
+        #expect(director.frame.glass.isEmpty && director.frame.longNotes.isEmpty && director.frame.lines.isEmpty)
+        // The timeline is the ring, whichever look there was before.
+        input.view = .timeline
+        play(&director, input, from: 2, seconds: 0.4)
+        #expect(director.frame.layers.map(\.look) == [.bloom, .ring] && !director.frame.glass.isEmpty)
+        play(&director, input, from: 2.8, seconds: 1)
+        #expect(director.frame.layers.map(\.look) == [.ring])
+    }
+
+    @Test func anotherSongComesOutOfTheDark() {
+        var director = StageDirector(), input = input, last = 1.0, least = 1.0
+        play(&director, input, from: 0, seconds: 1)
+        input.take += 1
+        input.arrangement = Arrangement(DiscoSession.session, from: 0, spacing: Song.beats)
+        play(&director, input, from: -2, seconds: 2) { director in
+            let share = director.frame.layers[0].share
+            #expect(abs(share - last) < 0.12)
+            (last, least) = (share, min(least, share))
+        }
+        #expect(least < 0.01 && last == 1)
+    }
+
+    @Test func aLookHearsEveryTrack() throws {
+        let notes = [Note(beat: 0, length: 1, pitch: 60)], moment = Moment(beat: 20, isPlaying: true)
+        func role(_ lane: Lane, _ track: Track) throws -> Role {
+            var song = Song()
+            song.tracks[lane] = track
+            return try #require(TrackState(lane, in: Arrangement(always: song).parts, at: moment)).role
+        }
+        for (lane, track) in DiscoSession.session.song.tracks {
+            let expected: Role = switch lane {
+            case .drums: .drums
+            case .bass: .bass
+            case .chords: .chords
+            case .piano: .stabs
+            case .tambourine: .shaker
+            case .arpeggiator: .arpeggio
+            case .lead: .melody
+            default: .voice
+            }
+            #expect(try role(lane, track) == expected)
+        }
+        #expect(try role(.tambourine, Track(name: "Bells", instrument: .housePiano, notes: notes)) == .arpeggio)
+        #expect(try role(.lead, Track(name: "Choir", Vocal(take: "one", voice: .choir))) == .voice)
+    }
+}
+
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) struct LookPictureTests {
+    private static let width = 640, height = 400
+
+    /// Every look has light in the middle, and never loses a number on the way.
+    @Test(arguments: [Look.bloom]) func aLookIsAPicture(look: Look) throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let texture = try #require(device.makeTexture(descriptor: descriptor)), set = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+        set.addAllocation(texture)
+        set.commit()
+        renderer.use(set)
+        try renderer.prepare(look)
+
+        var director = StageDirector(), input = StageInput()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        (input.isIdle, input.look) = (false, look)
+        for frame in 0..<90 {
+            // It takes the place of the ring on the way, so there are two pictures for a while.
+            input.look = frame < 30 ? .ring : look
+            director.update(input, clock: Moment(beat: Double(frame) * 0.034, isPlaying: true), seconds: 1 / 60, size: [Double(Self.width), Double(Self.height)])
+            if frame % 10 == 0 { renderer.draw(director.frame, to: texture) }
+        }
+        renderer.draw(director.frame, to: texture)
+        renderer.finishDrawing()
+        var pixels = [SIMD4<Float16>](repeating: .zero, count: Self.width * Self.height)
+        pixels.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: Self.width * 8, from: MTLRegionMake2D(0, 0, Self.width, Self.height), mipmapLevel: 0) }
+        #expect(pixels.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        #expect(pixels.contains { max($0.x, $0.y, $0.z) > 0.5 })
+    }
+}
