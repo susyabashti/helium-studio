@@ -2,6 +2,8 @@
 // helium-lab idle <folder> <width> <height> <seconds>                the finished song, turning in silence
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
+//
+// All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
 
 import CoreImage
 import Foundation
@@ -10,7 +12,10 @@ import HeliumSound
 import HeliumStage
 import Metal
 
-let arguments = Array(CommandLine.arguments.dropFirst())
+let given = Array(CommandLine.arguments.dropFirst())
+let hasSong = given.count > 1 && given[0] == "--song"
+let arguments = hasSong ? Array(given.dropFirst(2)) : given
+let played = try hasSong ? Songbook().open(URL(filePath: given[1])) : DiscoSession.session
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -72,9 +77,9 @@ extension SIMD2<Double> {
     var cgSize: CGSize { CGSize(width: x, height: y) }
 }
 
-let session = Arrangement(DiscoSession.session, from: 0, spacing: Song.beats)
-let finished = Arrangement(always: DiscoSession.session.song)
-let beatsPerFrame = Song.defaultTempo / 60 / Rehearsal.rate
+let session = Arrangement(played, from: 0, spacing: Song.beats)
+let finished = Arrangement(always: played.song)
+let beatsPerFrame = played.song.tempo / 60 / Rehearsal.rate
 
 switch arguments.first {
 case "frames":
@@ -120,7 +125,7 @@ case "speed":
 
 case "sound":
     guard arguments.count > 1 else { fail("Which file?") }
-    let beats = arguments.count > 2 ? number(2) : Double(DiscoSession.session.steps.count + 1) * Song.beats
+    let beats = arguments.count > 2 ? number(2) : Double(played.steps.count + 1) * Song.beats
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
