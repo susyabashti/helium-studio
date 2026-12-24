@@ -5,6 +5,8 @@ import SwiftUI
 struct StepList: View {
     let studio: Studio
 
+    @State private var position = ScrollPosition(edge: .bottom)
+
     var body: some View {
         let steps = studio.session.steps
         VStack(spacing: 0) {
@@ -29,20 +31,19 @@ struct StepList: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(12)
             } else {
-                ScrollViewReader { list in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(steps) { step in
-                                Row(step: step, isWaiting: studio.waiting.contains(step.id)) { studio.setStep(step.id, isOn: !step.isOn) }
-                            }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(steps) { step in
+                            Row(step: step, isWaiting: studio.waiting.contains(step.id)) { studio.setStep(step.id, isOn: !step.isOn) }
                         }
-                        .padding(.vertical, 6)
                     }
-                    .defaultScrollAnchor(.bottom)
-                    .defaultScrollAnchor(.top, for: .alignment)
-                    .scrollIndicators(.never)
-                    .onChange(of: steps.last?.id) { withAnimation(.smooth) { list.scrollTo(steps.last?.id, anchor: .bottom) } }
+                    .padding(.vertical, 6)
                 }
+                .scrollPosition($position)
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .scrollIndicators(.never)
+                .onChange(of: steps.last?.id) { withAnimation(.smooth) { position.scrollTo(edge: .bottom) } }
                 .mask {
                     VStack(spacing: 0) {
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12)

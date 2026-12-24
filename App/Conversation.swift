@@ -169,6 +169,8 @@ final class Conversation {
             hum(for: track, said: sentence)
         case .sing(let track, let isAnother):
             sing(on: track, isAnother: isAnother, said: sentence)
+        case .nothingToDo(let why):
+            show(why, briefly: true)
         case .use(let tool, let arguments):
             studio.saying = sentence
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)

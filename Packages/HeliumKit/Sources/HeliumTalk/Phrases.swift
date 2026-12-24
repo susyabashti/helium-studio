@@ -16,6 +16,8 @@ public enum Phrases {
         case hum(track: String?)
         /// Record what they sing: on this track if they said which, or on one of its own.
         case sing(track: String?, isAnother: Bool)
+        /// It is that way already.
+        case nothingToDo(String)
     }
 
     public static func order(for sentence: String, in session: Session) -> Order? {
@@ -154,7 +156,7 @@ public enum Phrases {
     }
 
     private static let mute: Meaning = { match, _ in
-        match.track.flatMap { $0.mix.isMuted ? nil : .use(tool: "mix_set", ["track": .text($0.name), "mute": true]) }
+        match.track.map { $0.mix.isMuted ? .nothingToDo("\($0.name): already muted") : .use(tool: "mix_set", ["track": .text($0.name), "mute": true]) }
     }
 
     private static let unmute: Meaning = { match, _ in

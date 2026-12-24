@@ -197,8 +197,9 @@ struct LineVertex {
     uint instance [[flat]];
 };
 
-static StagePathPoint pathAt(device const StagePathPoint *path, float s, float row) {
-    float x = fract(s) * StagePathLength - .5, t = x - floor(x);
+/// A ring goes on where it began. The timeline has two ends, and neither of them shows what is at the other one.
+static StagePathPoint pathAt(device const StagePathPoint *path, float s, float row, bool hasEnds) {
+    float x = hasEnds ? clamp(s * StagePathLength - .5, 0., StagePathLength - 1.) : fract(s) * StagePathLength - .5, t = x - floor(x);
     int start = int(row) * StagePathLength, i = int(floor(x));
     StagePathPoint a = path[start + (i + StagePathLength) % StagePathLength], b = path[start + (i + 1) % StagePathLength];
     return { mix(a.height, b.height, t), mix(a.light, b.light, t), mix(a.width, b.width, t), mix(a.heat, b.heat, t) };
@@ -211,13 +212,14 @@ vertex LineVertex lineVertex(uint vertexID [[vertex_id]], uint instance [[instan
                              device const StagePathPoint *path [[buffer(StageBufferPath)]]) {
     float2 m = mesh[vertexID];
     StageLine line = lines[instance];
+    bool hasEnds = u.unroll > .999 && line.sideways == 0;
     auto center = [&](float s) {
         Spot spot = spotAt(s, line.offset, u);
         float3 axis = mix(spot.up, float3(spot.normal, 0), line.sideways);
-        return float3(spot.point, line.height) + axis * pathAt(path, s + line.phase, line.row).height;
+        return float3(spot.point, line.height) + axis * pathAt(path, s + line.phase, line.row, hasEnds).height;
     };
     const float step = .0014;
-    StagePathPoint point = pathAt(path, m.x + line.phase, line.row);
+    StagePathPoint point = pathAt(path, m.x + line.phase, line.row, hasEnds);
     Spot spot = spotAt(m.x, line.offset, u);
     float3 out = mix(spot.out, spot.up, line.sideways), along = normalize(center(m.x + step) - center(m.x - step));
     float3 normal = normalize(cross(out, along)) * cos(m.y) + out * sin(m.y);

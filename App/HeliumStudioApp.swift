@@ -41,8 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if UserDefaults.standard.bool(forKey: "projectOnLaunch") { _ = studio.project(true) }
         // A panel that is open is no reason not to quit.
-        observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { for window in NSApp.windows where window.isSheet { window.preventsApplicationTerminationWhenModal = false } }
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
+            // It is a sheet only once it has begun.
+            Task { @MainActor in for window in NSApp.windows where window.isSheet { window.preventsApplicationTerminationWhenModal = false } }
         }
     }
 
