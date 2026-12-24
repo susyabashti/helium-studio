@@ -249,7 +249,8 @@ public final class StageRenderer {
         /// The reflection is equally soft at every window size.
         var reflectionLevels: Int
 
-        var all: [any MTLTexture] { [samples, scene, halfSamples] + half }
+        /// What has to be in memory. The samples never are, and a residency set can't hold those.
+        var resident: [any MTLTexture] { [scene] + half }
     }
 
     private func prepareTargets(width: Int, height: Int) -> Targets? {
@@ -274,10 +275,10 @@ public final class StageRenderer {
         guard half.count == sizes.count else { return nil }
 
         finishDrawing()     // frames on their way may still use the old textures
-        if let targets { residency.removeAllocations(targets.all) }
+        if let targets { residency.removeAllocations(targets.resident) }
         let levels = Int(log2(Double(height) / 150).rounded())
         let made = Targets(width: width, height: height, samples: samples, scene: scene, halfSamples: halfSamples, half: half, reflectionLevels: min(max(levels, 2), half.count))
-        residency.addAllocations(made.all)
+        residency.addAllocations(made.resident)
         residency.commit()
         targets = made
         return made

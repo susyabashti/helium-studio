@@ -4,7 +4,8 @@
 // into a ring, with pitch standing up as height. Straightened out and turned to face you, the same
 // strips are the tracks of a timeline. `unroll` moves between the two.
 //
-// Everything is light, so everything is drawn additively and nothing needs a depth test.
+// Everything is light, so everything is drawn additively and nothing needs a depth test. Highlights are often
+// thinner than a pixel, so glass, notes and lines are shaded for each sample rather than once per pixel.
 
 #include <metal_stdlib>
 #include "../../HeliumStageTypes/include/HeliumStageTypes.h"
@@ -69,8 +70,10 @@ static float facing(float3 normal, float3 world, constant StageUniforms &u) {
 
 struct GlassVertex {
     float4 position [[position]];
-    float3 normal, world;
-    float s, across;
+    float3 normal [[sample_perspective]];
+    float3 world [[sample_perspective]];
+    float s [[sample_perspective]];
+    float across [[sample_perspective]];
     float strength;
     float lane [[flat]];
 };
@@ -130,8 +133,10 @@ fragment half4 glassFragment(GlassVertex v [[stage_in]],
 // ago this point passed under it. A new track is therefore written, not faded in.
 struct NoteVertex {
     float4 position [[position]];
-    float3 normal, world;
-    float s, fade;
+    float3 normal [[sample_perspective]];
+    float3 world [[sample_perspective]];
+    float s [[sample_perspective]];
+    float fade;
     uint instance [[flat]];
 };
 
@@ -183,7 +188,8 @@ fragment half4 noteFragment(NoteVertex v [[stage_in]],
 
 struct LineVertex {
     float4 position [[position]];
-    float3 normal, world;
+    float3 normal [[sample_perspective]];
+    float3 world [[sample_perspective]];
     float light, heat, fade;
     uint instance [[flat]];
 };
