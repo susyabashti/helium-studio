@@ -38,12 +38,13 @@
     all.forEach((c, i) => { const next = all[(i + 1) % all.length]; c.i = i; c.d = (next.b - c.b + BEATS - .001) % BEATS + .001; });
     read.set(notes, all); return all;
   }
-  // The chord under the music now, the ones on either side of it, and how many beats ago it came and is still to go.
+  // The chord under the music now, the one that sounded before it (nothing, if this is the first), the next one, and how many beats ago it came and is still to go.
   function harmony(st) {
     const tr = st.tracks.chords; if (!tr || !tr.notes.length) return null;
-    const all = chords(tr.notes), b = ((st.beat % BEATS) + BEATS) % BEATS; let i = all.length - 1; while (i > 0 && all[i].b > b) i--;
-    if (all[i].b > b) i = all.length - 1; const now = all[i], age = (b - now.b + BEATS) % BEATS;
-    return { now, was: all[(i + all.length - 1) % all.length], next: all[(i + 1) % all.length], age, left: now.d - age };
+    const at = (all, b) => { let i = all.length - 1; while (i > 0 && all[i].b > b) i--; return all[i].b > b ? all.length - 1 : i; };
+    const all = chords(tr.notes), b = ((st.beat % BEATS) + BEATS) % BEATS, i = at(all, b), now = all[i], age = (b - now.b + BEATS) % BEATS;
+    const older = tr.old && tr.old.length ? chords(tr.old) : null, was = st.beat - age > tr.birth + .1 ? all[(i + all.length - 1) % all.length] : older ? older[at(older, (now.b - .01 + BEATS) % BEATS)] : null;
+    return { now, was, next: all[(i + 1) % all.length], age, left: now.d - age };
   }
   // From 0 to 1 the way a thing with weight arrives: quick, a little too far, and back. Worked out from the clock, so it always lands on the beat.
   const land = (x, speed = 8, damp = .6) => { if (x <= 0) return 0; const w = speed * Math.sqrt(1 - damp * damp), k = damp * speed; return 1 - Math.exp(-k * x) * (Math.cos(w * x) + k / w * Math.sin(w * x)); };

@@ -94,7 +94,7 @@ void main(){
       const any = clamp(Object.values(now).reduce((a, t) => a + t.on, 0), 0, 1); time += dt * motion; roll += dt * motion * 2.2;
 
       // Shape. The front of a new chord crosses the flower in a little over a second.
-      const h = harmony(st), on = now.chords.on, a = h ? form(h.now) : { n: 6, more: 9, twist: 3.4, wide: .17, tint: tint(2) }, b = h ? form(h.was) : a, secs = h ? h.age * st.spb : 9, spin = time * .22;
+      const h = harmony(st), on = now.chords.on, bud = { n: 6, more: 9, twist: 3.4, wide: .17, tint: tint(2) }, a = h ? form(h.now) : bud, b = h && h.was ? form(h.was) : bud, secs = h ? h.age * st.spb : 9, spin = time * .22;
       const swell = 1 + .10 * ease('swell', now.bass.on * Math.min(1, now.bass.env), 10, dt), wide = mix(.62, 1, on);
       const uNow = [a.n, a.twist, a.wide * wide * swell, -spin * a.n], uWas = [b.n, b.twist, b.wide * wide * swell, -spin * b.n];
       const drums = now.drums, beatOf = v => drums.on * v * live, kicks = drums.hits.filter(n => n.k === 'kick').map(n => [n.age / 1.25, beatOf(.95) * smooth(0, .05, n.age) * Math.exp(-n.age * 1.1) * mix(.35, 1, motion), beatOf(1) * Math.exp(-n.age * .7) * motion, 0]);

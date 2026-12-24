@@ -79,7 +79,7 @@ void main(){
     if(!gap&&k<${BARS}) v=max(v,uListen*step(y,h)*(p.y>0.?mix(1.,.55,y/max(h,.001)):.34*(1.-y/max(h,.001)))*smoothstep(${BARS}.,8.,float(k)));
     float w=abs(p.x-uWave.y), tail=p.x<uWave.y?exp(-w/.34):exp(-w/.012); v+=uWave.w*(tail*exp(-abs(p.y)/(.004+.012*tail))*1.1+.30*exp(-w/.10)*exp(-abs(p.y)/.06)+.22*exp(-abs(p.y)/.004));
   }
-  float edge=(r-uFront)/.045; o=vec4(v,float(s),1.+.26*grow-.72*exp(-edge*edge)*step(.001,uFront)*step(uFront,1.6),1.);
+  float edge=(r-uFront)/.045; o=vec4(v,float(s),1.+.26*grow-.72*exp(-edge*edge)*step(uFront,1.6),1.);
 }`;
 
   // The wall: every pixel is a small square lamp with a dark gap around it.
@@ -127,7 +127,7 @@ void main(){
       tick += dt; while (tick > .034) { tick -= .034; if (move) for (let i = BARS - 1; i > 0; i--) bars[i] = bars[i - 1]; bars[0] = level; } if (!move) bars.fill(level * .6);
 
       // What time it is. The disc springs from one shape to the next, and the light follows from there.
-      const h = harmony(st), on = now.chords.on, a = h ? time(h.now) : DAY.night, b = h ? time(h.was) : a, secs = h ? h.age * spb : 9, go = h ? h.age / h.now.d : .5, t = mix(1, land(secs, 9, .56), move), fit = Math.min(1, wide / .95);
+      const h = harmony(st), on = now.chords.on, a = h ? time(h.now) : DAY.night, b = h && h.was ? time(h.was) : DAY.night, secs = h ? h.age * spb : 9, go = h ? h.age / h.now.d : .5, t = mix(1, land(secs, 9, .56), move), fit = Math.min(1, wide / .95);
       const drift = d => d === DAY.dawn ? .075 : d === DAY.gold ? -.075 : .022, val = (f, u) => mix(DAY.night[f], u[f], smooth(0, .5, on)), y = mix(val('y', b) + drift(b) * .9 * on, val('y', a) + drift(a) * go * on * move, t) - .52 * listen * (1 - think), big = mix(val('r', b), val('r', a), t) * mix(.72, 1, fit), shade = mix(val('shade', b), val('shade', a), clamp(t, 0, 1.2));
       const drums = now.drums, beatOf = v => drums.on * live * v * (1 - .6 * listen), kicks = drums.hits.filter(v => v.k === 'kick'), kick = kicks.reduce((s, v) => s + blow(v.age, 8), 0) * beatOf(1), chord = ease('chord', on * Math.min(1, now.chords.env / 2.2), 8, dt), low = ease('low', now.bass.on * Math.min(1, now.bass.env), 12, dt);
       const light = u => { const v = u.air.map((x, i) => mix(DAY.night.air[i], x, smooth(0, .5, on))); return [v[0] * (.62 + .22 * any * live + .26 * chord + .22 * kick * move), v[1] * (.55 + .20 * any + .30 * chord + .14 * low), v[2], v[3] * (.62 + .5 * chord)]; };
@@ -155,7 +155,7 @@ void main(){
       g.add(false);
       g.fill(P.scene, drawing, {
         uGrid: [headX + wide / 2, mid, sea, px], uDisc: disc, uAir: air.map((v, i) => i % 4 === 3 ? v * (1 - listen) : i % 4 === 2 ? v * (.35 + .65 * (1 - .5 * listen)) : v * (1 - .55 * listen)), uKick: pack(KICKS, 3, rings), uStar: pack(STARS, 3, stars), uLink: pack(LINKS, 4, links), uTrace: trace, uSun: sun, uClap: flash, uKeys: keys, uSwell: pack(SWELLS, 2, swells),
-        uBars: bars.map((v, i) => .004 + .20 * v * (.45 + .55 * dice(i, 3)) * (1 - i / BARS * .6)), uFront: h ? mix(9, secs * 1.85, move) : 9, uTime: clock, uListen: listen, uFlap: flap, uBirds: flock, uBass: low, uShift: st.yaw * .35,
+        uBars: bars.map((v, i) => .004 + .20 * v * (.45 + .55 * dice(i, 3)) * (1 - i / BARS * .6)), uFront: h ? mix(9, secs * 1.85 - .10, move) : 9, uTime: clock, uListen: listen, uFlap: flap, uBirds: flock, uBass: low, uShift: st.yaw * .35,
         uWave: [1 + .25 * chord, ((S.head || 0) * 1.3 - .65) * wide, 0, think], uPath: path, uLine: [st.beat / BEATS, .30, .030 / row, ld], uHead: [headX, step, hot, headY],
       });
       const seen = mix(h ? smooth(0, .3, secs) * smooth(0, .3, h.left * spb) : 1, 1, Math.max(move, 1 - on));

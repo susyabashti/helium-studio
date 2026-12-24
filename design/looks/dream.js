@@ -85,7 +85,7 @@ void main(){
     const g = H.gpu.open(canvas); if (!g) return null; const { gl } = g;
     const { hear, harmony, land, blow, springs, stroke, hue, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
     const P = { dream: g.program(H.gpu.QUAD, DREAM), lens: g.program(H.gpu.QUAD, LENS) };
-    const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), taps = [];
+    const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), taps = [], past = new Map();
     let W = 0, Hh = 0, scene, bent, bloom, time = 0, pose = { newest: 0, age: 0, open: 0, drift: [0, 0] };
     function resize(w, h) {
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
@@ -105,12 +105,14 @@ void main(){
       const tau = move ? steps(st.beat) + 64 : 64.62, newest = Math.floor(tau), age = tau - newest;
       const s = st.tracks.lead ? stroke(stagePath) : null, lead = st.tracks.lead, ld = lead ? lead.presence * lead.dim * (1 - listen) : 0, raw = lead && lead.raw ? 1 - lead.snap : 0, N = H.stage.PATH, bend = beat => { if (!s) return 0; const i = ((Math.round(beat / BEATS * N) % N) + N) % N; return s[i * 4] / row * .085 * Math.min(1, s[i * 4 + 2] * 1.5); };
       const tr = st.tracks.chords, known = beat => tr && beat >= tr.birth - 1e-3 ? harmony(Object.assign({}, st, { beat })) : null, strikes = [...new Set(now.piano.hits.map(v => v.age.toFixed(3)))].map(Number);
-      const rings = [], tones = [], calmly = harmony(st);
+      // A ring keeps the shape and the colours it was born with, whatever happens to the song after that.
+      const rings = [], tones = [], calmly = harmony(st), look = h => h ? { m: h.now.third * 2 - (h.now.seventh ? 1 : 0), two: [h.now.root, (h.now.root + 7) % 12] } : { m: 6, two: [2, 9] };
+      for (const n of past.keys()) if (n > newest || n < newest - RINGS) past.delete(n);
       for (let i = 0; i < RINGS; i++) {
-        const born = move ? (newest - i - 64) * PER : st.beat, h = move ? known(born + .01) : calmly, c = h && h.now, m = c ? c.third * 2 - (c.seventh ? 1 : 0) : 6, two = c ? [c.root, c.root + 7] : [2, 9];
+        const n = newest - i, born = move ? (n - 64) * PER : st.beat; if (move && !past.has(n)) past.set(n, look(known(born + .01))); const { m, two } = move ? past.get(n) : look(calmly);
         const old = (st.beat - born) * spb, turned = strikes.filter(a => a < old - .3).reduce((a, x) => a + land(x, 13, .55), 0) * Math.PI / 2 * now.piano.on * move, share = smooth(0, .5, now.chords.on);
-        rings.push([m, .52 * (newest - i) + time * .05 + bend(born) * ld * move, turned + (newest - i) % 2 * Math.PI / 2, (.35 * any + .45 * share) * live + .35 * chord + kick * .30 * Math.exp(-i * .5) + .18 * (1 - any)]);
-        for (let q = 0; q < 4; q++) tones.push(hue(two[q % 2] % 12));
+        rings.push([m, .52 * n + time * .05 + bend(born) * ld * move, turned + n % 2 * Math.PI / 2, (.35 * any + .45 * share) * live + .35 * chord + kick * .30 * Math.exp(-i * .5) + .18 * (1 - any)]);
+        for (let q = 0; q < 4; q++) tones.push(hue(two[q % 2]));
       }
       const sparks = now.arp.hits.filter(v => v.age < 2.6).map(v => { const b = st.beat - v.age / spb, t = (move ? steps(b) : 0) + 64, c = Math.floor(t - .55); return [newest - c, (Math.round(v.b * 4) % 16) / 16 * TAU + .52 * c, now.arp.on * live * v.v * blow(v.age, 1.55), 0]; });
       // A touch lights a cell, and the light runs on to the cells that came from it.
