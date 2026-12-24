@@ -120,6 +120,7 @@ private struct Grip: NSViewRepresentable {
 
         override func mouseUp(with event: NSEvent) {
             start = nil
+            grip.projector.touch()
             NSCursor.openHand.set()
         }
 

@@ -39,7 +39,7 @@ The background is pure black. A projector shows black as no light at all, so on 
 
 ## Projector
 
-The stage goes to the projector as its own full-screen picture. You drag its four corners until it fits the wall, and set brightness and motion there.
+The stage goes to the projector as its own full-screen picture, with no controls and no edge. You drag its four corners until it fits the wall, either on the wall itself or in the window, where the picture hangs in a drawn room. Brightness and motion are set there too. The ring stays round when you make the picture narrower.
 
 ## Keys
 

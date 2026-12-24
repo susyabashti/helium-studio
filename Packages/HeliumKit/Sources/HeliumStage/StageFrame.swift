@@ -31,6 +31,8 @@ public struct StageFrame {
     var feather: Float = 0
     /// How much of the room around the picture is to be seen.
     var room: Float = 0
+    /// Where the middle of the picture is in the view, and how high the picture is there. The light in the room comes from it.
+    var middle = SIMD2<Float>(0.5, 0.5), height: Float = 1
 
     public init() {}
 

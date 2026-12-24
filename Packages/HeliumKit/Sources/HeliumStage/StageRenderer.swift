@@ -195,6 +195,7 @@ public final class StageRenderer {
         values.needle = frame.needle
         (values.toPicture, values.feather, values.room) = (frame.toPicture, frame.feather, frame.room)
         values.aspect = Float(picture.width) / Float(picture.height)
+        (values.middle, values.height) = (frame.middle, frame.height)
         let address = arena.push(values)
         pass(into: picture, load: .dontCare) { encoder in
             encoder.setRenderPipelineState(pipelines.finish)

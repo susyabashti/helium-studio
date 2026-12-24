@@ -16,8 +16,8 @@ struct ContentView: View {
     @State private var activity = 0
     @State private var isShowingPanel = false
     @State private var size = CGSize(width: 1280, height: 800)
-    /// The picture is still on its way back from the wall.
-    @State private var wasOnWall = false
+    /// There is little room in the toolbar.
+    @State private var isSmall = false
     @State private var title = ""
 
     private var projector: Projector { studio.projector }
@@ -30,24 +30,8 @@ struct ContentView: View {
     private var wall: Corners { projector.corners.within(CGRect(x: light.minX / size.width, y: light.minY / size.height, width: light.width / size.width, height: light.height / size.height)) }
 
     var body: some View {
-        Stage(studio: studio, input: input)
-            .overlay { room }
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, wall: isRoom ? wall : nil) }
-            .overlay { timeline }
-            .ignoresSafeArea()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .overlay(alignment: .bottom) {
-                GlassEffectContainer {
-                    HStack(spacing: 10) {
-                        Pill(studio: studio, conversation: conversation)
-                        if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
-                    }
-                }
-                .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
-                .padding(.bottom, 28)
-                .opacity(isResting ? 0 : 1)
-                .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
-            }
+        picture
+            .overlay(alignment: .bottom) { controls }
             .overlay(alignment: .bottom) {
                 if isTimeline, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
             }
@@ -65,15 +49,7 @@ struct ContentView: View {
             .onChange(of: studio.isRenaming) { title = studio.session.title }
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
-            .onChange(of: studio.caption) { activity += 1 }
-            .onChange(of: studio.isPlaying) { activity += 1 }
-            .onChange(of: projector.fit) { activity += 1 }
-            .onChange(of: studio.view) { old, _ in
-                wasOnWall = old == .projector
-                projector.held = nil
-                activity += 1
-            }
-            .onChange(of: conversation.isQuiet) { activity += 1 }
+            .onChange(of: happening) { activity += 1 }
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
@@ -81,6 +57,47 @@ struct ContentView: View {
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
+    }
+
+    /// What brings the controls back when it changes.
+    private var happening: Happening {
+        Happening(
+            caption: studio.caption, isPlaying: studio.isPlaying, view: studio.view, isQuiet: conversation.isQuiet,
+            isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held
+        )
+    }
+
+    private struct Happening: Equatable {
+        var caption: String, isPlaying: Bool, view: Studio.View, isQuiet: Bool
+        var isProjecting: Bool, screen: Projector.Screen?, fit: Projector.Fit, held: Corners.Name?
+    }
+
+    /// The stage, and what lies right on top of it. It takes up the whole window, with what is behind the toolbar.
+    private var picture: some View {
+        Stage(studio: studio, input: input)
+            .overlay { room }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, wall: isRoom ? wall : nil) }
+            .overlay { timeline }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                size = $0
+                // The toolbar doesn't measure its parts again if they change while it is being laid out itself.
+                Task { isSmall = size.width < 760 }
+            }
+            .ignoresSafeArea()
+            .onChange(of: studio.view) { projector.held = nil }
+    }
+
+    private var controls: some View {
+        GlassEffectContainer {
+            HStack(spacing: 10) {
+                Pill(studio: studio, conversation: conversation)
+                if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
+            }
+        }
+        .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
+        .padding(.bottom, 28)
+        .opacity(isResting ? 0 : 1)
+        .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
 
     /// It appears once the ring has unrolled, and makes way before it rolls up again.
@@ -98,7 +115,7 @@ struct ContentView: View {
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : wasOnWall ? 1.2 : 0.85) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
     }
 
     /// The furniture comes in once the picture is on its way to the wall. What there is to set steps aside like the other controls.
@@ -134,7 +151,7 @@ struct ContentView: View {
             Menu {
                 SongMenu(studio: studio)
             } label: {
-                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(maxWidth: size.width < 760 ? 96 : 230)
+                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(maxWidth: isSmall ? 96 : 230)
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -143,7 +160,7 @@ struct ContentView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) {
-            ViewSwitch(view: $studio.view, isProjecting: projector.isOn, isSmall: size.width < 760).modifier(Rests(isResting: isResting))
+            ViewSwitch(view: $studio.view, isProjecting: projector.isOn, isSmall: isSmall).modifier(Rests(isResting: isResting))
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {

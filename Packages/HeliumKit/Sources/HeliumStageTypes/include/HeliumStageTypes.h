@@ -102,6 +102,8 @@ typedef struct {
     float feather;                          // how much of the picture fades out toward its edges
     float room;                             // how much of the room around it there is to see
     float aspect;                           // how wide the view is for its height
+    simd_float2 middle;                     // where the middle of the picture is in the view
+    float height;                           // how high the picture is there, 1 if it is as high as the view
     StageNeedle needle;
 } StagePost;
 

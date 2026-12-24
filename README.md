@@ -6,7 +6,7 @@ Any AI agent that supports MCP can play it, including the Claude app, Claude Cod
 
 ## Where it stands
 
-The first five steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, and the timeline. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. The projector is the next step in the [build order](docs/stack.md).
+The first six steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, the timeline, and the projector. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. Press 3, and you can put the ring on your wall. Recording a voice is the next step in the [build order](docs/stack.md).
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -56,6 +56,14 @@ Everything you or an agent did is in the list of steps on the right. Click a ste
 
 Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder.
 
+## Put it on your wall
+
+Connect a projector or a television with a cable, or with AirPlay from Control Center. Then press 3, or choose **Projector** at the top, and click **Project**. The ring fills that screen without any controls, and the window on your Mac stays free for the timeline. The black around the ring is no light at all, so on a wall it floats.
+
+If the picture is crooked or too large for the wall, drag its four corners to where they belong, in the window or on the wall itself. The arrow keys move the last corner you clicked by single points, and by ten with Shift. **Brightness** and **Motion** suit the picture to the room. Helium remembers all of this for each screen.
+
+Without a second screen, **Fill This Display** shows the ring over the whole Mac until you press Esc. "Put it on the wall" and "turn the projector off" work by voice.
+
 ## Play it from another agent
 
 Choose **Agent > Choose an Agent > Use another agent** and pick yours: Claude and Cursor are added with a click, and agents in Terminal with a line to paste. Then ask for music there. Every change starts on the next bar. To talk to that agent through Helium, ask it to listen to you. It then waits for what you say while you hold Space.
@@ -67,7 +75,8 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | Key | What it does |
 | --- | --- |
 | Space | Play or pause |
-| 1 and 2 | Show the stage, or the studio with its timeline |
+| 1, 2 and 3 | Show the stage, the studio with its timeline, or the projector |
+| ⇧⌘P | Put the ring on the projector, or take it off |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | Esc | Never mind |
@@ -99,11 +108,11 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open. With `-pretendProjector 960x540` there is a second screen to try the projector with, which is a window of that size.
 
 ## Try the design preview
 
-The preview is a web page only so that it was quick to review. It shows more than the app does so far: the projector.
+The preview is a web page only so that it was quick to review. The app now does all of it, and more.
 
 ```sh
 cd design/prototype

@@ -111,10 +111,12 @@ public struct StageDirector {
         motion.move(to: input.motion, speed: 9, over: seconds)
         if abs(wall.value - goal) < 0.0005 { wall = Spring(goal) }
 
-        let way = wall.value, corners = Corners.full.moved(toward: place, by: way), soft = min(max(way * 2 - 1, 0), 1), back = corners.toView.inverse
+        let way = wall.value, corners = Corners.full.moved(toward: place, by: way), soft = min(max(way * 8, 0), 1), back = corners.toView.inverse
         frame.toPicture = simd_float3x3(SIMD3<Float>(back.columns.0), SIMD3<Float>(back.columns.1), SIMD3<Float>(back.columns.2))
         frame.feather = Float(0.16 * soft * soft * (3 - 2 * soft))
         frame.room = hasRoom ? Float(way) : 0
+        frame.middle = SIMD2<Float>((corners.topLeft + corners.topRight + corners.bottomRight + corners.bottomLeft) / 4)
+        frame.height = Float(corners.size(on: CGSize(width: 1, height: 1)).height)
         return corners
     }
 

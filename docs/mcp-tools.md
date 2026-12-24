@@ -42,12 +42,10 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
 | `tempo_set` | `bpm` | Changes the speed |
 | `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
-| `stage_set` | `view`: `stage` or `studio`, optional `track` | Shows the ring or the timeline, and opens a track there. It changes nothing in the song |
+| `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `project` puts the ring on a second screen or takes it off. It changes nothing in the song |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
 | `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
 | `hum_get` | optional `listen`, `track`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
-
-`stage_set` gets the projector, its brightness and its motion with a later step of the [build order](stack.md#build-order).
 
 `voice_next` is for agents that run somewhere else. While one of them waits in it, what you say goes there instead of to the agent that Helium started. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again. The agent that Helium starts doesn't get this tool, because it is handed every sentence.
 

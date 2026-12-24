@@ -80,9 +80,9 @@ struct Room: View {
     /// Where the light of the projector falls. It is as wide for its height as the projector's own picture.
     static func light(of screen: CGSize, in window: CGSize) -> CGRect {
         let scale = scale(in: window), panel: CGFloat = StageLayout.hasRoomForSteps(in: window) ? ProjectorPanel.width + 48 : 24
-        let room = CGSize(width: min(clear.width * scale, window.width - 2 * panel), height: clear.height * scale), fit = min(room.width / screen.width, room.height / screen.height)
-        let middle = CGPoint(x: window.width / 2, y: window.height / 2 + (clear.midY - size.height / 2) * scale)
-        return CGRect(x: middle.x - screen.width * fit / 2, y: middle.y - screen.height * fit / 2, width: screen.width * fit, height: screen.height * fit)
+        let ceiling = (window.height - size.height * scale) / 2, top = max(ceiling + clear.minY * scale, 60), bottom = max(ceiling + clear.maxY * scale, top + 60)
+        let fit = min(clear.width * scale / screen.width, (window.width - 2 * panel) / screen.width, (bottom - top) / screen.height)
+        return CGRect(x: (window.width - screen.width * fit) / 2, y: (top + bottom - screen.height * fit) / 2, width: screen.width * fit, height: screen.height * fit)
     }
 }
 

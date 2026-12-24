@@ -327,6 +327,7 @@ extension Tools {
         let open = try arguments.text("track").map { try find($0, in: desk.session.song) }, view = try arguments.text("view") ?? open.map { _ in "studio" }
         let brightness = try arguments.number("brightness", in: 0.4...1.8), motion = try arguments.number("motion", in: 0...1.5), project = try arguments.flag("project")
         guard [nil, "stage", "studio", "projector"].contains(view) else { throw Refusal("view should be stage, studio or projector.") }
+        guard open == nil || view == "studio" else { throw Refusal("A track opens in the studio, so leave out view or set it to studio.") }
         guard view != nil || project != nil || brightness != nil || motion != nil else { throw Refusal("Say what to change: view, track, project, brightness or motion.") }
 
         var done: [String] = []

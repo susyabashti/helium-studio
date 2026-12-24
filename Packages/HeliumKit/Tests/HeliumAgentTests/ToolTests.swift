@@ -61,6 +61,7 @@ struct ToolTests {
         #expect(succeed("stage_set", #"{"track":"bass"}"#) == "They see the studio now, with Bass open.")
         refuse("stage_set", #"{"view":"kitchen"}"#, "stage, studio or projector")
         refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
+        refuse("stage_set", #"{"view":"stage","track":"bass"}"#, "opens in the studio")
         refuse("stage_set", "{}", "Say what to change")
     }
 
