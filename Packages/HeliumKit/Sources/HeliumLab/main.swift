@@ -34,6 +34,7 @@ while given.count > 1, ["--song", "--look", "--view"].contains(given[0]) {
 let arguments = given
 let played = chosen["--song"].map(song) ?? DiscoSession.session
 let look = chosen["--look"].map(called) ?? .ring
+let view = chosen["--view"] == "timeline" ? StageInput.View.timeline : .ring
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -69,7 +70,7 @@ struct Rehearsal {
         renderer = try StageRenderer(device: device)
         try renderer.prepare(look)
         input.look = look
-        if chosen["--view"] == "timeline" { input.view = .timeline }
+        input.view = view
         input.lanes = TimelineLayout.lanes(for: played.song.tracks.keys)
         input.takes = Dictionary(played.takes.map { ($0.id, $0.line) }) { $1 }
         input.audio = Dictionary(played.audio.map { ($0.id, $0) }) { $1 }

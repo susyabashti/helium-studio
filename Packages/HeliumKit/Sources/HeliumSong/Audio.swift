@@ -84,6 +84,20 @@ extension Audio {
         return nil
     }
 
+    /// How many semitones up or down it has to go to fit in with a song. Nil if nobody knows one of the two keys.
+    ///
+    /// Best is the key that the song begins in, if its first chord tells, and then one with as many of its tones as possible. Every
+    /// semitone costs something, because it takes a little away from any voice.
+    public func shift(toKeyOf song: Song) -> Int? {
+        guard let parts = key?.split(separator: " "), parts.count == 2, let (tonic, rest) = Pitch.parseTone(parts[0]), rest.isEmpty, let its = Key(of: song)?.tones else { return nil }
+        let isMinor = parts[1] == "minor", tones = (isMinor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]).map { $0 + tonic }, home = song.chords.first?.root
+        func fit(_ shift: Int) -> Double {
+            let isHome = home.map { $0.isMinor == isMinor && $0.tone == (tonic + shift + 12) % 12 } == true
+            return Double(tones.count { its.contains(($0 + shift + 12) % 12) }) + (isHome ? 2 : 0) - Double(abs(shift)) / 4
+        }
+        return (-6...6).max { fit($0) < fit($1) }
+    }
+
     /// What a file is, from the way it begins. Its name can be wrong, and a link may not end with one.
     public static func kind(of start: Data) -> String? {
         let bytes = Array(start.prefix(12)), text = { (range: Range<Int>) in bytes.count >= range.upperBound ? String(decoding: bytes[range], as: UTF8.self) : "" }

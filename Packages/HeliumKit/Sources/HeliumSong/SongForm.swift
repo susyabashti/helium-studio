@@ -57,15 +57,24 @@ public struct SongForm: Hashable, Sendable {
     /// The turn that plays at a beat, counted from the start of the song.
     public func turn(at beat: Double) -> Int { order.indices.first { beats(of: $0).upperBound > beat } ?? order.count - 1 }
 
-    /// The clip that is still running on a track when a turn begins, and how many beats of it are over by then.
-    func clipRunning(on lane: Lane, into turn: Int) -> (clip: Clip, passed: Double)? {
-        for before in order.indices.prefix(turn).reversed() {
-            guard let track = section(in: before).loop.tracks[lane], track.isPlaying else { continue }
-            let passed = beats(of: turn).lowerBound - beats(of: before).lowerBound
-            guard let clip = track.clip, clip.runsOn, passed < clip.beat + clip.length(at: tempo) else { return nil }
-            return (clip, passed)
+    /// The clips that began earlier in the song and are still running when a turn begins, and how many beats of each are over by
+    /// then. One that runs on is like a tape next to the song: while its track rests, nobody hears it, but it doesn't stop. The
+    /// same clip again later in the song is still the same, until it is over. Then it begins again.
+    func running(into turn: Int) -> [Lane: (clip: Clip, passed: Double)] {
+        let lanes = Set(sections.flatMap { section in section.loop.tracks.filter { $1.clip?.runsOn == true }.keys })
+        guard !lanes.isEmpty, order.indices.contains(turn) else { return [:] }
+        var running: [Lane: (clip: Clip, start: Double)] = [:], start = 0.0
+        for (index, place) in order.prefix(turn + 1).enumerated() {
+            let tracks = section(in: index).loop.tracks
+            for lane in lanes {
+                if let old = running[lane], start - old.start >= old.clip.beat + old.clip.length(at: tempo) { running[lane] = nil }
+                guard let track = tracks[lane], track.hasContent || track.isResting else { continue }
+                if let old = running[lane], track.isResting || track.clip == old.clip { continue }
+                running[lane] = track.clip.flatMap { $0.runsOn && !track.isResting ? ($0, start) : nil }
+            }
+            if index < turn { start += Double(place.times) * Song.beats }
         }
-        return nil
+        return running.compactMapValues { $0.start < start ? ($0.clip, start - $0.start) : nil }
     }
 
     // MARK: - Changes
@@ -110,4 +119,72 @@ public struct SongForm: Hashable, Sendable {
         let known = turns.filter { self[$0.section] != nil }.map { Turn($0.section, times: min(max($0.times, Self.times.lowerBound), Self.times.upperBound)) }
         order = known + sections.filter { section in !known.contains { $0.section == section.id } }.map { Turn($0.id) }
     }
+}
+
+// MARK: - What it takes to change it
+
+extension SongForm {
+    /// What sections are usually called.
+    public static let names = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Bridge", "Break", "Drop", "Outro"]
+
+    /// The same name with a number, if there is a section called that already.
+    public func freeName(like name: String) -> String {
+        let taken = Set(sections.map { $0.name.lowercased() })
+        return ([name] + (2...99).map { "\(name) \($0)" }).first { !taken.contains($0.lowercased()) } ?? name
+    }
+
+    /// One more section, right after a turn or else at the end. It starts as a copy of `model`, or with nothing to play. The
+    /// loop that a song starts with is its verse from then on, unless somebody has a better name for it.
+    public func adding(_ name: String, as id: Section.ID, like model: Section.ID?, after turn: Int? = nil) -> [Change] {
+        let isFirst = sections.count == 1 && sections[0].name == "Loop" && !name.lowercased().hasPrefix("verse")
+        let changes: [Change] = (isFirst ? [.renameSection(sections[0].id, "Verse")] : []) + [.addSection(id, name: name, like: model)]
+        guard let turn, turn < order.count - 1 else { return changes }
+        return changes + [.order(Array(order[...turn]) + [Turn(id)] + order[(turn + 1)...])]
+    }
+
+    /// The song without one of its turns. A section that comes nowhere else is gone with it. The last one stays.
+    public func removing(_ turn: Int) -> [Change] {
+        guard order.indices.contains(turn), order.count > 1 else { return [] }
+        let section = order[turn].section
+        guard order.contains(where: { $0.section == section }, besides: turn) else { return [.removeSection(section)] }
+        var order = order
+        order.remove(at: turn)
+        return [.order(order)]
+    }
+
+    /// Another voice for a recording. Whoever sings on a track is the same in all sections, but what they sing isn't.
+    public func changes(on lane: Lane, to vocal: Vocal, in id: Section.ID) -> [Change] {
+        sections.compactMap { section in
+            guard let old = section.loop.tracks[lane]?.vocal else { return section.id == id ? Change.vocal(lane, vocal).within(id) : nil }
+            var new = vocal
+            if section.id != id, old.take != vocal.take { (new.take, new.delay, new.isClean) = (old.take, old.delay, old.isClean) }
+            return new == old && section.id != id ? nil : Change.vocal(lane, new).within(section.id)
+        }
+    }
+
+    /// What is heard of a sound file in a turn: a clip of its own, or one that began earlier and still runs. `section` is one
+    /// that has it, and `passed` is how many beats of it are over when the turn begins.
+    public func clip(on lane: Lane, in turn: Int) -> (clip: Clip, section: Section.ID, passed: Double)? {
+        let section = section(in: turn)
+        if let running = running(into: turn)[lane], let owner = section.loop.tracks[lane]?.clip == running.clip ? section : sections.first(where: { $0.loop.tracks[lane]?.clip == running.clip }) {
+            return (running.clip, owner.id, running.passed)
+        }
+        return section.loop.tracks[lane]?.clip.map { ($0, section.id, 0) }
+    }
+
+    /// Another clip in the place of the one that a section has. The speed and the pitch of a file are the same everywhere, and
+    /// one that runs on through several sections stays in one piece.
+    public func changes(on lane: Lane, to clip: Clip, in id: Section.ID) -> [Change] {
+        let before = self[id]?.loop.tracks[lane]?.clip
+        return sections.compactMap { section in
+            guard section.id != id, let old = section.loop.tracks[lane]?.clip else { return section.id == id ? Change.clip(lane, clip).within(id) : nil }
+            var new = old
+            if old == before, old.runsOn { new = clip } else if old.audio == clip.audio { (new.tempo, new.shift) = (clip.tempo, clip.shift) }
+            return new == old ? nil : Change.clip(lane, new).within(section.id)
+        }
+    }
+}
+
+private extension Array {
+    func contains(where test: (Element) -> Bool, besides index: Int) -> Bool { indices.contains { $0 != index && test(self[$0]) } }
 }

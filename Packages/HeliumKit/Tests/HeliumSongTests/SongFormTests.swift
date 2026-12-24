@@ -82,6 +82,38 @@ struct SongFormTests {
         #expect(session.form.sections.map(\.id) == [bridge] && session.form.order == [.init(bridge)])
     }
 
+    // MARK: - What it takes to change it
+
+    @Test func oneMoreSectionGoesWhereItIsWanted() {
+        var form = DiscoSession.session.form
+        for change in form.adding("Chorus", as: 2, like: 1) { form.apply(change) }
+        #expect(form.sections.map(\.name) == ["Verse", "Chorus"] && form.order == [.init(1), .init(2)] && form[2]?.loop == form[1]?.loop)
+        for change in form.adding("Bridge", as: 3, like: nil, after: 0) { form.apply(change) }
+        #expect(form.sections.map(\.name) == ["Verse", "Chorus", "Bridge"] && form.order.map(\.section) == [1, 3, 2])
+        #expect(form.freeName(like: "Chorus") == "Chorus 2" && form.freeName(like: "Outro") == "Outro")
+        // Whoever starts with a verse has a loop that is something else.
+        #expect(DiscoSession.session.form.adding("Verse", as: 2, like: 1) == [.addSection(2, name: "Verse", like: 1)])
+    }
+
+    @Test func aSectionIsGoneWithItsLastTurn() {
+        var form = session.form
+        #expect(form.removing(1) == [.order([.init(verse, times: 2), .init(bridge), .init(chorus, times: 2)])])
+        #expect(form.removing(2) == [.removeSection(bridge)] && form.removing(9).isEmpty)
+        for _ in 0..<9 { for change in form.removing(0) { form.apply(change) } }
+        #expect(form.order == [.init(chorus, times: 2)] && form.sections.map(\.id) == [chorus])
+    }
+
+    @Test func aSingerIsTheSameEverywhere() {
+        var form = session.form
+        form.apply(.add(.vocals, Track(name: "Voice", Vocal(take: "a", delay: 10))))
+        form.apply(.within(chorus, .vocal(.vocals, Vocal(take: "b", isClean: true))))
+        for change in form.changes(on: .vocals, to: Vocal(take: "a", voice: .choir, shift: 12, delay: 20), in: verse) { form.apply(change) }
+        #expect(form[verse]?.loop.tracks[.vocals]?.vocal == Vocal(take: "a", voice: .choir, shift: 12, delay: 20))
+        #expect(form[chorus]?.loop.tracks[.vocals]?.vocal == Vocal(take: "b", voice: .choir, shift: 12, isClean: true) && form[bridge]?.loop.tracks[.vocals]?.vocal == nil)
+        // Sung again in the chorus, by the same person.
+        #expect(form.changes(on: .vocals, to: Vocal(take: "c", voice: .choir, shift: 12), in: chorus) == [.within(chorus, .vocal(.vocals, Vocal(take: "c", voice: .choir, shift: 12)))])
+    }
+
     // MARK: - In time
 
     @Test func theSongIsPlayedInItsOrder() {
@@ -191,6 +223,25 @@ struct ClipTests {
         #expect(place(song, 100) == 16 + 4 && place(song, 127) == 16 + 31 && place(song, 128) == 16)
     }
 
+    /// A voice for the whole song is added once, in the verse, and every verse is a verse.
+    @Test func itRunsThroughItsOwnSectionToo() {
+        let whole = Clip(audio: "abc", to: 90, tempo: 120, runsOn: true), order: [SongForm.Turn] = [.init(1), .init(3), .init(1, times: 2), .init(2)]
+        var form = form(whole)
+        form.apply(.addSection(3, name: "Copy of the verse", like: 1))
+        form.apply(.order(order))
+        let song = Arrangement(form)
+        #expect([0.0, 16, 32, 63, 79].allSatisfy { place(song, $0) == $0 } && song[.vocals].count { $0.track.clip != nil } == 1)
+        // Whoever stays with the second verse hears what belongs there, and not the beginning again.
+        var loop = Arrangement(tempo: 122)
+        loop.loop(2, of: form, at: 0)
+        #expect(place(loop, 0) == 32 && place(loop, 31) == 63 && place(loop, 32) == 32)
+        // It is quiet in the copy, but goes on in secret. Something else in its place ends it.
+        form.apply(.within(3, .rest(.vocals, true)))
+        #expect(place(Arrangement(form), 20) == nil && place(Arrangement(form), 32) == 32)
+        form.apply(.within(3, .clip(.vocals, Clip(audio: "other", to: 90))))
+        #expect(place(Arrangement(form), 20) == 4 && place(Arrangement(form), 32) == 0)
+    }
+
     @Test func aRestSilencesWhatRunsOn() {
         var form = form(Clip(audio: "abc", to: 90, tempo: 120, runsOn: true), order: [.init(1), .init(2), .init(1)])
         form.apply(.addSection(3, name: "Bridge", like: nil))
@@ -198,6 +249,27 @@ struct ClipTests {
         form.apply(.within(2, .rest(.vocals, true)))
         let song = Arrangement(form)
         #expect(place(song, 15) == 15 && place(song, 20) == nil && place(song, 32) == 32)
+    }
+
+    @Test func aFileStaysInOnePiece() {
+        let whole = Clip(audio: "abc", to: 90, tempo: 120, runsOn: true), order: [SongForm.Turn] = [.init(1, times: 2), .init(2), .init(3), .init(1)]
+        var form = form(whole)
+        form.apply(.addSection(3, name: "Copy", like: 1))
+        form.apply(.order(order))
+        // The chorus has nothing of its own, but the file runs on through it.
+        let heard = form.clip(on: .vocals, in: 1)
+        #expect(heard?.clip == whole && heard?.section == 1 && heard?.passed == 32 && form.clip(on: .vocals, in: 0)?.passed == 0 && form.clip(on: .bass, in: 0) == nil)
+        #expect(form.clip(on: .vocals, in: 2)?.section == 3)
+        var higher = whole
+        (higher.shift, higher.from) = (3, 1)
+        for change in form.changes(on: .vocals, to: higher, in: 3) { form.apply(change) }
+        #expect(form[1]?.loop.tracks[.vocals]?.clip == higher && form[2]?.loop.tracks[.vocals]?.clip == nil && Arrangement(form)[.vocals].count { $0.track.clip != nil } == 1)
+
+        // A short one is its own in every section, but as fast and as high as everywhere.
+        let short = Clip(audio: "abc", to: 8, tempo: 120)
+        for id in [1, 3] { form.apply(.within(id, .clip(.vocals, short))) }
+        for change in form.changes(on: .vocals, to: Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2), in: 3) { form.apply(change) }
+        #expect(form[3]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2) && form[1]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", to: 8, tempo: 60, shift: -2))
     }
 
     /// People keep these files, so what is in them can't change by accident.
@@ -283,6 +355,14 @@ struct AudioTests {
         ("BPM-174 Hook F minor", 174, "F minor"), ("Who I Am 90 bpm", 90, nil), ("Another Day.mp3", nil, nil), ("Take 5 900bpm", nil, nil), ("Bass C_maj loop", nil, "C major"),
     ] as [(String, Double?, String?)]) func namesTellWhatTheyKnow(name: String, tempo: Double?, key: String?) {
         #expect(Audio.tempo(in: name) == tempo && Audio.key(in: name) == key)
+    }
+
+    /// The demo begins with a Dm7, and has a G in it. That makes it a D minor without a B♭.
+    @Test(arguments: [("D minor", 0), ("F major", 0), ("A minor", 0), ("E minor", -2), ("G♯ minor", 1), ("E♭ minor", -1), ("B♭ major", 2), ("Something", nil)] as [(String, Int?)])
+    func aFileCanFitInWithASong(key: String, shift: Int?) {
+        var audio = file(10)
+        audio.key = key
+        #expect(audio.shift(toKeyOf: DiscoSession.session.song) == shift && audio.shift(toKeyOf: Song()) == nil)
     }
 
     @Test func filesAreKnownByTheirFirstBytes() {

@@ -102,15 +102,16 @@ public struct Arrangement: Hashable, Sendable {
 
     // MARK: - What plays from a beat on
 
-    /// Goes round and round with one turn of a song. A sound file that is longer than the loop takes the rounds it needs.
-    public mutating func loop(_ turn: Int, of form: SongForm, at beat: Double, isEdit: Bool = false) {
-        let section = form.section(in: turn), length = form.beats(of: turn), round = (beat / Song.beats).rounded(.down) * Song.beats
+    /// Goes round and round with one turn of a song, which began on the beat `since`. A sound file that is longer than the
+    /// song takes the rounds it needs.
+    public mutating func loop(_ turn: Int, of form: SongForm, since: Double? = nil, at beat: Double, isEdit: Bool = false) {
+        let section = form.section(in: turn), beats = form.beats(of: turn), since = since ?? (beat / Song.beats).rounded(.down) * Song.beats, running = form.running(into: turn)
         var song = section.loop, reels: [Lane: Reel] = [:]
-        for (lane, track) in song.tracks where !track.hasContent && !track.isResting {
-            // Here it goes on in the middle of a file that began earlier in the song.
-            guard let running = form.clipRunning(on: lane, into: turn) else { continue }
-            song.tracks[lane]?.clip = running.clip
-            reels[lane] = Reel(start: round, passed: running.passed - running.clip.beat, period: length.upperBound - length.lowerBound)
+        for (lane, track) in song.tracks where !track.isResting {
+            // Of a file that runs on through the song, only the part that belongs to this turn is heard.
+            guard let clip = running[lane]?.clip ?? track.clip, clip.runsOn, form.order.count > 1 else { continue }
+            song.tracks[lane]?.clip = clip
+            reels[lane] = Reel(start: since, passed: (running[lane]?.passed ?? 0) - clip.beat, period: beats.upperBound - beats.lowerBound)
         }
         change(to: song, at: beat, isEdit: isEdit, reels: reels)
         note(Stretch(from: beat, section: section.id, name: section.name, turn: turn))
@@ -121,19 +122,20 @@ public struct Arrangement: Hashable, Sendable {
     public mutating func play(_ form: SongForm, since start: Double, at beat: Double, isEdit: Bool = false) {
         end = start + form.beats
         for turn in form.order.indices {
-            let beats = form.beats(of: turn), section = form.section(in: turn), from = max(start + beats.lowerBound, beat)
+            let beats = form.beats(of: turn), section = form.section(in: turn), begin = start + beats.lowerBound, from = max(begin, beat)
             guard start + beats.upperBound > beat else { continue }
+            let running = form.running(into: turn)
             var song = section.loop, reels: [Lane: Reel] = [:]
             for (lane, track) in song.tracks where !track.isResting {
-                if let clip = track.clip {
-                    reels[lane] = Reel(start: start + beats.lowerBound + clip.beat, period: clip.runsOn ? .infinity : clip.period(at: form.tempo))
-                } else if !track.hasContent, let running = form.clipRunning(on: lane, into: turn) {
-                    song.tracks[lane]?.clip = running.clip
-                    reels[lane] = Reel(start: start + beats.lowerBound - running.passed + running.clip.beat)
+                if let (clip, passed) = running[lane] {
+                    song.tracks[lane]?.clip = clip
+                    reels[lane] = Reel(start: begin - passed + clip.beat)
+                } else if let clip = track.clip {
+                    reels[lane] = Reel(start: begin + clip.beat, period: clip.runsOn ? .infinity : clip.period(at: form.tempo))
                 }
             }
             change(to: song, at: from, isEdit: isEdit && from == beat, reels: reels)
-            note(Stretch(from: from, section: section.id, name: section.name, turn: turn, arrival: from == start + beats.lowerBound ? .planned : .first))
+            note(Stretch(from: from, section: section.id, name: section.name, turn: turn, arrival: from == begin ? .planned : .first))
         }
         var silence = Song()
         silence.tempo = form.tempo
@@ -177,7 +179,7 @@ public struct Arrangement: Hashable, Sendable {
     /// round if it fits in, and with the next one if it is longer, or its start would be lost.
     private func reel(for clip: Clip, at beat: Double, after playing: Part?) -> Reel {
         let period = clip.period(at: paces.last?.tempo ?? Song.defaultTempo)
-        if let reel = playing?.reel, let old = playing?.track.clip, old.audio == clip.audio, old.from == clip.from, reel.passed == 0, reel.period.isFinite {
+        if let reel = playing?.reel, let old = playing?.track.clip, old.audio == clip.audio, old.from == clip.from, reel.passed == 0 {
             return Reel(start: reel.start - old.beat + clip.beat, period: period)
         }
         return Reel(start: (beat / Song.beats).rounded(period > Song.beats ? .up : .down) * Song.beats + clip.beat, period: period)

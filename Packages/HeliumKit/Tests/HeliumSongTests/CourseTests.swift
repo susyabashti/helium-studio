@@ -1,0 +1,161 @@
+import Foundation
+@testable import HeliumSong
+import Testing
+
+struct CourseTests {
+    private let verse = 1, chorus = 2, bridge = 3
+
+    /// Verse, chorus, verse, bridge, chorus: each has another bass note, and they last for 2, 1, 1, 1 and 2 rounds.
+    private var form: SongForm {
+        var form = SongForm(tempo: 120)
+        form.apply(.renameSection(verse, "Verse"))
+        form.apply(.add(.bass, Track(name: "Bass", instrument: .analogBass, notes: [Note(beat: 0, length: 1, pitch: 40 + verse)])))
+        for (id, name) in [(chorus, "Chorus"), (bridge, "Bridge")] {
+            form.apply(.addSection(id, name: name, like: verse))
+            form.apply(.within(id, .write(.bass, [Note(beat: 0, length: 1, pitch: 40 + id)], from: 0, to: 16)))
+        }
+        form.apply(.order([.init(verse, times: 2), .init(chorus), .init(verse), .init(bridge), .init(chorus, times: 2)]))
+        return form
+    }
+
+    /// The section that is heard at each of these beats, by its bass.
+    private func heard(_ course: Course, _ beats: Double...) -> [Int?] { beats.map { course.arrangement.tracks(at: $0)[.bass]?.notes.first.map { $0.pitch - 40 } } }
+
+    private func begun(at turn: Int = 0, isLooping: Bool) -> Course {
+        var course = Course(form)
+        course.setLooping(isLooping, at: 0)
+        _ = course.go(to: turn, at: 0)
+        course.begin()
+        return course
+    }
+
+    @Test func beforeItBeginsItOnlyStandsThere() {
+        var course = Course(form)
+        #expect(!course.isUnderWay && course.isLooping && course.section.name == "Verse" && heard(course, -100, 0, 1000) == [1, 1, 1])
+        #expect(course.go(to: 1, at: 0) == nil && course.section.name == "Chorus" && heard(course, 5) == [2])
+        course.change(to: SongForm(), at: 0)
+        #expect(course.turn == 0 && course.arrangement == Arrangement(always: Song()))
+    }
+
+    @Test func roundAndRound() {
+        var course = begun(at: 1, isLooping: true)
+        #expect(heard(course, -1, 0, 15, 16, 1000) == [nil, 2, 2, 2, 2] && !course.isOver(at: 1e6))
+        // On the next bar, the ring turns on with another section.
+        #expect(course.go(to: 3, at: 20) == nil)
+        #expect(course.turn == 3 && heard(course, 19, 20, 31, 32, 500) == [2, 3, 3, 3, 3])
+        course.follow(to: 200)
+        #expect(course.turn == 3)
+    }
+
+    @Test func fromStartToEnd() {
+        var course = begun(isLooping: false)
+        #expect(heard(course, 0, 31, 32, 48, 64, 80, 111, 112) == [1, 1, 2, 1, 3, 2, 2, nil])
+        let turns = [0.0, 31, 32, 50, 64, 80, 111.9].map { beat -> Int in
+            course.follow(to: beat)
+            return course.turn
+        }
+        #expect(turns == [0, 0, 1, 2, 3, 4, 4] && !course.isOver(at: 111.9) && course.isOver(at: 112))
+        course.stop()
+        #expect(course.turn == 0 && !course.isUnderWay && !course.isLooping && heard(course, 200) == [1])
+    }
+
+    @Test func aSongCanStartAnywhereAndJump() {
+        var course = begun(at: 3, isLooping: false)
+        #expect(heard(course, 0, 16, 47, 48) == [3, 2, 2, nil] && course.arrangement.end == 48)
+        course.follow(to: 20)
+        #expect(course.turn == 4)
+        #expect(course.go(to: 2, at: 24) == 0, "The needle is put on beat 0, where the verse begins now")
+        #expect(course.turn == 2 && heard(course, 0, 16, 32, 63) == [1, 3, 2, 2] && course.arrangement.end == 64)
+    }
+
+    @Test func itGoesOnFromTheRoundThatPlays() {
+        // The verse has two rounds. The fourth time round is like the second one, so the chorus is next.
+        var course = begun(isLooping: true)
+        course.setLooping(false, at: 53)
+        #expect(!course.isLooping && heard(course, 53, 63, 64, 80, 96) == [1, 1, 2, 1, 3] && course.arrangement.end == 144)
+        // Of the third one, there is one more to go.
+        course = begun(isLooping: true)
+        course.setLooping(false, at: 33)
+        #expect(heard(course, 47, 48, 63, 64) == [1, 1, 1, 2])
+        // Before the first beat, everything is still ahead.
+        course = begun(isLooping: true)
+        course.setLooping(false, at: 0)
+        #expect(heard(course, 0, 31, 32) == [1, 1, 2])
+    }
+
+    @Test func itStaysWithWhatPlays() {
+        var course = begun(isLooping: false)
+        course.setLooping(true, at: 50)
+        #expect(course.turn == 2 && course.section.name == "Verse" && heard(course, 50, 64, 80, 1000) == [1, 1, 1, 1] && course.arrangement.end == .infinity)
+        // And back again: the bridge comes after this verse.
+        course.setLooping(false, at: 100)
+        #expect(heard(course, 100, 111, 112) == [1, 1, 3])
+    }
+
+    /// Whatever happens to the order, the music goes on with what is playing.
+    @Test func theOrderCanChangeOnTheWay() {
+        var course = begun(isLooping: false), new = form
+        course.follow(to: 50)
+        new.apply(.order([.init(bridge), .init(verse), .init(chorus), .init(verse), .init(chorus), .init(chorus)]))
+        course.change(to: new, at: 52)
+        #expect(course.turn == 3 && heard(course, 52, 63, 64, 80, 96) == [1, 1, 2, 2, nil], "The second verse is the second verse")
+        new.apply(.removeSection(verse))
+        course.change(to: new, at: 56)
+        #expect(course.turn == 2 && course.section.name == "Chorus" && heard(course, 55, 56, 63) == [1, 2, 2], "What took its place")
+    }
+
+    @Test func aLoopGoesWhereSomethingChanges() {
+        var course = begun(isLooping: true), new = form
+        new.apply(.within(chorus, .write(.bass, [Note(beat: 0, length: 1, pitch: 70)], from: 0, to: 16)))
+        course.change(to: new, at: 24, goingTo: chorus)
+        #expect(course.turn == 1 && heard(course, 23, 24, 100) == [1, 30, 30])
+        // It is there already, and stays with the turn it has.
+        _ = course.go(to: 4, at: 40)
+        course.change(to: new, at: 44, goingTo: chorus)
+        #expect(course.turn == 4)
+        course.change(to: new, at: 48)
+        #expect(course.turn == 4)
+        // A song that is played from start to end isn't disturbed.
+        var song = begun(isLooping: false)
+        song.change(to: new, at: 4, goingTo: chorus)
+        #expect(song.turn == 0 && heard(song, 4, 32) == [1, 30])
+    }
+
+    @Test func theSessionTellsItself() {
+        var session = Session(title: "Test", tempo: 120)
+        let bass = { (pitch: Int) in Track(name: "Bass", instrument: .analogBass, notes: [Note(beat: 0, length: 1, pitch: pitch)]) }
+        session.add(did: "Added a bass", [.add(.bass, bass(41))])
+        session.add(did: "Added a chorus", [.addSection(chorus, name: "Chorus", like: verse), .within(chorus, .write(.bass, bass(42).notes, from: 0, to: 16))])
+        session.add(did: "Chorus first", [.order([.init(chorus), .init(verse)])])
+        session.add(did: "Drums", [.add(.drums, bass(36))])
+        var course = Course(session.form)
+        course.tell(session)
+        #expect(course.isTelling && course.section.name == "Loop" && course.turn == 1 && heard(course, 0, 16, 32, 48) == [1, 2, 2, 1])
+        course.follow(to: 20)
+        #expect(course.turn == 0 && course.isTelling)
+        // Somebody turns the bass down while there is more to come. The drums still wait for their turn.
+        session.add(did: "Quieter", [.level(.bass, -6)])
+        course.change(.bass, in: session.form, at: 21)
+        #expect(course.isTelling && course.arrangement.tracks(at: 30)[.bass]?.mix.level == -6 && course.arrangement.tracks(at: 47)[.drums] == nil && course.arrangement.tracks(at: 48)[.drums] != nil)
+        course.follow(to: 49)
+        #expect(!course.isTelling && course.isLooping && course.section.name == "Loop")
+        course.setLooping(false, at: 60)
+        #expect(course.arrangement.end == 64, "The verse is the end of this song")
+    }
+
+    /// Whether it goes round or on, a file that plays isn't touched.
+    @Test func aFileKeepsItsPlace() {
+        var form = form
+        let clip = Clip(audio: "a", to: 60, beat: 2, tempo: 120, runsOn: true)
+        form.apply(.add(.vocals, Track(name: "Voice", clip)))
+        var course = Course(form)
+        course.setLooping(false, at: 0)
+        course.begin()
+        func place(_ beat: Double) -> Double? { course.arrangement[.vocals].last { $0.from <= beat && beat < $0.to && $0.track.clip != nil }?.reel?.place(at: beat) }
+        #expect(place(1) == nil && place(2) == 0 && place(40) == 38 && place(100) == 98 && course.arrangement[.vocals].count { $0.track.clip != nil } == 1)
+        course.setLooping(true, at: 40)
+        #expect(place(40) == 38 && place(47.5) == 45.5 && place(48) == 30, "Round and round with the chorus, there is only what belongs to it")
+        course.setLooping(false, at: 70)
+        #expect(place(70) == 36 && place(80) == 46, "And on into the verse")
+    }
+}

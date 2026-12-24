@@ -25,6 +25,12 @@ public struct Chord: Hashable, Codable, Sendable {
         return [place(bass, 44)] + upper.sorted()
     }
 
+    /// The tone it is built on, in semitones above C, and whether it is a minor one.
+    var root: (tone: Int, isMinor: Bool)? {
+        guard let (root, rest) = Pitch.parseTone(name.filter { $0 != " " }[...]), let tones = Self.kinds[String(rest.prefix { $0 != "/" })] else { return nil }
+        return ((root + 12) % 12, tones.contains(3))
+    }
+
     /// Semitones above the root.
     private static let kinds: [String: [Int]] = {
         let table: [(names: String, tones: [Int])] = [

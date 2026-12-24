@@ -58,7 +58,7 @@ public enum AudioFile {
             hash.update(data: part)
             try Task.checkCancellation()
         }
-        return Audio(id: name(of: hash), name: name, kind: Audio.kind(of: start ?? Data()) ?? url.pathExtension.lowercased(), seconds: 0)
+        return Audio(id: Self.name(of: hash), name: name, kind: Audio.kind(of: start ?? Data()) ?? url.pathExtension.lowercased(), seconds: 0)
     }
 
     private static func name(of hash: SHA256) -> Audio.ID { hash.finalize().map { String(format: "%02x", $0) }.joined() }
