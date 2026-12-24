@@ -8,6 +8,13 @@ public struct Songbook: Sendable {
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Helium Studio", directoryHint: .isDirectory)
     }
 
+    /// Where songs go as sound files when nobody says where: a folder in Music.
+    public static var exports: URL {
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)
+        guard ProcessInfo.processInfo.environment["HELIUM_HOME"] == nil, let music = music.first else { return home.appending(path: "Exports", directoryHint: .isDirectory) }
+        return music.appending(path: "Helium Studio", directoryHint: .isDirectory)
+    }
+
     public let folder: URL
 
     public init(folder: URL = Songbook.home.appending(path: "Songs", directoryHint: .isDirectory)) {

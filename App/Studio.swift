@@ -681,9 +681,8 @@ final class Studio: Desk {
 
     /// The same for an agent, into a folder for such files. Nothing that is there already is written over.
     func export(as kind: SoundKind) async throws -> URL {
-        let folder = URL.musicDirectory.appending(path: "Helium Studio", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = songbook.file(for: session.title, in: folder, as: kind.rawValue)
+        try FileManager.default.createDirectory(at: Songbook.exports, withIntermediateDirectories: true)
+        let file = songbook.file(for: session.title, in: Songbook.exports, as: kind.rawValue)
         try await write(to: file)
         return file
     }
