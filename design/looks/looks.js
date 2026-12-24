@@ -8,6 +8,7 @@
     { id: 'aurora', name: 'Aurora', about: 'The song as a curtain of light. Low notes glow at the hem, high notes at the top, and time flows out from the middle.' },
     { id: 'bloom', name: 'Bloom', about: 'The song as a flower woven from light. Every chord has its own shape, and grows through it from the heart.' },
     { id: 'cell', name: 'Cell', about: 'The song as a body that divides. Every chord splits into its notes, and the piano turns them.' },
+    { id: 'pixel', name: 'Pixel', about: 'The song as a sky in pixel art. Four bars are one day, and every chord is another light.' },
   ];
   const $ = id => document.getElementById(id), draw = H.stage.create, build = H.scene.build;
   const store = { get() { try { return localStorage.getItem('helium-look'); } catch (e) { return null; } }, set(v) { try { localStorage.setItem('helium-look', v); } catch (e) { /* not remembered */ } } };
