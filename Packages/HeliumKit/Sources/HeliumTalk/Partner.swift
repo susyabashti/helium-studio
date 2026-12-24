@@ -151,16 +151,20 @@ public actor Partner {
             throw Failure.needsSignIn
         }
         guard let id = answer["sessionId"]?.text else { throw Failure.tooOld }
-        await thinkLess(id, answer["configOptions"]?.list ?? [])
+        let options = answer["configOptions"]?.list ?? []
+        // People wait for the music, and a change to a song doesn't take deep thought.
+        await set("thought_level", to: "low", options, id)
+        // Whatever isn't about music has to ask first, also if the person lets their agent do more elsewhere.
+        await set("mode", to: "default", options, id)
         return Session(id: id, briefing: canBeBriefed ? nil : Self.briefing)
     }
 
-    /// People wait for the music, and a change to a song doesn't take deep thought.
-    private func thinkLess(_ session: String, _ options: [JSON]) async {
-        guard let option = options.first(where: { $0["category"]?.text == "thought_level" }), let id = option["id"] else { return }
+    /// Agents have their own options, but the protocol says what some of them are about.
+    private func set(_ category: String, to value: String, _ options: [JSON], _ session: String) async {
+        guard let option = options.first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
         let choices = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
-        guard choices.contains("low"), option["currentValue"]?.text != "low" else { return }
-        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": "low"])
+        guard choices.contains(value), option["currentValue"]?.text != value else { return }
+        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": .text(value)])
     }
 
     /// What the two best-known agents need to hear, each in its own words, to leave files and commands alone. They may read the
@@ -241,7 +245,7 @@ private actor Ears {
         guard let name = Self.tool(call) ?? known?.name else { return }
         // Text before a tool call is a plan, not an answer.
         if known == nil { said = "" }
-        let input = call["rawInput"], track = (input?["track"] ?? input?["arguments"]?["track"])?.text ?? known?.track
+        let input = call["rawInput"], track = (input?["track"] ?? (input?["arguments"] ?? input?["Arguments"])?["track"])?.text ?? known?.track
         guard known == nil || known?.track != track else { return }
         tools[id] = (name, track)
         onEvent(.reaches(tool: name, track: track))
@@ -251,6 +255,11 @@ private actor Ears {
     /// `helium/track_add`, `track_add (helium MCP Server)` and so on.
     private static func tool(_ call: JSON) -> String? {
         let input = call["rawInput"]
+        // Antigravity has one tool for the tools of all servers, and may put a few more letters after the name of the server.
+        if let server = input?["ServerName"]?.text {
+            guard server.wholeMatch(of: /helium(_[0-9a-f]{8})?/) != nil, let name = input?["ToolName"]?.text else { return nil }
+            return HeliumAgent.Tools.all.first { $0.name == name }?.name
+        }
         let names = [call["name"]?.text, call["_meta"]?["claudeCode"]?["toolName"]?.text, call["title"]?.text, input?["tool"]?.text].compactMap(\.self)
         let isOurs = names.contains { $0.lowercased().contains("helium") } || input?["server"]?.text == "helium"
         guard isOurs else { return nil }

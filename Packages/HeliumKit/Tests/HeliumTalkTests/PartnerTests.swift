@@ -56,8 +56,9 @@ private final class Events: Sendable {
     @Test func aSentenceBecomesToolCallsAndAnAnswer() async throws {
         let agent = try ScriptedAgent(Self.greeting + """
             m = hear(); answer(m, {"sessionId": "s1", "configOptions": [
-                {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "high", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}]})
-            m = hear(); answer(m, {"configOptions": []})
+                {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "high", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+                {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [{"value": "default", "name": "Default"}, {"value": "auto", "name": "Auto"}]}]})
+            for _ in range(2): m = hear(); answer(m, {"configOptions": []})
             m = hear()
             update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Let me see."})
             update(sessionUpdate="tool_call", toolCallId="a", title="mcp__helium__notes_write", rawInput={})
@@ -92,7 +93,7 @@ private final class Events: Sendable {
         #expect(new["cwd"]?.text == agent.folder.appending(path: "work").path)
         let server = try #require(new["mcpServers"]?.list?.first)
         #expect(server["command"]?.text == "/helium-mcp" && server["env"]?.list == [["name": "HELIUM_HOME", "value": "/elsewhere"], ["name": "HELIUM_PARTNER", "value": "1"]])
-        #expect(heard.first { $0["method"]?.text == "session/set_config_option" }?["params"]?["value"]?.text == "low")
+        #expect(heard.filter { $0["method"]?.text == "session/set_config_option" }.map { $0["params"]?["value"]?.text } == ["low", "default"])
         let prompt = heard.first { $0["method"]?.text == "session/prompt" }?["params"]?["prompt"]?.list
         #expect(prompt?.compactMap { $0["text"]?.text } == ["<song>\n122 BPM\n</song>", "make the bass livelier"])
         #expect(heard.first { $0["id"]?.number == 90 }?["result"]?["outcome"] == ["outcome": "selected", "optionId": "always"])
@@ -129,6 +130,36 @@ private final class Events: Sendable {
         #expect(answers == ["yes", "yes", "no", "no", "no"])
         let new = agent.heard.first { $0["method"]?.text == "session/new" }?["params"]
         #expect(new?["_meta"]?["claudeCode"]?["options"]?["tools"] == ["WebSearch", "WebFetch"])
+    }
+
+    /// Antigravity calls the tools of every server through one of its own.
+    @Test func oneToolForAllServersIsLookedInto() async throws {
+        let options = #"[{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}]"#
+        let agent = try ScriptedAgent(Self.greeting + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            m = hear()
+            def call(id, title, **input): return {"toolCallId": id, "name": "call_mcp_tool", "title": title, "kind": "execute", "rawInput": input}
+            calls = [
+                call("a", "MCP Tool track_add", ServerName="helium", ToolName="track_add", Arguments={"name": "Bass"}),
+                call("b", "MCP Tool notes_write", ServerName="helium_14574590", ToolName="notes_write", Arguments={"track": "Bass"}),
+                call("c", "MCP Tool track_add", ServerName="other", ToolName="track_add", Arguments={}),
+                call("d", "MCP Tool helium", ServerName="helium-files", ToolName="track_add", Arguments={}),
+                call("e", "MCP Tool delete_all", ServerName="helium", ToolName="delete_all", Arguments={}),
+                {"toolCallId": "f", "title": "Run command", "kind": "execute", "rawInput": {"CommandLine": "open helium"}},
+            ]
+            for number, call in enumerate(calls):
+                update(sessionUpdate="tool_call", **call)
+                send({"id": 90 + number, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": call, "options": \(options)}})
+                hear()
+            answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let events = Events(), partner = try agent.partner { events.add($0) }
+        _ = try await partner.ask("a bass", song: "")
+        await partner.stop()
+        #expect(events.all == [.reaches(tool: "track_add", track: nil), .reaches(tool: "notes_write", track: "Bass")])
+        let answers = (90..<96).map { number in agent.heard.first { $0["id"]?.number == Double(number) }?["result"]?["outcome"]?["optionId"]?.text }
+        #expect(answers == ["yes", "yes", "no", "no", "no", "no"])
     }
 
     @Test func aQuestionWaitsForWhatWasSaidBefore() async throws {

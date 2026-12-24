@@ -4,16 +4,18 @@ These are the tools an agent plays Helium Studio with. The texts that agents rea
 
 ## Adding Helium to an agent
 
-Helium starts Claude, Codex or Gemini CLI by itself and hands it these tools, so there is nothing to add for talking to Helium. This is for using Helium from an agent that runs somewhere else.
+Helium starts Claude, Codex or Antigravity by itself and hands it these tools, so there is nothing to add for talking to Helium. This is for using Helium from an agent that runs somewhere else.
 
-Choose **Agent > Choose an Agent > Use another agent** in the app. The Claude app and Cursor are added with a click, and both ask you to confirm. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
+Choose **Agent > Choose an Agent > Use another agent** in the app. The Claude app, Antigravity and Cursor are added with a click. Claude and Cursor ask you to confirm, and Antigravity sees Helium once you quit it and open it again. For agents in Terminal it copies a line to paste. These are the lines when the app is in Applications:
 
 ```sh
 HELIUM="/Applications/Helium Studio.app/Contents/Helpers/helium-mcp"
 claude mcp add --scope user helium -- "$HELIUM"
 codex mcp add helium -- "$HELIUM"
-gemini mcp add --scope user helium "$HELIUM"
+agy mcp add helium -- "$HELIUM"
 ```
+
+Antigravity keeps its servers in one file, `~/.gemini/config/mcp_config.json`, for the app, the editor and the command-line program, so adding Helium once is enough.
 
 Any other agent needs only the path of the helper. If you move the app later, add it again, because the path is then a different one.
 

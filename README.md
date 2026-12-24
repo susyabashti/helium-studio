@@ -2,7 +2,7 @@
 
 A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. Turn the loop into verses and choruses, put a vocal from a file or from the web over it, and export the finished song. All of it is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
 
-Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Gemini CLI and Cursor.
+Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Antigravity and Cursor.
 
 ## Where it stands
 
@@ -27,7 +27,7 @@ Hold Space and say what you want, such as "a late-night house loop with a warm b
 | --- | --- |
 | [Claude Code](https://claude.com/product/claude-code) 2.1.327 or later | [Node.js](https://nodejs.org) 22 or later |
 | [Codex](https://openai.com/codex) 0.166 or later | Node.js 22 or later |
-| [Gemini CLI](https://geminicli.com) | Nothing else |
+| [Antigravity CLI](https://antigravity.google/download) 1.5 or later | Nothing else. The Antigravity app doesn't bring it |
 
 Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
 
