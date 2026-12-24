@@ -92,6 +92,59 @@ struct ChordTests {
     }
 }
 
+/// The demo's chords at every picture of a song, without anything else that plays.
+private struct Rehearsal {
+    var moment = LookMoment()
+    let track: ChordTrack
+
+    init(from beat: Double = 0) throws {
+        let chords = ChordShape.all(in: try #require(DiscoSession.session.song.tracks[.chords]).notes)
+        track = try #require(ChordTrack(.chords, chords, arrival: 0, presence: 1))
+        (moment.beat, moment.seconds, moment.chords) = (beat, 1 / 60, track)
+    }
+
+    mutating func play(seconds: Double, _ each: (LookMoment) -> Void) {
+        for _ in 0..<Int((seconds * 60).rounded()) {
+            each(moment)
+            moment.beat += 1 / 60 / moment.secondsPerBeat
+        }
+    }
+}
+
+struct LookShapeTests {
+    /// The disc remembers the last bars, whatever happens to the song after that.
+    @Test func aDropKeepsTheChordItWasBornWith() throws {
+        var song = try Rehearsal(), look = DreamLook(), born: [Int: Float] = [:], angles: [Int: Float] = [:]
+        song.play(seconds: 12) { moment in
+            let uniforms = look.picture(of: moment).uniforms, rings = [uniforms.rings.0, uniforms.rings.1, uniforms.rings.2, uniforms.rings.3], newest = Int(moment.beat / 2)
+            if born[newest] == nil { born[newest] = moment.chord!.now.root == 7 ? 8 : moment.chord!.now.root == 5 ? 7 : 5 }
+            for (index, ring) in rings.enumerated() where newest >= index {
+                #expect(ring.cells == born[newest - index])
+                if let angle = angles[newest - index] { #expect(abs(remainder(ring.angle - angle, 2 * .pi)) < 0.01) }
+                angles[newest - index] = ring.angle
+            }
+        }
+        #expect(Set(born.values) == [5, 7, 8])
+    }
+
+    /// With less motion asked for, one chord goes out before the next one is to be seen, and quick ones are left out.
+    @Test func aVeilCoversEveryChange() throws {
+        var song = try Rehearsal(from: 7), veil = Veil(), last = (root: 2, light: 1.0), roots: [Int] = []
+        song.play(seconds: 6) { moment in
+            let (chord, light) = veil.follow(moment.chord, in: moment)
+            #expect(abs(light - last.light) < 0.12)
+            if let root = chord?.root, root != last.root {
+                #expect(light < 0.01)
+                roots.append(root)
+            }
+            last = (chord?.root ?? -1, light)
+        }
+        #expect(roots == [5, 7, 2] && last.light == 1)
+        song.moment.secondsPerBeat = 0.15
+        song.play(seconds: 6) { #expect(veil.follow($0.chord, in: $0).chord?.root == 2) }
+    }
+}
+
 struct LookDirectorTests {
     private func play(_ director: inout StageDirector, _ input: StageInput, from: Double, seconds: Double, each: (StageDirector) -> Void = { _ in }) {
         for frame in 0..<Int((seconds * 60).rounded()) {
@@ -174,7 +227,7 @@ struct LookDirectorTests {
     private static let width = 640, height = 400
 
     /// Every look has light in the middle, and never loses a number on the way.
-    @Test(arguments: [Look.bloom, .pixel]) func aLookIsAPicture(look: Look) throws {
+    @Test(arguments: [Look.bloom, .pixel, .dream]) func aLookIsAPicture(look: Look) throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
         descriptor.usage = .renderTarget

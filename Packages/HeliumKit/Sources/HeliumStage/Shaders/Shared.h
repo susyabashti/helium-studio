@@ -38,6 +38,22 @@ static inline float wrapped(float x, float length) { return x - length * floor(x
 /// The shortest way from one angle to another, from half a turn back to half a turn on.
 static inline float turned(float angle) { return angle - fullTurn * floor(angle / fullTurn + .5); }
 
+/// Thresholds from 0 to 1 in a regular pattern of eight by eight. Light becomes dots where it is above them.
+static inline float dither(float2 cell) {
+    float threshold = 0;
+    for (float size = 1; size < 8; size *= 2) {
+        float2 a = floor(cell / size);
+        threshold += fract(a.x * .5 + a.y * a.y * .75) / (size * size);
+    }
+    return threshold;
+}
+
+/// How far away the edge of a square with round corners is, below 0 inside. `away` is how far its middle is to each side.
+static inline float squareAt(float2 away, float side, float round) {
+    float2 corner = away - side + round;
+    return length(max(corner, 0.0)) - round + min(max(corner.x, corner.y), 0.0);
+}
+
 /// A soft bump around 0.
 static inline float bump(float x) { return exp(-x * x); }
 
