@@ -63,7 +63,7 @@ The stage goes to the projector as its own full-screen picture, with no controls
 
 ## Looks
 
-The song can be drawn in more than one way. The Ring is the approved look. The other six are proposals beside it, waiting for a decision. All seven play the same session from the same tracks, and nothing else about the studio changes with them.
+The song can be drawn in more than one way. Helium opens with the Ring, the look that this design began with. The other six draw the same song from the same tracks, and nothing else about the studio changes with them.
 
 | Look | What the song is | While you talk |
 | --- | --- | --- |
@@ -74,6 +74,18 @@ The song can be drawn in more than one way. The Ring is the approved look. The o
 | Cell | A drop of glass that divides into the notes of every chord | The cells flow together into one ring of glass, which trembles with your voice |
 | Pixel | A sky over the sea in pixel art, where four bars are one day | The sun goes down, and your voice stands on the horizon as columns of light |
 | Dream | A disc in which one drop divides forever, into cells of glass, then dots, then pixels | The disc opens around your words |
+
+### Choosing a look
+
+The choice sits where a Mac app keeps its choices. Nothing on the studio screen shows it.
+
+| Where | How it works |
+| --- | --- |
+| View > Look, in the menu bar | All seven by name, with a checkmark beside the one you see. ⌘L goes on to the next one, and ⇧⌘L back. |
+| Settings, ⌘, | One row with a small picture of each. Point at one, and the line below tells what it is. A click or an arrow key changes the stage behind the window at once. |
+| Your voice, or an agent | "Show me the orb", "next look". Agents use `stage_set`. |
+
+The old look fades into the new one in just under a second, and the music goes on. Helium remembers the choice on this Mac. It isn't a part of the song, so undo leaves it alone and a song you give away doesn't carry it. The wall shows the same look as the window.
 
 ### Orb and Aurora
 
@@ -106,21 +118,25 @@ These four change their shape with the chords. They read the chords from the not
 
 ### Rules for every look
 
+- A recorded voice is a white line, drawn beside the melody. A choir or a harmony has as many lines as it has voices.
+- Every part of a song can be seen, also in a song without chords.
 - Nothing cuts. A shape is worked out from the clock, and it changes into the next one without a sudden frame. The light of a hit takes about 60 ms to come up.
 - Shapes begin to change a little before the chord, so that they arrive on it.
-- With Reduce Motion on, shapes hold still, and one gives way to the next in a fade or a slow wave.
+- With Reduce Motion on, or motion turned down to nothing, shapes hold still. A new chord comes in while the old one goes dark.
 - Studio shows the Ring's timeline in every look, because editing needs a timeline.
-- A proposed look that is not on screen gives its picture memory back after two seconds.
+- A look that is not on screen gives its picture memory back.
 
-On an M3 Max at 2048 by 1536, one frame took:
+On an M3 Max, one picture of a finished song takes the graphics chip this long:
 
-| Ring | Orb | Aurora | Bloom | Cell | Pixel | Dream |
-| --- | --- | --- | --- | --- | --- | --- |
-| 3.5 ms | 3.3 ms | 4.1 ms | 1.4 ms | 2.4 ms | 1.5 ms | 2.3 ms |
+| Pixels | Ring | Orb | Aurora | Bloom | Cell | Pixel | Dream |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2560 by 1600 | 2.5 ms | 2.2 ms | 2.8 ms | 0.6 ms | 1.7 ms | 0.7 ms | 1.5 ms |
+| 3840 by 2160 | 3.7 ms | 3.1 ms | 4.8 ms | 0.8 ms | 3.1 ms | 0.9 ms | 2.7 ms |
+| 2560 by 1600, with 24 tracks | 4.9 ms | 2.1 ms | 3.3 ms | 0.5 ms | 2.1 ms | 0.6 ms | 1.6 ms |
 
-A 120 Hz display leaves 8.3 ms.
+A 120 Hz display leaves 8.3 ms, for the window and the projector together. In the window, every look holds 120 pictures a second with 24 tracks. Next to a wall of 3840 by 2160 pixels that also wants 120, the Ring falls to 90 with so many tracks, and Aurora to 116. Most projectors only show 60.
 
-To compare them, serve the `design` folder and open `looks.html`. The switch is at the top, and the left and right arrow keys work too.
+The looks were designed in a web page first. To see it, serve the `design` folder and open `looks.html`. The switch is at the top, and the left and right arrow keys work too. Where the app and the page differ, the app is newer.
 
 ## Keys
 
@@ -131,6 +147,8 @@ To compare them, serve the `design` folder and open `looks.html`. The switch is 
 | 1, 2, 3 | Stage, Studio, Projector |
 | L | Stay with this section, or play on |
 | Command Z | Undo the last step |
+| Command L | Next look. With Shift, the one before |
+| Command comma | The settings, with a picture of every look |
 | Drag on the picture | Look around it |
 
 ## What is real in the preview
@@ -156,7 +174,7 @@ To compare them, serve the `design` folder and open `looks.html`. The switch is 
 | `js/room.js` | The projector view and fitting the corners |
 | `js/app.js` | The session, the movement between poses, and the controls |
 
-The six proposed looks are in `design/looks` and leave the preview's files as they are.
+The six looks beside the Ring are in `design/looks` and leave the preview's files as they are.
 
 | File | What it holds |
 | --- | --- |
