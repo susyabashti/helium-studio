@@ -59,6 +59,9 @@ public struct TimelineLayout: Equatable, Sendable {
     /// The part of a lane that is glass, and the part of that glass that has rows.
     static let glass = 0.80, rows = 0.95
 
+    /// How much of an open voice's lane its controls take up, in points from the bottom.
+    public static let foot: CGFloat = 54
+
     public func rowHeight(_ rows: NoteRows.Span, in lane: Lane) -> CGFloat { Self.rowHeight(rows, in: self.lane(lane).height) }
     public static func rowHeight(_ rows: NoteRows.Span, in height: CGFloat) -> CGFloat { height * glass * Self.rows / rows.count }
 

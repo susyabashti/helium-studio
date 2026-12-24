@@ -31,8 +31,8 @@ struct TimelineOverlay: View {
                 }
                 if let lane = editor.shown, lane == open, studio.song.tracks[lane]?.vocal != nil {
                     let rect = layout.lane(lane)
-                    VoicePicker(studio: studio, lane: lane, sing: sing)
-                        .place(CGRect(x: rect.minX, y: rect.maxY - 48, width: rect.width, height: 40))
+                    VoicePicker(studio: studio, lane: lane, width: rect.width, sing: sing)
+                        .place(CGRect(x: rect.minX, y: rect.maxY - TimelineLayout.foot + 6, width: rect.width, height: 40))
                         .transition(.opacity)
                 }
                 if let frame = editor.frame {

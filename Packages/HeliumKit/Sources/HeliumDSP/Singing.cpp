@@ -176,16 +176,22 @@ float loudness(const Loop &loop, double rate) {
 
 // Sits in the mix like a finished recording: always about as loud, clear, and without sudden peaks.
 void finish(Loop &loop, double rate) {
-    const float is = loudness(loop, rate), gain = is > 0 ? std::min(kLoudness / is, decibels(40)) : 0; const size_t count = loop.left.size();
-    std::array<Biquad, 2> mud, air; for (auto &f : mud) f.peak(260, .9, -2.5, rate); for (auto &f : air) f.highShelf(5200, 3, rate);
-    const float up = approach(.004, rate), down = approach(.11, rate), start = 1.2f * kLoudness; float power = 0; const size_t before = std::min(count, size_t(rate * .4));
-    for (size_t n = 0; n < count + before; ++n) {                                          // it comes in from the end of the loop, as it will when it plays
-        const size_t i = (n + count - before) % count; const bool isEnd = n < before;
-        const float l = air[0].run(mud[0].run(loop.left[i] * gain)), r = air[1].run(mud[1].run(loop.right[i] * gain));
-        const float now = std::max(l * l, r * r); power += (now - power) * (now > power ? up : down); const float peak = std::sqrt(power);
-        const float g = peak > start ? std::pow(start / peak, .6f) : 1; if (isEnd) continue;
-        loop.left[i] = l * g; loop.right[i] = r * g;
-    }
+    const size_t count = loop.left.size(), before = std::min(count, size_t(rate * .4)); std::array<Biquad, 2> mud, air;
+    for (auto &f : mud) f.peak(260, .9, -2.5, rate); for (auto &f : air) f.highShelf(5200, 3, rate);
+    // Everything comes in from the end of the loop, as it will when it plays.
+    const auto round = [&](auto &&each) { for (size_t n = 0; n < count + before; ++n) each((n + count - before) % count, n >= before); };
+    std::vector<float> left(count), right(count);
+    round([&](size_t i, bool isHere) { const float l = air[0].run(mud[0].run(loop.left[i])), r = air[1].run(mud[1].run(loop.right[i])); if (isHere) { left[i] = l; right[i] = r; } });
+    loop.left = left; loop.right = right;
+
+    const float is = loudness(loop, rate), gain = is > 0 ? std::min(kLoudness / is, decibels(40)) : 0;
+    const float up = approach(.004, rate), down = approach(.11, rate), start = 1.2f * kLoudness; float power = 0;
+    round([&](size_t i, bool isHere) {
+        const float l = left[i] * gain, r = right[i] * gain, now = std::max(l * l, r * r); power += (now - power) * (now > power ? up : down);
+        const float peak = std::sqrt(power), g = peak > start ? std::pow(start / peak, .6f) : 1; if (isHere) { loop.left[i] = l * g; loop.right[i] = r * g; }
+    });
+    // The peaks of a voice were held down just now, and those of a whisper were not.
+    const float now = loudness(loop, rate), trim = now > 0 ? std::min(.8f * kLoudness / now, 1.4f) : 1; for (size_t i = 0; i < count; ++i) { loop.left[i] *= trim; loop.right[i] *= trim; }
 }
 
 }  // namespace

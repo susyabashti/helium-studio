@@ -169,6 +169,8 @@ final class Conversation {
             hum(for: track, said: sentence)
         case .sing(let track, let isAnother):
             sing(on: track, isAnother: isAnother, said: sentence)
+        case .nothingToDo(let why):
+            show(why, briefly: true)
         case .use(let tool, let arguments):
             studio.saying = sentence
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
@@ -392,7 +394,7 @@ final class Conversation {
             try await singalong.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
         } sing: { [self] name in
             // A name that no track has yet is one for a new track.
-            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
+            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
         }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer

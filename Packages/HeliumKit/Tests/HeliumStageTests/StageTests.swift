@@ -277,6 +277,36 @@ struct StageDirectorTests {
         }
     }
 
+    @Test(arguments: [0.0, 2.5]) func aLineIsDarkWhereItJumps(breath: Double) throws {
+        // Somebody goes from D to A without taking a breath at the end, so the line is lit on both sides of where it jumps.
+        var director = StageDirector(), input = singing()
+        input.takes["one"] = Hum(stride(from: -0.5, to: 16.5, by: 0.02).map { Hum.Reading(beat: $0, pitch: (8..<8 + breath).contains($0) ? nil : $0 < 8 ? 50 : 57, loudness: -20) })
+        direct(&director, input, from: 16, to: 20)
+        let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength), count = Int(StagePathLength)
+        let path = director.frame.path[row..<(row + count)].map(\.self), jumps = path.indices.filter { abs(path[($0 + 1) % count].height - path[$0].height) > 0.02 }
+        #expect(jumps.contains(count - 1) && jumps.count == (breath > 0 ? 2 : 1), "\(jumps)")
+        for jump in jumps { #expect((jump - 1...jump + 2).allSatisfy { path[($0 + count) % count].light == 0 }, "\(jump)") }
+    }
+
+    @Test func anOpenVoiceKeepsClearOfItsControls() throws {
+        var director = StageDirector(), input = singing()
+        input.view = .timeline
+        input.hasVocals = true
+        direct(&director, input, from: 16, to: 20)
+        func line() throws -> (low: Float, high: Float, glass: Float) {
+            let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength)
+            let heights = director.frame.path[row..<(row + Int(StagePathLength))].filter { $0.width > 0.5 }.map(\.height)
+            return (heights.min()!, heights.max()!, try #require(director.frame.glass.last).halfHeight)
+        }
+        let closed = try line()
+        #expect(abs(closed.low + closed.high) < closed.glass * 0.4)
+        input.open = StageInput.OpenTrack(lane: .vocals)
+        direct(&director, input, from: 20, to: 24)
+        let open = try line(), height = director.frame.glass.last!.halfHeight * 2
+        #expect(height > closed.glass * 2.5)
+        #expect(open.low > -open.glass + 0.1 * height && open.high < open.glass, "\(open)")
+    }
+
     @Test func oneVoiceBecomesMany() throws {
         var director = StageDirector(), before: [Float] = [], largest = Float(0)
         direct(&director, singing(), from: 16, to: 18)

@@ -60,6 +60,12 @@ public struct Session: Hashable, Codable, Sendable {
 
     public var song: Song { song(after: steps.count) }
 
+    /// The recorded voice that was sung or changed last. It is who somebody means who says “my voice”.
+    public var lastVoice: Lane? {
+        let song = song
+        return steps.reversed().lazy.filter(\.isOn).flatMap(\.changes).compactMap(\.lane).first { song.tracks[$0]?.vocal != nil }
+    }
+
     /// The song as it was after the first `count` steps.
     public func song(after count: Int) -> Song {
         var song = Song()

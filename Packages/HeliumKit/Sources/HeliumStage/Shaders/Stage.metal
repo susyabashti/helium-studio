@@ -202,13 +202,14 @@ vertex LineVertex lineVertex(uint vertexID [[vertex_id]], uint instance [[instan
                              device const StagePathPoint *path [[buffer(StageBufferPath)]]) {
     float2 m = mesh[vertexID];
     StageLine line = lines[instance];
+    bool hasEnds = u.unroll > .999 && line.sideways == 0;
     auto center = [&](float s) {
         Spot spot = spotAt(s, line.offset, u);
         float3 axis = mix(spot.up, float3(spot.normal, 0), line.sideways);
-        return float3(spot.point, line.height) + axis * pathAt(path, s + line.phase, line.row).height;
+        return float3(spot.point, line.height) + axis * pathAt(path, s + line.phase, line.row, hasEnds).height;
     };
     const float step = .0014;
-    StagePathPoint point = pathAt(path, m.x + line.phase, line.row);
+    StagePathPoint point = pathAt(path, m.x + line.phase, line.row, hasEnds);
     Spot spot = spotAt(m.x, line.offset, u);
     float3 out = mix(spot.out, spot.up, line.sideways), along = normalize(center(m.x + step) - center(m.x - step));
     float3 normal = normalize(cross(out, along)) * cos(m.y) + out * sin(m.y);

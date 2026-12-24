@@ -17,9 +17,10 @@ struct ScreenVertex {
 
 constexpr sampler smooth(filter::linear, address::clamp_to_edge);
 
-/// A point of a line, `s` turns from the start of the loop.
-static inline StagePathPoint pathAt(device const StagePathPoint *path, float s, float row) {
-    float x = fract(s) * StagePathLength - .5, t = x - floor(x);
+/// A point of a line, `s` turns from the start of the loop. A ring goes on where it began. The timeline has two ends, and neither of them
+/// shows what is at the other one.
+static inline StagePathPoint pathAt(device const StagePathPoint *path, float s, float row, bool hasEnds = false) {
+    float x = hasEnds ? clamp(s * StagePathLength - .5, 0., StagePathLength - 1.) : fract(s) * StagePathLength - .5, t = x - floor(x);
     int start = int(row) * StagePathLength, i = int(floor(x));
     StagePathPoint a = path[start + (i + StagePathLength) % StagePathLength], b = path[start + (i + 1) % StagePathLength];
     return { mix(a.height, b.height, t), mix(a.light, b.light, t), mix(a.width, b.width, t), mix(a.heat, b.heat, t) };

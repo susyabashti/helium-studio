@@ -44,7 +44,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
             }
         case .file(let file):
             recording = try Self.read(file, as: format)
-            Thread.detachNewThread { self.play(from: time ?? Self.now) }
+            // A recording that begins with some of the room is played from before that moment.
+            let lead = UserDefaults.standard.double(forKey: "microphoneLead")
+            Thread.detachNewThread { self.play(from: (time ?? Self.now) - lead) }
         }
     }
 

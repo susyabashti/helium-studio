@@ -61,6 +61,14 @@ struct Melody {
             for index in last + 1..<next { pitch[index % count] = pitch[index - last <= next - index ? last : next % count] }
         }
 
+        // The end of a recording has nothing to do with its beginning. There, and in a breath, the line moves on unseen. It is drawn
+        // from one point to the next, so it takes two dark ones on each side, or a part of the way is seen after all.
+        let jumps = pitch.indices.filter { index in
+            let next = (index + 1) % count
+            return abs(pitch[next] - pitch[index]) > 0.5 && (next == 0 || light[index] == 0 || light[next] == 0)
+        }
+        for index in jumps { for dark in index - 1...index + 2 { light[(dark + count) % count] = 0 } }
+
         // From the order it was sung in to its place in the loop.
         let shift = Int((start.wrapped(to: Song.beats) * scale).rounded()) % count
         func turned(_ values: [Float]) -> [Float] { Array(values[(count - shift)...] + values[..<(count - shift)]) }
@@ -101,17 +109,18 @@ struct VoiceLook {
         let octaves = Hum.octaves(hum.readings.compactMap(\.pitch), to: middle), lines = vocal.lines(from: hum, in: harmony)
         // People who sing the same are drawn next to each other, or else they would look like one.
         let sung = lines.map { line in line.pitches.map { $0.map { $0 + line.pan * 1.4 } } }
+        let pitches = sung.joined().compactMap(\.self).sorted()
+        guard !pitches.isEmpty else { return ([], middle, middle) }
+        // A single moment that was misheard should not make everything else smaller, and it stays in the glass.
+        let low = pitches[pitches.count / 100], high = pitches[pitches.count - 1 - pitches.count / 100]
         let voices = lines.enumerated().map { index, line in
-            let readings = zip(hum.readings, sung[index]).map { Hum.Reading(beat: $0.beat, pitch: $1, loudness: $0.loudness) }
+            let readings = zip(hum.readings, sung[index]).map { Hum.Reading(beat: $0.beat, pitch: $1.map { min(max($0, low - 0.5), high + 0.5) }, loudness: $0.loudness) }
             return VoiceLook(
                 melody: Melody(readings, octaves: octaves, start: hum.start, until: .infinity, count: count),
                 light: Float(pow(10, line.level / 30)) * (vocal.voice == .whisper ? 0.5 : 1), width: Float(line.size * line.size) * (index == 0 ? 1 : 0.5)
             )
         }
-        // A single moment that was misheard should not make everything else smaller.
-        let pitches = sung.joined().compactMap(\.self).sorted()
-        guard !pitches.isEmpty else { return (voices, middle, middle) }
-        return (voices, pitches[pitches.count / 100] + Double(octaves), pitches[pitches.count - 1 - pitches.count / 100] + Double(octaves))
+        return (voices, low + Double(octaves), high + Double(octaves))
     }
 
     /// One line becomes many, or many become one. Those without a counterpart come out of the first one, or go into it.

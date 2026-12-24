@@ -94,7 +94,11 @@ final class Singalong {
             if let trouble { throw trouble }
             let beat = clock.now.beat
             guard !end.isDropped, studio.isPlaying, studio.stage.singer?.hum === singer.hum, !end.isSet || beat > from else { throw Failure.dropped }
-            if end.isSet { return try await add(singer, nil) }
+            if end.isSet {
+                // Less than a bar of somebody's voice is a change of mind, and should not take the place of a whole take.
+                guard kind == .hum || beat - from >= Song.beatsPerBar else { throw Failure.dropped }
+                return try await add(singer, nil)
+            }
             if !isPrepared, beat > until - ahead {
                 isPrepared = true
                 await prepare(singer, until)
@@ -150,7 +154,7 @@ final class Singalong {
     }
 
     private func find(_ name: String, in song: Song) -> (Lane, Track)? {
-        guard let track = Phrases.find(name, in: song) else { return nil }
+        guard let track = Phrases.find(name, in: song, lastVoice: studio.lastVoice) else { return nil }
         return Lane.allCases.first { song.tracks[$0]?.name == track.name }.map { ($0, track) }
     }
 
@@ -210,21 +214,25 @@ final class Singalong {
     private func take(from tape: Tape, of singer: StageInput.Singer, isDraft: Bool) async -> Take? {
         let clock = studio.clock, moment = clock.now, second = moment.beatsPerSecond, lead = Self.around, start = clock.time(of: singer.from)
         let samples = tape.samples(from: start - lead, to: start + Song.beats / second + lead), hum = singer.hum.hum
-        // Without headphones, the microphone hears the music as well. Before they came in, it heard nothing else.
-        // Taking out music that is hardly there would only harm the voice.
+        // Without headphones, the microphone hears the music as well. Before they came in, it heard nothing else, unless they
+        // sang along already. Taking out music that is hardly there would only harm the voice.
         let voice = hum.readings.filter { (0..<Song.beats).contains($0.beat) }.map(\.loudness).sorted(), before = hum.readings.filter { $0.beat < -0.5 }.map(\.loudness).sorted()
         guard let loud = voice.dropLast(voice.count / 10).last else { return nil }
         let room = before.count > 50 ? before[before.count / 2] : -100, isNoisy = loud - room < 22, during = -lead * second..<Song.beats + lead * second
-        guard loud > max(room + 5, -60) else { return nil }
+        guard loud > -60 else { return nil }
 
-        let made = await Task.detached(priority: .userInitiated) { () -> (take: Take, clean: [Float]?) in
-            let clean = isNoisy ? try? TakeFile.withoutMusic(samples, rate: TakeFile.rate) : nil
-            let line = Hum(start: hum.start, clean.map { Hum(start: 0, Tape.readings(of: $0, from: during.lowerBound, tempo: second * 60)).sung(during: during) } ?? hum.sung(during: during))
+        let made = await Task.detached(priority: .userInitiated) { () -> (take: Take, clean: [Float]?)? in
+            let clean = isNoisy ? try? TakeFile.withoutMusic(samples, rate: TakeFile.rate) : nil, heard = clean.map { Tape.readings(of: $0, from: during.lowerBound, tempo: second * 60) }
+            if let left = heard?.map(\.loudness).sorted() {
+                // What is left without the music is the voice. Music alone leaves 15 dB less, and a voice half as loud as the music 9.
+                guard let voice = left.dropLast(left.count / 10).last, voice > loud - 12 else { return nil }
+            } else if loud < room + 5 { return nil }
+            let line = Hum(start: hum.start, heard.map { Hum(start: 0, $0).sung(during: during) } ?? hum.sung(during: during))
             // A draft is never written to a file, so it doesn't have to be packed.
             let sound = isDraft ? Data() : (try? TakeFile.pack(samples)) ?? Data()
             return (Take(tempo: second * 60, lead: lead, line: line, isNoisy: clean != nil, sound: sound), clean)
         }.value
-        guard isDraft || !made.take.sound.isEmpty else { return nil }
+        guard let made, isDraft || !made.take.sound.isEmpty else { return nil }
         studio.bring(made.take, samples: samples, clean: made.clean)
         return made.take
     }
