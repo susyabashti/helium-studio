@@ -1,6 +1,6 @@
 # Technology stack
 
-Status: approved on 24 December 2026, with the recommended answers below. The first six steps of the build order are done.
+Status: approved on 24 December 2026, with the recommended answers below. All seven steps of the build order are done.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
@@ -64,9 +64,9 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 
 | What | Target | Measured |
 | --- | --- | --- |
-| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. One 33 millisecond gap in an earlier run of 16 seconds |
+| 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. Also 120 with a choir and two plug-ins, for two minutes. A few other runs had single gaps of 17 to 67 milliseconds |
 | 3D stage on a projector | 60 frames a second at the projector's own resolution | 120 a second at 3840 × 2160 in a window that stands in for a projector, with the studio open next to it. Not yet on a real one |
-| Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in 75 seconds |
+| Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in five minutes, with a choir and two plug-ins |
 | Words on screen | Within 300 milliseconds of you saying them | Missed, with recorded voices: a word appears about 560 milliseconds after it began. The whole sentence is there half a second after you stop |
 | Short commands | Heard on the next bar | Yes, with a recorded "mute the drums" |
 | Paused in the background | Close to 0% processor use | 0% |
@@ -78,7 +78,7 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 | Apple's echo cancellation takes over the speakers as well as the microphone, and [can't be switched on while sound is running](https://developer.apple.com/videos/play/wwdc2019/510/). It may dull the music. | Give the microphone its own path, and lower the music while Space is held. |
 | Agents differ in how well they support ACP. Cursor [ignored the tools an app handed it](https://forum.cursor.com/t/acp-agent-silently-ignores-mcpservers-in-session-new/153623) until users reported it working in April. | Test each agent before listing it in the app, and keep the one-line way of adding Helium by hand. |
 | The next version of ACP is [still a draft](https://classicdba.com/generative-ai/agent-client-protocol-in-october-2026-what-acp-stabilized-what-v2-draft-adds-and-how-it-differs-from-mcp). | Build on version 1 and keep it in one small part of the app. |
-| Real voices are less steady than the made-up ones that humming was tested with. | Every hum is kept with its song, so a better method can read it again. The SwiftF0 pitch model is the next one to try. |
+| Real voices and rooms are less steady than the recordings that humming and singing were tested with. | Every hum is kept with its song, so a better method can read it again. The SwiftF0 pitch model is the next one to try. |
 
 ## Build order
 
