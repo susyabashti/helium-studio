@@ -1,0 +1,43 @@
+import Foundation
+import HeliumSong
+
+/// What there is to see of one lane at one moment. It follows from the arrangement alone, so jumping anywhere in a
+/// song shows exactly what playing up to that point would have shown.
+struct TrackState {
+    var lane: Lane
+    var track: Track
+    /// The beat these notes arrived on. The needle writes them from there.
+    var arrival: Double
+    /// Seconds since then, and since the instrument last changed.
+    var age: Double
+    var instrumentAge: Double
+    /// The notes that were here before, until the needle has written over them.
+    var previous: [Note]?
+    /// 0 is gone and 1 is here. A new lane fades in while its ring grows out of the middle.
+    var presence: Double
+    var growth: Double
+
+    init?(_ lane: Lane, in parts: [Arrangement.Part], at moment: Moment) {
+        let parts = parts.filter { $0.lane == lane && $0.from <= moment.beat }
+        guard let last = parts.indices.last else { return nil }
+        let part = parts[last]
+
+        // How far back this lane has been here without a gap, and how far back with the same notes.
+        var appeared = last
+        while appeared > 0, parts[appeared - 1].to == parts[appeared].from { appeared -= 1 }
+        var written = last
+        while written > appeared, parts[written - 1].track.notes == part.track.notes { written -= 1 }
+
+        let seconds = { (beat: Double) in (moment.beat - beat) / moment.beatsPerSecond }
+        self.lane = lane
+        track = part.track
+        arrival = parts[written].from
+        age = seconds(arrival)
+        instrumentAge = seconds(part.from)
+        growth = 1 - exp(-3.4 * seconds(parts[appeared].from))
+        presence = 1 - exp(-5 * (min(moment.beat, part.to) - parts[appeared].from) / moment.beatsPerSecond)
+        if part.to <= moment.beat { presence *= exp(-4 * seconds(part.to)) }
+        if written > appeared, lane != .lead, moment.beat - arrival < Song.beats { previous = parts[written - 1].track.notes }
+        if presence < 0.004 { return nil }
+    }
+}

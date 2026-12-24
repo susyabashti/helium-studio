@@ -1,0 +1,36 @@
+import HeliumStageTypes
+import simd
+
+/// Everything the renderer needs for one picture. Nothing in here knows about music.
+public struct StageFrame {
+    public static let maximumNotes = 1200
+    public static let maximumSparks = 320
+
+    var uniforms = StageUniforms()
+    var glass: [StageGlass] = []
+    /// Short and long notes are bent by different meshes: a beat needs few segments, eight beats need many.
+    var shortNotes: [StageNote] = []
+    var longNotes: [StageNote] = []
+    var lines: [StageLine] = []
+    var sparks: [StageSpark] = []
+    var light = [SIMD4<Float>](repeating: .zero, count: StageLightWidth * StageLightRows)
+    var path: [StagePathPoint] = []
+
+    /// How much of the reflection is sharp.
+    var gloss: Float = 0.12
+    var bloom: Float = 0.16
+    var bloomSpread: Float = 0.80
+    var exposure: Float = 1
+
+    public init() {}
+
+    mutating func clear() {
+        glass.removeAll(keepingCapacity: true)
+        shortNotes.removeAll(keepingCapacity: true)
+        longNotes.removeAll(keepingCapacity: true)
+        lines.removeAll(keepingCapacity: true)
+        sparks.removeAll(keepingCapacity: true)
+        path.removeAll(keepingCapacity: true)
+        for index in light.indices { light[index] = .zero }
+    }
+}

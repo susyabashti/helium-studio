@@ -1,0 +1,95 @@
+// What Swift hands to the shaders. Both sides include this file, so the layouts can't drift apart.
+
+#ifndef HELIUM_STAGE_TYPES_H
+#define HELIUM_STAGE_TYPES_H
+
+#include <simd/simd.h>
+
+/// The radius the curve is measured along.
+#define STAGE_RADIUS 0.8f
+
+/// The light map holds how bright each lane is at each angle, one row per lane.
+enum { StageLightWidth = 384, StageLightRows = 8 };
+
+/// Samples in a drawn line, once round the loop.
+enum { StagePathLength = 1024 };
+
+enum { StageRippleCount = 5 };
+
+enum {
+    StageBufferUniforms,
+    StageBufferMesh,
+    StageBufferInstances,
+    StageBufferLight,
+    StageBufferPath,
+    StageBufferPost = StageBufferMesh,
+};
+
+typedef struct {
+    simd_float4x4 viewProjection;
+    simd_float3x3 ring;
+    simd_float3 eye;
+    simd_float3 lift;
+    simd_float3 rippleColor;
+    simd_float4 ripples[StageRippleCount];  // radius, strength, width
+    simd_float2 fog;                        // where depth starts to dim, and how fast
+    float unroll;                           // 0 is a ring, 1 is a straight timeline
+    float length;
+    float mirrored;                         // 1 while drawing the reflection
+    float wet;                              // how much the floor reflects
+    float thickness;
+    float sheen;
+    float time;
+    float needle;                           // where along the curve the needle is
+    float loop;                             // seconds in one turn
+    float rest;                             // how bright a note is when it isn't playing
+    float live;                             // 0 paused, 1 playing
+    float pointScale;
+} StageUniforms;
+
+/// One strip of glass.
+typedef struct {
+    float offset, height, halfHeight, alpha;
+    float lane;
+} StageGlass;
+
+typedef struct {
+    simd_float3 color;
+    float position, halfLength;             // along the curve, in turns
+    float offset, height, row;              // across it, above the floor, up the strip
+    float radius;
+    float flash;                            // how hard it was just struck
+    float written;                          // seconds since it was written; negative for a take being written over
+    float spin;                             // seconds since it became an organ, or -1
+    float cool, hot;                        // how it glows after the needle, and how white it gets under it
+    float strength;
+} StageNote;
+
+/// One line of light, for a melody.
+typedef struct {
+    simd_float3 color;
+    float offset, height, radius, gain;
+    float phase;
+    float row;                              // its row in the path buffer
+} StageLine;
+
+/// A point of a line.
+typedef struct {
+    float height, light, width, heat;
+} StagePathPoint;
+
+typedef struct {
+    simd_float3 position;
+    simd_float3 color;
+    float size;
+} StageSpark;
+
+typedef struct {
+    simd_float2 texel;
+    simd_float2 weights;
+    float exposure;
+    float headroom;                         // how much brighter than white the display can go
+    float seed;
+} StagePost;
+
+#endif
