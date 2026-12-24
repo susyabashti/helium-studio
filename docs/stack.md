@@ -1,6 +1,6 @@
 # Technology stack
 
-Status: approved on 24 December 2026, with the recommended answers below. The first two steps of the build order are done.
+Status: approved on 24 December 2026, with the recommended answers below. The first three steps of the build order are done.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
@@ -24,9 +24,9 @@ GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16
 | App and windows | Swift 6.4, SwiftUI with AppKit windows | Real glass controls, and full control over a separate window for the projector | Electron and any other web view |
 | 3D stage | Our own renderer on Metal 4 | It controls every pixel of the glass, light and black water, and [works on every Mac since the M1](https://developer.apple.com/videos/play/wwdc2025/205/?time=1046) | SceneKit, which [Apple has deprecated](https://developer.apple.com/videos/play/wwdc2025/288?time=303). RealityKit and game engines give less control over light and timing |
 | Sound | Our own instruments and effects in C++, running inside Apple's AVAudioEngine | Sound never waits for the interface, and Audio Unit plug-ins can be added later | JUCE, which brings its own interface toolkit and [paid tiers above $20,000 a year](https://forum.juce.com/t/juce-8-is-available-now/61809) |
-| Speech | Apple's SpeechAnalyzer | Audio stays on the Mac. One published test measured [2.12% word errors, against 3.74% for Whisper Small](https://rohitraj.tech/notes/apple-speechanalyzer-vs-whisper-on-device-stt-2026) | Whisper and cloud speech |
+| Speech | Apple's SpeechAnalyzer, with its model for dictation | Audio stays on the Mac. It can be told which words to expect, such as "hi-hat" and "arpeggiator" | Whisper and cloud speech. Apple's other model, which showed words half as often in our test and lost more of them to music |
 | Humming | The SwiftF0 pitch model, run with Core ML | Tiny and open: [14,386 parameters, MIT licence](https://pypi.org/project/swift-f0/). Its published version ran [about 42 times faster than CREPE](https://arxiv.org/html/2508.18440v1) without a GPU | CREPE and cloud services |
-| Hearing you over the music | Apple's voice processing | It [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/) | Requiring headphones |
+| Hearing you over the music | The music steps back while you talk: 13 decibels quieter, and without its highs | In our test with recorded voices, music that was 10 decibels quieter than the voice changed no words | Requiring headphones. Apple's voice processing, which [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/), is kept for loud rooms |
 | Tools for agents | MCP, with the [official Swift library 1.0](https://blog.modelcontextprotocol.io/posts/swift-sdk-tier-1/) | Supports the current MCP version over local and HTTP connections | Writing the protocol by hand |
 | Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Gemini CLI, Cursor and Claude | A separate integration for each agent |
 | Songs | A `.helium` document holding the list of steps and your recordings | Any step can be switched off later, and songs open from Finder | A database |
@@ -50,7 +50,7 @@ flowchart LR
   you -. or ask the agent in its own window .-> agent
 ```
 
-**Voice first.** Helium starts your agent over ACP, [hands it Helium's tools](https://agentclientprotocol.com/protocol/session-setup.md) and sends it each sentence you say. MCP alone can't do this, because an MCP server [only answers an agent and never starts one](https://blog.cloudflare.com/mcp-v2).
+**Voice first.** You pick an agent once. Helium starts it over ACP, [hands it Helium's tools](https://agentclientprotocol.com/protocol/session-setup.md) and sends it each sentence you say. MCP alone can't do this, because an MCP server [only answers an agent and never starts one](https://blog.cloudflare.com/mcp-v2). Claude and Codex each need a small adapter for ACP. Helium fetches it once, and it needs Node.js on the Mac. Gemini CLI speaks ACP by itself.
 
 **Agent first.** You add Helium to an agent you already use and ask for music there. If you want to speak, the agent calls `voice_next`, which waits for your next sentence.
 
@@ -65,8 +65,8 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 | 3D stage on the Mac's own screen | 120 frames a second on ProMotion screens, 60 on the rest | 120 a second, from two tracks up to the full song, with none missed in 41 seconds of playing. One 33 millisecond gap in an earlier run of 16 seconds |
 | 3D stage on a projector | 60 frames a second at the projector's own resolution | Not yet |
 | Sound | A 128-sample buffer, which is 2.7 milliseconds at 48 kHz, with no dropouts while the stage runs | No dropouts in 75 seconds |
-| First word on screen | Within 300 milliseconds of you saying it | Not yet |
-| Short commands | Heard on the next bar | Not yet |
+| Words on screen | Within 300 milliseconds of you saying them | Missed, with recorded voices: a word appears about 560 milliseconds after it began. The whole sentence is there half a second after you stop |
+| Short commands | Heard on the next bar | Yes, with a recorded "mute the drums" |
 | Paused in the background | Close to 0% processor use | 0% |
 
 ## Risks
