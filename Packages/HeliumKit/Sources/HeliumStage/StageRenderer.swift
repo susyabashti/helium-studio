@@ -203,6 +203,7 @@ protocol Painter: AnyObject {
 private extension Look {
     func painter(_ workshop: Workshop) throws -> any Painter {
         switch self {
+        case .orb: try OrbPainter(workshop)
         case .bloom: try BloomPainter(workshop)
         case .pixel: try PixelPainter(workshop)
         case .cell: try CellPainter(workshop)

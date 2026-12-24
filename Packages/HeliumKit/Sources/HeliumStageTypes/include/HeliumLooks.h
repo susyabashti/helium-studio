@@ -178,4 +178,69 @@ typedef struct {
     int sparkCount, sprayCount, lineCount;
 } DreamUniforms;
 
+// MARK: - Orb
+
+enum { OrbSurfaceSize = 384, OrbRoomSize = 192 };       // how wide the faces of its two cubes are
+enum { OrbRings = 150, OrbRound = 300 };                // the points of the drop, from behind its rim to the front, and around
+enum { OrbFoldCount = 4, OrbTouchCount = 8, OrbLampCount = 16, OrbPuffCount = 16, OrbGrainCount = 2600 };
+
+/// One of the slow waves that bend the silk on the surface.
+typedef struct {
+    simd_float3x3 turn;                     // which way it runs, and how fine it is
+    simd_float3 shift;                      // how far it has come
+    float strength;
+} OrbFold;
+
+/// A ring that spreads over the surface from where something touched it.
+typedef struct {
+    simd_float3 from;
+    float reach, height, width;             // reach and width are angles
+} OrbTouch;
+
+/// A lamp in the room, a rectangle of light. One way points to its middle, and the others along its sides.
+typedef struct {
+    simd_float3 way, side, up;
+    simd_float3 color;
+    simd_float2 size, soft;                 // half of its width and height, and how softly it ends there
+} OrbLamp;
+
+/// A hoop of light behind the drop. Its sizes are angles.
+typedef struct {
+    simd_float3 color;
+    simd_float3 waves;                      // how far the three waves in it have come
+    float reach, width, soft, tremble;
+} OrbHoop;
+
+/// One grain of the dust around the rim.
+typedef struct {
+    float angle, away, depth, size;         // where it floats, seen from the drop, whose radius is 1
+    simd_float3 chance;                     // what makes it different from the others, from 0 to 1
+    int puff;                               // which puff lets it go. One without is never let go
+} OrbGrain;
+
+/// The drop has a radius of 1. It is drawn into a picture of its own first.
+typedef struct {
+    simd_float2 size;                       // of the whole picture, in pixels
+    simd_float2 middle, radius;             // of the drop there
+    simd_float2 corner, extent;             // where its own picture begins, and how large that is
+
+    OrbFold folds[OrbFoldCount];
+    OrbTouch touches[OrbTouchCount];
+    simd_float3 flow;                       // how far the large folds and the two finer pleats along them have come
+    float folded;                           // how deep they are
+    float clear;                            // how smooth the front is, where words are
+    float beat, climb;                      // the waves that kicks send up: how high they are, and how far they have come
+    simd_float2 wobble;
+    float voice, tremor;                    // the same for somebody's voice
+    simd_float4 lean;                       // which way the bass pulls the drop, and how much
+
+    OrbLamp lamps[OrbLampCount];
+    OrbHoop hoops[2];                       // the light of the house, and the light of a voice
+
+    float sung[LookLineCount];              // how much each line sounds where the song is now
+    simd_float2 puffs[OrbPuffCount];        // how far they blow the dust out, and how bright it gets
+    float dust, shine, time;
+    int touchCount, lampCount, lineCount;
+} OrbUniforms;
+
 #endif
