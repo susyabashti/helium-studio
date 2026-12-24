@@ -166,16 +166,17 @@ case "frames":
     }
 
 case "covers":
-    /// A look at one of its best moments: which part of the picture to cut out, as shares of its size from the top left corner, and how bright.
+    /// A look at one of its best moments: which part of the picture to cut out, as shares of its size from the top left corner, how bright,
+    /// and for how many beats it has been going.
     struct Cover {
         var look: Look
         var beat: Double, middle: SIMD2<Double>, side: Double
-        var brightness = 1.0
+        var brightness = 1.0, lead = 12.0
     }
     let covers = [
-        Cover(look: .ring, beat: 124.2, middle: [0.5, 0.515], side: 0.88, brightness: 1.7),
+        Cover(look: .ring, beat: 124.2, middle: [0.535, 0.505], side: 0.60, brightness: 2.4),
         Cover(look: .orb, beat: 117.2, middle: [0.5, 0.475], side: 0.80),
-        Cover(look: .aurora, beat: 119.2, middle: [0.5, 0.46], side: 0.92, brightness: 1.25),
+        Cover(look: .aurora, beat: 119.2, middle: [0.47, 0.46], side: 0.86, brightness: 1.35, lead: 70),
         Cover(look: .bloom, beat: 122.3, middle: [0.5, 0.47], side: 0.90),
         Cover(look: .cell, beat: 115.2, middle: [0.505, 0.49], side: 0.80),
         Cover(look: .pixel, beat: 122.3, middle: [0.5, 0.60], side: 0.76),
@@ -187,7 +188,7 @@ case "covers":
         stage.input.arrangement = session
         stage.input.isIdle = false
         (stage.input.scale, stage.input.brightness) = (2, cover.brightness)
-        for beat in stride(from: cover.beat - 12, through: cover.beat, by: beatsPerFrame) { stage.advance(to: beat) }
+        for beat in stride(from: cover.beat - cover.lead, through: cover.beat, by: beatsPerFrame) { stage.advance(to: beat) }
         stage.draw()
         let side = cover.side * size, corner = (cover.middle * size - side / 2).clamped(lowerBound: [0, 0], upperBound: [size - side, size - side])
         try stage.save(URL(filePath: arguments[1]).appending(path: "\(cover.look.rawValue).png")) {
