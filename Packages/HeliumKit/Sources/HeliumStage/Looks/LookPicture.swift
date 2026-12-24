@@ -20,12 +20,14 @@ enum LookPicture {
     case ring
     case bloom(BloomPicture)
     case pixel(PixelPicture)
+    case dream(DreamPicture)
 
     var finish: Finish {
         switch self {
         case .ring: .ring
         case .bloom: BloomLook.finish
         case .pixel: PixelLook.finish
+        case .dream: DreamLook.finish
         }
     }
 }
@@ -36,6 +38,7 @@ extension Look {
         switch self {
         case .bloom: BloomLook.words(in: size, onWall: onWall)
         case .pixel: PixelLook.words(in: size, onWall: onWall)
+        case .dream: DreamLook.words(in: size, onWall: onWall)
         default: nil
         }
     }

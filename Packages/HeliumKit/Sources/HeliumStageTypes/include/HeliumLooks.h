@@ -98,4 +98,36 @@ typedef struct {
     int starCount, linkCount, kickCount, clapCount, swellCount, lineCount;
 } PixelUniforms;
 
+// MARK: - Dream
+
+enum { DreamRingCount = 9, DreamSparkCount = 24, DreamSprayCount = 6 };
+
+/// All the cells that came from one drop.
+typedef struct {
+    simd_float3 one, other;                 // its two colours
+    float cells;                            // how many there are before they divide
+    float angle;                            // where the first of them is
+    float turn;                             // which way the channels in the glass run
+    float light;
+} DreamRing;
+
+/// Distances are parts of the radius of the disc. Depth counts how often a drop has divided on the way there, and so does time.
+typedef struct {
+    DreamRing rings[DreamRingCount];        // the newest first
+    simd_float2 middle, radius;             // of the disc, in pixels
+    simd_float2 square;                     // how large the pixels at the rim are
+    simd_float2 drift;                      // which point of the disc has come to the middle
+    simd_float3 wire;                       // the light in the channels
+    float age, open;                        // of the newest drop, and how far the disc has opened around somebody's words
+    float voice, time;
+    float lamp, think;                      // where the light of the agent is, and how bright
+    float rim;                              // the depth where cells become pixels
+    float arms;                             // at which angle melodies leave the heart
+    float pull;                             // how far the lens draws the colours apart
+    float light;
+    simd_float4 sparks[DreamSparkCount];    // which ring, at which angle, how bright
+    simd_float4 sprays[DreamSprayCount];    // how bright, and a number for its pattern
+    int sparkCount, sprayCount, lineCount;
+} DreamUniforms;
+
 #endif

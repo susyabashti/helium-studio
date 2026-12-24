@@ -4,7 +4,7 @@ import HeliumSong
 /// Keeps the looks beside the ring going. Each remembers a little from one picture to the next, for as long as it is to be seen.
 struct LookDirector {
     private var fade: LookFade
-    private var bloom = BloomLook(), pixel = PixelLook()
+    private var bloom = BloomLook(), pixel = PixelLook(), dream = DreamLook()
 
     /// The moment they show. When the music jumps, this rings out until it is dark, and then the new one takes its place.
     private var shown: LookMoment?
@@ -63,6 +63,7 @@ struct LookDirector {
             switch look {
             case .bloom: bloom = BloomLook()
             case .pixel: pixel = PixelLook()
+            case .dream: dream = DreamLook()
             default: break
             }
         }
@@ -72,6 +73,7 @@ struct LookDirector {
         switch look {
         case .bloom: .bloom(bloom.picture(of: moment))
         case .pixel: .pixel(pixel.picture(of: moment))
+        case .dream: .dream(dream.picture(of: moment))
         default: .ring
         }
     }

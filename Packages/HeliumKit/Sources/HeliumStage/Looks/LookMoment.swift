@@ -347,6 +347,28 @@ struct Turn<Form> {
     }
 }
 
+/// With less motion asked for, a shape doesn't turn into the next one. It goes out, and the other one comes up in its place.
+struct Veil {
+    private var shown: ChordShape??
+    private var light = 1.0
+
+    /// Which chord is to be seen, and how much light there is. Chords that are over within a moment are left out.
+    mutating func follow(_ chord: ChordMoment?, in moment: LookMoment) -> (chord: ChordShape?, light: Double) {
+        guard case .some(let old) = shown else {
+            shown = .some(chord?.now)
+            return (chord?.now, light)
+        }
+        let isQuick = chord.map { $0.now.length * moment.secondsPerBeat < 1.6 } ?? false
+        if old != chord?.now, !isQuick || old == nil {
+            light -= moment.seconds / 0.3
+            if light <= 0 { (shown, light) = (.some(chord?.now), 0) }
+        } else {
+            light = min(light + moment.seconds / 0.5, 1)
+        }
+        return (shown ?? nil, smooth(0, 1, light))
+    }
+}
+
 /// The chords of a song, from the track that plays them or from what the song says.
 struct ChordTrack {
     enum Source { case chords, stabs, song }

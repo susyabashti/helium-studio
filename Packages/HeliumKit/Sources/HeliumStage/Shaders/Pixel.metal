@@ -108,10 +108,10 @@ static float skyAt(float2 cell, float2 p, float r, float grow, float4 disc, Pixe
     if (r < radius) v = discAt((p - disc.xy) / radius, air, disc.w);
     if (air.sun > .5 && isBird(cell, u)) v = 0;
 
-    // A few long thin clouds drift across the disc. Then three banks of high ones stand to the sides, far ones small and slow.
+    // A few long thin clouds drift across the sun. Then three banks of high ones stand to the sides, far ones small and slow.
     float veil = patches(float2(p.x * 3.1 + u.time * .022, floor(p.y / u.pixel.y / 2) * .37), 61) * (1 - smoothstep(radius * .6, radius * 1.9, abs(p.x - disc.x)));
     veil *= (1 - smoothstep(0.0, .035, abs(p.y - disc.y + radius * .30) - radius * .22)) * smoothstep(.03, .06, p.y);
-    if (veil > .56) v = min(v, .30 + .17 * air.sun);
+    if (veil * air.sun > .56) v = min(v, .47);
     float2 toDisc = normalize(disc.xy - p + 1e-4);
     float flash = 0;
     for (int i = 0; i < u.clapCount; i++) flash += u.claps[i].z * exp(-distance_squared(p, u.claps[i].xy) / .030);
@@ -164,7 +164,15 @@ static float linkAt(float2 cell, constant PixelUniforms &u) {
     return v;
 }
 
-/// A melody is a trail across the sky, thin and fading behind its head. Over a voice hang northern lights.
+/// Northern lights hang over a voice. They are wider than the line below them, so they don't tear where it takes a breath.
+static float curtainAt(float2 p, float above, float s, LookLine line, device const StagePathPoint *path, constant PixelUniforms &u) {
+    float light = 0, late = max(p.x - u.head, 0.0);
+    for (int i = -3; i <= 3; i++) light += sqrt(saturate(pathAt(path, min(s, line.phase) + i * .011 - .02, line.row).light)) * exp(-i * i * .22) * .268;
+    float rays = .10 + .64 * patches(float2(p.x * 26, u.time * .6 + line.row * 7), 71);
+    return light * rays * exp(-abs(above) / (above > 0 ? .085 : .008)) * exp(-late / .05) * line.strength;
+}
+
+/// A melody is a trail across the sky, thin and fading behind its head.
 static float melodyAt(float v, float2 cell, float2 p, LookLine line, device const StagePathPoint *path, constant PixelUniforms &u) {
     const float tall = .030;
     float s = line.phase + (p.x - u.head) / u.loop, old = (u.head - p.x) / (u.head + u.middle.x * u.pixel.x);
@@ -172,9 +180,7 @@ static float melodyAt(float v, float2 cell, float2 p, LookLine line, device cons
     float up = (pathAt(path, s + .003, line.row).height - pathAt(path, s - .003, line.row).height) * tall / (.006 * u.loop);
     float above = p.y - at.height * tall - line.place, away = abs(above) / u.pixel.y / sqrt(1 + min(up * up, 9.0));
     float ink = line.strength * max(at.light * (1 - .45 * old), at.heat) * (1 - smoothstep(.7, 1.0, old));
-    if (line.isVoice && old >= 0 && above > 0) {
-        v = max(v, sqrt(min(ink, 1.0)) * (.10 + .64 * patches(float2(p.x * 26, u.time * .6 + line.row * 7), 71)) * exp(-above / .085));
-    }
+    if (line.isVoice) v = max(v, curtainAt(p, above, s, line, path, u) * (1 - smoothstep(.7, 1.0, old)));
     if (old >= 0 && away < (mix(1.05, .58, smoothstep(0.0, .22, old)) + at.heat * .35) * line.width) {
         v = v > .58 ? mix(v, .26, min(1.0, ink * 1.2)) : max(v, ink);                       // dark where it crosses the moon
     }
@@ -229,13 +235,6 @@ fragment float4 pixelFragment(ScreenVertex v [[stage_in]], constant PixelUniform
 
 // MARK: - Wall
 
-static float dither2(float2 a) {
-    a = floor(a);
-    return fract(a.x * .5 + a.y * a.y * .75);
-}
-
-static float dither(float2 a) { return dither2(a * .25) * .0625 + dither2(a * .5) * .25 + dither2(a); }
-
 /// Every pixel is a small square lamp with a dark gap around it.
 fragment float4 pixelWallFragment(ScreenVertex v [[stage_in]], constant PixelUniforms &u [[buffer(LookBufferUniforms)]], texture2d<float> drawing [[texture(0)]]) {
     float2 at = float2(v.position.x - u.corner, u.height - v.position.y) / u.cell, cell = floor(at), away = abs(at - cell - .5);
@@ -243,8 +242,8 @@ fragment float4 pixelWallFragment(ScreenVertex v [[stage_in]], constant PixelUni
     int shade = int(clamp(floor(saturate(pixel.x) * (PixelShadeCount - 1) + dither(cell) * .985), 0.0, float(PixelShadeCount - 1)));
     if (shade == 0) return float4(0, 0, 0, 1);
 
-    float side = .5 * clamp(mix(.74, .90, shade / 6.0) * pixel.z, .12, 1.0), round = min(.16, side), soft = .5 / u.cell.y;
-    float outside = length(max(away - side + round, 0.0)) - round + min(max(away.x, away.y) - side + round, 0.0);
+    float side = .5 * clamp(mix(.74, .90, shade / 6.0) * pixel.z, .12, 1.0), soft = .5 / u.cell.y;
+    float outside = squareAt(away, side, min(.16, side));
     float3 color = u.shades[(pixel.y > .5 ? PixelShadeCount : 0) + shade];
     return float4(color * (1 - smoothstep(-soft, soft, outside)) * (1.10 - 1.4 * dot(away, away)), 1);
 }
