@@ -152,12 +152,22 @@ struct ProjectorPanel: View {
     private func slider(_ name: LocalizedStringKey, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name).foregroundStyle(.secondary)
-            // It holds on for a moment where the picture is as designed.
-            Slider(value: Binding { value.wrappedValue } set: { value.wrappedValue = abs($0 - 1) < 0.04 ? 1 : $0 }, in: range) { Text(name) }
+            Slider(value: value.holdingOn, in: range) { Text(name) }
                 .labelsHidden()
                 .controlSize(.small)
                 .tint(.white)
         }
+    }
+}
+
+private extension Double {
+    /// It holds on for a moment at 1, where the picture is as designed.
+    ///
+    /// SwiftUI may ask a slider for its value from another thread while something moves. A `Binding` made of closures belongs to
+    /// the main thread and ends the app then, and a path to a property doesn't.
+    nonisolated var holdingOn: Double {
+        get { self }
+        set { self = abs(newValue - 1) < 0.04 ? 1 : newValue }
     }
 }
 
