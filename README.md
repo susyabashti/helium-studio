@@ -6,7 +6,7 @@ Any AI agent that supports MCP can play it, including the Claude app, Claude Cod
 
 ## Where it stands
 
-The first four steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, and humming. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. The timeline is the next step in the [build order](docs/stack.md).
+The first five steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, and the timeline. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. The projector is the next step in the [build order](docs/stack.md).
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -39,6 +39,23 @@ Click the waveform next to the microphone, press ⇧⌘H, or say "let me hum a m
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
 
+## Edit it by hand
+
+Press 2, or choose **Studio** at the top. The ring unrolls into a timeline with a lane for each track. Each has a level, **M** to mute it and **S** to hear it alone. Click the ruler to move the needle.
+
+Click a track to open it. Its notes then sit on rows, one for every semitone or every drum:
+
+- Drag a note to move it, and drag its right end to make it longer or shorter.
+- Double-click an empty place to add a note, and a note to remove it.
+- Drag over an empty place to select several notes, or hold Shift and click them.
+- Hold Option while you drag to copy, or ⌘ to ignore the grid.
+
+What you change by hand is heard at once. ⌘Z takes it back.
+
+Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. The steps after it stay as they are.
+
+Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder.
+
 ## Play it from another agent
 
 Choose **Agent > Choose an Agent > Use another agent** and pick yours: Claude and Cursor are added with a click, and agents in Terminal with a line to paste. Then ask for music there. Every change starts on the next bar. To talk to that agent through Helium, ask it to listen to you. It then waits for what you say while you hold Space.
@@ -50,6 +67,7 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | Key | What it does |
 | --- | --- |
 | Space | Play or pause |
+| 1 and 2 | Show the stage, or the studio with its timeline |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
 | ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | Esc | Never mind |
@@ -59,10 +77,21 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | ⌘1 to ⌘7 | Mute a track, or bring it back |
 | ⌘0 | Hear all tracks |
 | ⇧⌘S | Turn the sound off or on |
-| ⌘N | New song |
+| ⌘Z and ⇧⌘Z | Undo, and redo |
+| ⌘N and ⌘O | New song, and open one |
 | ⌘K | Choose an agent |
 
-Drag the ring to turn it.
+With a track open in the studio, these move the selected notes:
+
+| Key | What it does |
+| --- | --- |
+| ← and → | Move by a sixteenth, or by a bar with Shift |
+| ↑ and ↓ | Move by a semitone or a drum, or by an octave with Shift |
+| Delete | Remove them |
+| ⌘A | Select all notes |
+| Esc | Select nothing, then close the track |
+
+On the stage, drag the ring to turn it.
 
 ## Find your way around the code
 
@@ -70,11 +99,11 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum. With `-viewOnLaunch studio -trackOnLaunch bass` it starts in the timeline with the bass open.
 
 ## Try the design preview
 
-The preview is a web page only so that it was quick to review. It shows more than the app does so far: the timeline and the projector.
+The preview is a web page only so that it was quick to review. It shows more than the app does so far: the projector.
 
 ```sh
 cd design/prototype
