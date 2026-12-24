@@ -1,6 +1,6 @@
 # Technology stack
 
-Status: approved on 24 December 2026, with the recommended answers below. All seven steps of the build order are done.
+Status: approved on 24 December 2026, with the recommended answers below. All seven steps of the build order are done, and so is an eighth that was added later: whole songs.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
@@ -27,11 +27,13 @@ GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16
 | Speech | Apple's SpeechAnalyzer, with its model for dictation | Audio stays on the Mac. It can be told which words to expect, such as "hi-hat" and "arpeggiator" | Whisper and cloud speech. Apple's other model, which showed words half as often in our test and lost more of them to music |
 | Humming | Our own pitch finder, the YIN method from the design preview | Nothing to download or convert. In our test with 96 made-up melodies in four kinds of voice, it read all the notes with music 16 decibels quieter than the voice, and about 98% at 10 decibels, where it also wrote notes that nobody sang | The [SwiftF0 pitch model](https://pypi.org/project/swift-f0/), which was the first choice and is kept for the case that real voices turn out harder. CREPE and cloud services |
 | Changing a recorded voice | Our own, in C++: it takes the voice apart into single vibrations and puts them together at another pitch, with the vowels kept or moved | Made in 15 to 270 milliseconds for the whole loop, so it plays without any work | Apple's pitch effect, which moves the vowels along with the pitch. Voice models, which are large and sound like somebody else |
+| Sound files | Apple's decoders, and its [time stretching](https://developer.apple.com/documentation/avfaudio/avaudiounittimepitch), which runs ahead of time | A file keeps to the beat of the song to within 0.3 milliseconds, from half to twice its own speed, and playing it costs no more than playing a recording | Stretching while the song plays, which would keep the processor busy all along |
+| Hearing how fast a file is, and in what key | Apple's [Music Understanding](https://developer.apple.com/documentation/musicunderstanding), on macOS 27. On macOS 26 the name of the file and what is written in it | It finds the beats, the bars and the key on the Mac. What it hears in somebody who only talks is ignored | aubio and Essentia, whose licenses would apply to all of Helium |
 | Taking the music out of a recording | Apple's sound isolation, only when the microphone heard music | It is part of macOS and works on the Mac | Requiring headphones, though they still sound better |
 | Hearing you over the music | The music steps back while you talk: 13 decibels quieter, and without its highs | In our test with recorded voices, music that was 10 decibels quieter than the voice changed no words | Requiring headphones. Apple's voice processing, which [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/), is kept for loud rooms |
 | Tools for agents | MCP, with the [official Swift library 1.0](https://blog.modelcontextprotocol.io/posts/swift-sdk-tier-1/) | Supports the current MCP version over local and HTTP connections | Writing the protocol by hand |
 | Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Gemini CLI, Cursor and Claude | A separate integration for each agent |
-| Songs | A `.helium` document holding the list of steps and your recordings | Any step can be switched off later, and songs open from Finder | A database |
+| Songs | A `.helium` document holding the list of steps and your recordings. Sound files lie next to the songs, once each, and go into the document when you save a copy | Any step can be switched off later, songs open from Finder, and saving stays quick | A database |
 
 ## How any agent plays it
 
@@ -57,6 +59,8 @@ flowchart LR
 **Agent first.** You add Helium to an agent you already use and ask for music there. If you want to speak, the agent calls `voice_next`, which waits for your next sentence.
 
 Short commands such as "mute the drums" run on the Mac at once, with no agent involved.
+
+The agent gets no files and no commands. It may search the web and read pages, because that is where it finds sound files such as vocals. Helium itself has no search. It fetches a file when an agent hands it the link, only over https and never from an address in your own network.
 
 ## Performance targets
 
@@ -91,3 +95,4 @@ Each step ends with an app you can open on a Mac.
 5. **The timeline.** You can edit by hand, switch steps off, save and open songs.
 6. **The projector.** The stage fills your wall, fitted at the corners.
 7. **Vocals.** You can record a voice, change it, and load Audio Unit plug-ins.
+8. **Whole songs.** A loop grows into verses and choruses with up to 24 tracks, sound files play along, and the finished song is exported.

@@ -8,7 +8,7 @@ The song is one object: a ring made of strips of glass, one strip for each track
 | --- | --- | --- |
 | Playing | Most of the time | The ring lies over black water and turns past a fixed needle at the front. Pitch stands up as height. Notes light up at the needle and cool as they move away. |
 | Listening | While you talk | The ring rises to face you and the tracks draw aside. A white circle moves with your voice, and your words appear inside it. |
-| Studio | When you want to edit | The same ring unrolls into a timeline, with track names, levels, a ruler and the list of steps. |
+| Studio | When you want to edit | The same ring unrolls into a timeline, with track names, levels, a ruler and the list of steps. Above it lies the song from start to end. |
 
 Moving between them is one movement of the same shape. There is never a cut to another screen.
 
@@ -22,6 +22,19 @@ Moving between them is one movement of the same shape. There is never a cut to a
 A hummed line is drawn in white light exactly as you sang it. Then it settles onto the notes of the key and takes the colour of its track.
 
 A recorded voice stays white. It is drawn as the line you sang on a ring of its own, inside all of the others. When you turn it into a choir or a harmony, the line parts into as many lines as there are voices, and each keeps to what that voice sings.
+
+## From a loop to a song
+
+A song starts as a loop, and the loop stays what everything is made of. A longer song is a row of loops, such as verses and choruses, so nothing has to be learned twice: the ring shows the one that plays, and the timeline edits it.
+
+The strip above the timeline is all there is to see of the rest. Each section is as wide as it is long and carries a thin line of light for every track that is heard in it, so a quiet intro and a full chorus look different at a glance. As long as there is only a loop, the strip is one button, **+ Section**.
+
+- Either one section goes round, or the song plays on. The Loop button says which. A new song loops, because that is how people write.
+- When the song goes on to the next section, its notes come into view at the far side of the ring and reach the needle on the beat. When you jump somewhere else, the ring turns over to it on the next bar.
+- A track that has nothing to play in a section stays where it is, in the half dark. Rings only move when a track joins or leaves the song.
+- A track sounds the same in every section. What it plays may differ. That is how a band works, and it keeps the mix in one place.
+
+A sound file is drawn as a line of light that swells with its loudness, on the ring and in the timeline. Silence between two phrases is a gap in the line, so you can see where the words are.
 
 ## Colour
 
@@ -37,6 +50,8 @@ Each track has the colour of one line in the light that helium gives off. The lo
 | Arpeggiator | 471.3 nm |
 | Lead | 447.1 nm |
 | Vocals | White, because a voice is not a gas |
+
+There is room for 24 tracks, three of each kind. The second one lies right inside the first and has a paler shade of its colour. The third is darker and halfway to the colour of the next kind, so no ring is taken for its neighbour. A second voice is the colour of apricots, and a third one is pink. The more tracks there are, the closer together the rings lie.
 
 The background is pure black. A projector shows black as no light at all, so on a wall the ring floats with no rectangle around it.
 
@@ -112,6 +127,7 @@ To compare them, serve the `design` folder and open `looks.html`. The switch is 
 | Space | Play or pause |
 | Hold Space | Talk |
 | 1, 2, 3 | Stage, Studio, Projector |
+| L | Stay with this section, or play on |
 | Command Z | Undo the last step |
 | Drag on the picture | Look around it |
 

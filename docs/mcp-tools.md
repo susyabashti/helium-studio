@@ -19,7 +19,9 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 ## Rules every tool follows
 
-- The song is a loop of four bars. Time is counted in beats from 0 up to 16, so nothing depends on the tempo.
+- A song starts as one loop of four bars. Time is counted in beats from 0 up to 16, so nothing depends on the tempo.
+- A longer song has sections, such as verses and choruses, and each is a loop of its own with beats from 0 up to 16. All of them have the same tracks, and a track sounds the same everywhere. Its notes are written for each section.
+- Tools that write notes take a `section`: its name, or `all`. Without it, they change the one that plays.
 - A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
 - A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
 - A change starts on the next bar, so it never breaks the beat. The first change to a song also starts it playing.
@@ -31,31 +33,45 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `session_get` | optional `detail`: `summary` or `notes`, optional `track` | Reads the tempo, chords, tracks and list of steps |
+| `session_get` | optional `detail`: `summary` or `notes`, `track`, `section` | Reads the tempo, sections and their order, chords, tracks and list of steps |
 | `session_new` | `title`, optional `bpm` | Starts an empty song. The one that was open is kept |
-| `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `level`, `pan`, `effects` | Adds a track, up to seven |
+| `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `section`, `level`, `pan`, `effects` | Adds a track, up to 24 |
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
-| `chords_set` | `chords`: a list of `name` and `beats`, optional `track` | Sets the chords and plays them |
-| `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every` | Writes the notes of a track, or of a part of it |
+| `chords_set` | `chords`: a list of `name` and `beats`, optional `track`, `section` | Sets the chords and plays them |
+| `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every`, `section` | Writes the notes of a track, or of a part of it |
 | `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
 | `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
 | `tempo_set` | `bpm` | Changes the speed |
-| `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
+| `section_add` | `name`, optional `like`, `after`, `times` | Adds a section. It starts as a copy of another one, or with nothing to play |
+| `section_set` | `section`, optional `rest`, `play`, `like`, `name`, `remove` | Says which tracks are heard in a section, lets it play the same as another one, renames it or takes it out |
+| `order_set` | `order`: a list of `section` and `times` | Sets the order of the song. A section can come more than once |
+| `audio_add` | `file`: a path or an https link, optional `name`, `section`, `credit`, `source`, `from`, `to`, `at`, `bpm`, `key`, `fit_key`, `shift`, `repeat_every`, `runs_on` | Adds a sound file as a track, at the speed of the song. The answer says how long and how fast it is, in what key, and when there is something to hear in it |
+| `audio_set` | optional `track`, `section`, and the same as above from `credit` on | Changes which part of a file plays, when, how fast and how high |
+| `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
+| `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
-| `vocals_record` | optional `track` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
-| `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
+| `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
+| `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
 | `plugins_find` | optional `search` | Lists the Audio Unit effects on this Mac |
 | `plugin_set` | `track`, `plugin`, optional `parameters`, `search`, `on`, `remove` | Puts a plug-in on a track, sets its parameters, switches it off or takes it away. With only the track and the plug-in, it lists the parameters |
 | `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
-| `hum_get` | optional `listen`, `track`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
+| `hum_get` | optional `listen`, `track`, `section`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
 
 `voice_next` is for agents that run somewhere else. While one of them waits in it, what you say goes there instead of to the agent that Helium started. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again. The agent that Helium starts doesn't get this tool, because it is handed every sentence.
 
 `hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
 
 `vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
+
+## Sound files
+
+Helium has no search of its own. An agent looks for a voice or a sound wherever it can, and hands the link to the file to `audio_add`. That can also be a file on your Mac. Only links that begin with https work, and they have to lead to the sound file itself, not to a page about it. A file can be 250 MB large and ten minutes long.
+
+The agent never hears the file. The answer tells it what Helium found out: length, speed, where the bars begin, key, and the parts where something is to be heard. If it knows better, it says so with `bpm` and `key`. `credit` and `source` are kept with the song, so you can see who made the file and where it is from.
+
+The agent that Helium starts may search the web and read pages for this. It still gets no files and no commands.
 
 ## Notes
 

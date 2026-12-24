@@ -1,12 +1,12 @@
 # Helium Studio
 
-A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. The whole song is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
+A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. Turn the loop into verses and choruses, put a vocal from a file or from the web over it, and export the finished song. All of it is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
 
 Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Gemini CLI and Cursor.
 
 ## Where it stands
 
-All seven steps of the [build order](docs/stack.md) are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, the timeline, the projector, and vocals with plug-ins. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. Press 3, and you can put the ring on your wall.
+All eight steps of the [build order](docs/stack.md) are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, humming, the timeline, the projector, vocals with plug-ins, and whole songs with sound files. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. Press 2, and the ring unrolls into a timeline where you can move the notes yourself. Press 3, and you can put the ring on your wall.
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -29,9 +29,9 @@ Hold Space and say what you want, such as "a late-night house loop with a warm b
 | [Codex](https://openai.com/codex) 0.166 or later | Node.js 22 or later |
 | [Gemini CLI](https://geminicli.com) | Nothing else |
 
-Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it nothing but the tools for the song: no files, no commands, no web.
+Your voice is turned into words on your Mac. The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
 
-Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "undo", "stop".
+Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "loop the chorus", "no drums in the intro", "play the whole song", "undo", "stop".
 
 ## Hum a melody
 
@@ -61,6 +61,35 @@ The recording itself is never changed, so you can go back to **Natural** at any 
 
 If you wear headphones, the music plays on as it is. With speakers it steps back a little, and Helium takes what the microphone still hears of it out of the recording. Headphones sound better.
 
+## Make a whole song
+
+A song starts as a loop of four bars, and it can stay one. To make more of it, press 2 for the studio and click **+ Section** above the timeline, or ask for it: "add a chorus". The new section starts as a copy of the one that plays, so you only change what should be different.
+
+The strip above the timeline is the song from start to end. Each section is as wide as it is long, with a coloured line for every track that is heard in it.
+
+- Click a section to go there. While music plays, it begins on the next bar.
+- **Loop**, or the key L, stays with one section while you work on it. Without it, the song goes on to the next one.
+- Drag a section to move it. The same one can come back later, and then it changes everywhere at once.
+- Right-click it to rename it, to repeat it up to eight times, to let tracks rest in it, or to copy it to a new section.
+
+Every section has the same tracks, and a track sounds the same in all of them. What it plays is up to each section. There is room for 24 tracks.
+
+To hear it from the start, turn **Loop** off and press ⌘R, or say "play the whole song".
+
+## Add vocals and other sound files
+
+Drop a sound file on the window, or press ⌘I. It becomes a track like any other, with a level, effects and plug-ins. WAV, AIFF, CAF, MP3, M4A and FLAC files of up to ten minutes work.
+
+Helium finds out how fast the file is, where its bars begin and what key it is in. Then it stretches the file to the speed of your song, bar on bar, without changing its pitch. A long vocal runs on through the sections that follow, like a tape next to the song. On macOS 26, Helium can't hear the speed and the key. It goes by the name of the file there, such as `vocals_120bpm_Am.wav`, and you can set the speed yourself.
+
+You can also let your agent do the searching: "find a soulful vocal that we can use, and put it over the chorus". It looks for one on the web, adds it with the name of whoever made it, and can move it into the key of your song. Do check the license yourself before you publish a song with it.
+
+Open the track to change the file. Drag either end of the part that plays, or all of it. Next to it are its speed, its pitch, and a menu with how often it starts again and where it is from. Your file itself never changes, and Helium keeps a copy, so you can move it or delete it.
+
+## Export your song
+
+Press ⌘E, or ask your agent for it. Helium writes the whole song as WAV or M4A, as you hear it at that moment, so tracks that are muted are left out. A song that is only a loop comes out so that it can go round without a gap.
+
 ## Use your plug-ins
 
 Open a track in the studio and click the plug next to its name. The menu lists the Audio Unit effects on your Mac, and each opens in its own window. You can also ask your agent for one by name. Plug-ins run outside of Helium, so one that crashes doesn't take your song with it.
@@ -69,7 +98,7 @@ Open a track in the studio and click the plug next to its name. The menu lists t
 
 Press 2, or choose **Studio** at the top. The ring unrolls into a timeline with a lane for each track. Each has a level, **M** to mute it and **S** to hear it alone. Click the ruler to move the needle.
 
-Click a track to open it. Its notes then sit on rows, one for every semitone or every drum:
+Click a track to open it. A right-click has more, such as letting it rest in one section. The notes of an open track sit on rows, one for every semitone or every drum:
 
 - Drag a note to move it, and drag its right end to make it longer or shorter.
 - Double-click an empty place to add a note, and a note to remove it.
@@ -126,13 +155,15 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | ⇧⌘R | Record your voice. Space keeps what you have so far |
 | Esc | Never mind |
 | ⇧⌘T | Type instead of talking |
-| ⌘→ | Bring in all the tracks on the next bar |
+| ⌘→ and ⌘← | Next section, and the one before. While the session is told step by step, ⌘→ brings in all the tracks |
+| L | Stay with this section, or let the song go on |
 | ⌘R | Start over |
-| ⌘1 to ⌘8 | Mute a track, or bring it back |
+| ⌘1 to ⌘9 | Mute a track, or bring it back |
 | ⌘0 | Hear all tracks |
 | ⇧⌘S | Turn the sound off or on |
 | ⌘Z and ⇧⌘Z | Undo, and redo |
 | ⌘N and ⌘O | New song, and open one |
+| ⌘I and ⌘E | Add a sound file, and export the song |
 | ⌘K | Choose an agent |
 
 With a track open in the studio, these move the selected notes:
@@ -150,6 +181,8 @@ On the stage, drag the ring to turn it.
 ## Find your way around the code
 
 The app itself is small. The song, the sound, the 3D stage and the tools live in `Packages/HeliumKit`, the program that agents start is in `Helper`, and `helium-lab` in the package draws pictures and renders sound to files without opening a window.
+
+A song is a list of steps (`Session`). Together they make its sections and their order (`SongForm`), and laid out in time that says which track plays what from which beat on (`Arrangement`). The sound and the picture both read that.
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
