@@ -178,7 +178,7 @@ private struct TrackHead: View {
                 }
                 .buttonStyle(.plain)
                 .help(isOpen ? "Close the track" : track?.instrument == .vocals ? "Open the track to change the voice" : track?.instrument == .audio ? "Open the track to change the sound file" : "Open the track to edit its notes")
-                .accessibilityLabel("\(name), \(kind)")
+                .accessibilityLabel([name, kind, track?.isResting == true ? "rests here" : isQuiet ? "silent here" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityHint(isOpen ? "Closes the track" : "Opens the track")
 
                 if let track, hasButtons {

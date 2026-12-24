@@ -13,31 +13,41 @@ struct SectionStrip: View {
     @State private var name = ""
     /// The one that is being moved, and how far it is from its place.
     @State private var held: (turn: Int, way: CGFloat)?
+    /// There is more of the song on the left, and on the right.
+    @State private var hidden = [false, false]
 
     private static let gap: CGFloat = 4, narrowest: CGFloat = 64, widest: CGFloat = 150, plus: CGFloat = 38
 
     var body: some View {
-        let form = studio.form, widths = widths(of: form.order)
-        ScrollViewReader { strip in
-            ScrollView(.horizontal) {
-                HStack(spacing: Self.gap) {
-                    if !form.isLoop {
-                        ForEach(form.order.indices, id: \.self) { turn in
-                            block(turn, of: form, width: widths[turn])
-                                .offset(x: shift(of: turn, widths))
-                                .animation(.smooth(duration: 0.25), value: held?.turn == turn ? 0 : shift(of: turn, widths))
-                                .zIndex(held?.turn == turn ? 1 : 0)
-                                .gesture(drag(turn, widths))
+        let form = studio.form, room = size.width - Self.plus - Self.gap, widths = widths(of: form.order, in: room)
+        let length = widths.reduce(-Self.gap) { $0 + $1 + Self.gap }, fits = length <= room
+        HStack(spacing: Self.gap) {
+            if !form.isLoop {
+                ScrollViewReader { strip in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: Self.gap) {
+                            ForEach(form.order.indices, id: \.self) { turn in
+                                block(turn, of: form, width: widths[turn])
+                                    .offset(x: shift(of: turn, widths))
+                                    .animation(.smooth(duration: 0.25), value: held?.turn == turn ? 0 : shift(of: turn, widths))
+                                    .zIndex(held?.turn == turn ? 1 : 0)
+                                    .gesture(drag(turn, widths))
+                            }
                         }
+                        .frame(height: size.height)
                     }
-                    more(form)
+                    .scrollIndicators(.never)
+                    .scrollDisabled(fits)
+                    .scrollClipDisabled(fits)
+                    .onScrollGeometryChange(for: [Bool].self) { [$0.visibleRect.minX > 1, $0.visibleRect.maxX < $0.contentSize.width - 1] } action: { hidden = $1 }
+                    .mask { SoftEdges(isSoft: fits ? [false, false] : hidden).padding(.horizontal, fits ? -size.width : 0) }
+                    .onChange(of: studio.turn) { withAnimation(.smooth) { strip.scrollTo(studio.turn) } }
                 }
-                .frame(height: size.height)
+                .frame(width: max(min(length, room), 0))
             }
-            .scrollIndicators(.never)
-            .scrollDisabled(widths.reduce(Self.plus) { $0 + $1 + Self.gap } <= size.width)
-            .onChange(of: studio.turn) { withAnimation(.smooth) { strip.scrollTo(studio.turn) } }
+            more(form)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.smooth(duration: 0.35), value: form.isLoop)
         .alert("Rename Section", isPresented: Binding { renamed != nil } set: { if !$0 { renamed = nil } }, presenting: renamed) { section in
             TextField("Name", text: $name)
@@ -48,8 +58,8 @@ struct SectionStrip: View {
         .accessibilityLabel("Sections")
     }
 
-    private func widths(of order: [SongForm.Turn]) -> [CGFloat] {
-        let room = size.width - Self.plus - CGFloat(order.count) * Self.gap, one = min(room / CGFloat(order.reduce(0) { $0 + $1.times }), Self.widest)
+    private func widths(of order: [SongForm.Turn], in room: CGFloat) -> [CGFloat] {
+        let one = min((room - CGFloat(order.count - 1) * Self.gap) / CGFloat(order.reduce(0) { $0 + $1.times }), Self.widest)
         return order.map { max(CGFloat($0.times) * one, Self.narrowest) }
     }
 
@@ -149,6 +159,21 @@ struct SectionStrip: View {
     }
 }
 
+/// Lets the ends of the strip fade out where it goes on.
+private struct SoftEdges: View {
+    /// On the left, and on the right.
+    let isSoft: [Bool]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(isSoft[0] ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 32)
+            Rectangle()
+            LinearGradient(colors: [.black, .black.opacity(isSoft[1] ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 32)
+        }
+        .animation(.smooth(duration: 0.2), value: isSoft)
+    }
+}
+
 /// The name of a section, how often it goes round, and a line of light for every track that is heard in it.
 private struct SectionBlock: View {
     let studio: Studio
@@ -166,13 +191,15 @@ private struct SectionBlock: View {
     static let corner: CGFloat = 9
 
     var body: some View {
+        let isLow = size.height < 34
         ZStack(alignment: .topLeading) {
             Rectangle().fill(.white.opacity(isHere ? 0.14 : isHovered ? 0.11 : 0.065))
             if isHere { SectionNeedle(studio: studio) }
             Canvas { context, size in
-                let step = min(size.height * 0.34 / CGFloat(max(tints.count, 1)), 3), thick = max(step * 0.6, 0.6)
+                // As much as there is room for under the name.
+                let step = min((isLow ? 7 : 10) / CGFloat(max(tints.count, 1)), 3), thick = max(step * 0.6, 0.6)
                 for (index, tint) in tints.enumerated() {
-                    context.fill(Path(CGRect(x: 9, y: size.height - 5 - CGFloat(index) * step - thick, width: max(size.width - 18, 0), height: thick)), with: .color(tint.opacity(0.85)))
+                    context.fill(Path(CGRect(x: 9, y: size.height - (isLow ? 4 : 5) - CGFloat(index) * step - thick, width: max(size.width - 18, 0), height: thick)), with: .color(tint.opacity(0.85)))
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -181,7 +208,7 @@ private struct SectionBlock: View {
             }
             .lineLimit(1)
             .padding(.horizontal, 9)
-            .padding(.top, size.height < 34 ? 1 : 4)
+            .padding(.top, isLow ? 1 : 3)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(.rect(cornerRadius: Self.corner))
@@ -201,8 +228,10 @@ private struct SectionNeedle: View {
     var body: some View {
         // Nobody sees it anywhere but in the timeline.
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !studio.isPlaying || studio.view != .studio)) { _ in
+            // Worked out here, because a canvas is only drawn again when something it uses has changed.
+            let progress = studio.progress(at: studio.moment.beat)
             Canvas { context, size in
-                let x = size.width * studio.progress(at: studio.moment.beat)
+                let x = size.width * progress
                 context.fill(Path(CGRect(x: 0, y: 0, width: x, height: size.height)), with: .color(.white.opacity(0.1)))
                 if x > 0 { context.fill(Path(CGRect(x: x - 1, y: 0, width: 1.5, height: size.height)), with: .color(.white.opacity(0.75))) }
             }
