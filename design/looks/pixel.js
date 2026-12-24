@@ -8,7 +8,7 @@
   // The drawing, one texel for every pixel of the picture: how bright, how far the new light has come, how large the pixel is.
   const SCENE = `#version 300 es
 precision highp float;
-uniform vec4 uGrid,uDisc,uAir[2],uWave,uLine,uHead; uniform vec3 uKick[${KICKS}],uStar[${STARS}],uClap; uniform vec4 uLink[${LINKS}],uKeys; uniform vec2 uSwell[${SWELLS}]; uniform float uTrace[${LINKS}],uBars[${BARS}],uFront,uTime,uListen,uFlap,uBirds,uBass,uShift; uniform sampler2D uPath; out vec4 o;
+uniform vec4 uGrid,uDisc,uAir[2],uWave,uLine,uHead; uniform vec3 uKick[${KICKS}],uStar[${STARS}],uClap; uniform vec4 uLink[${LINKS}],uKeys; uniform vec2 uSwell[${SWELLS}],uSun; uniform float uTrace[${LINKS}],uBars[${BARS}],uFront,uTime,uListen,uFlap,uBirds,uBass,uShift; uniform sampler2D uPath; out vec4 o;
 uint mixed(uint v){ uint s=v*747796405u+2891336453u, w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 float rnd(int a,int b,int k){ return float(mixed(uint(a+8192)+mixed(uint(b+8192)+mixed(uint(k)))))/4294967295.; }
 float noise(vec2 p,int k){ vec2 i=floor(p), f=p-i; f=f*f*(3.-2.*f); ivec2 c=ivec2(i); return mix(mix(rnd(c.x,c.y,k),rnd(c.x+1,c.y,k),f.x),mix(rnd(c.x,c.y+1,k),rnd(c.x+1,c.y+1,k),f.x),f.y); }
@@ -41,12 +41,12 @@ void main(){
     if(r<R){
       vec2 q=(p-sun)/R; float shade=length(q-vec2(-.52,.30)*uDisc.w)-1.; float crater=0.;                              // the shadow slides away as the moon becomes the sun
       crater=max(smoothstep(.25,.20,length(q-vec2(.52,-.30))),max(smoothstep(.17,.13,length(q-vec2(.20,-.66))),smoothstep(.12,.09,length(q-vec2(.72,.18)))));
-      float moon=.88-.24*crater-.12*(1.-q.x), day=mix(.50,1.,smoothstep(-1.05,.65,q.y+.12*q.x)); v=shade<0.&&uDisc.w<2.5?.075+.05*air.x:mix(moon,day,uAir[1].w);
+      float moon=.88-.24*crater-.12*(1.-q.x), day=mix(.50,1.,smoothstep(-1.05,.65,q.y+.12*q.x)); v=shade<0.?.075+.05*air.x:mix(moon,day,uSun[s]);
     }
     // Birds cross in front of the sun and beat their wings with the tambourine.
     if(uBirds>.0) for(int i=0;i<7;i++){ float e=float(i); vec2 b=cell-floor(vec2(-.62+uBirds*1.24-abs(e-3.)*.030-rnd(i,1,4)*.014,sun.y+.055+(e-3.)*.021+.010*sin(uTime*1.3+e*1.7))/px); int w=int(abs(b.x)), h=int(b.y), up=(int(uFlap)+i)%2==0?1:-1; if((w==0&&h==0)||(w==1&&h==(up>0?1:0))||(w==2&&h==(up>0?1:-1))) v=0.; }
     // A few long thin clouds drift across the disc, then three banks of high ones stand to the sides, far ones small and slow.
-    float veil=noise(vec2(p.x*3.1+uTime*.022,floor(p.y/px/2.)*.37),61)*smoothstep(R*1.9,R*.6,abs(p.x-sun.x))*smoothstep(.035,.0,abs(p.y-sun.y+R*.30)-R*.22)*smoothstep(.03,.06,p.y); if(veil>.56) v=min(v,.30+.17*uAir[1].w);
+    float veil=noise(vec2(p.x*3.1+uTime*.022,floor(p.y/px/2.)*.37),61)*smoothstep(R*1.9,R*.6,abs(p.x-sun.x))*smoothstep(.035,.0,abs(p.y-sun.y+R*.30)-R*.22)*smoothstep(.03,.06,p.y); if(veil>.56) v=min(v,.30+.17*uSun[s]);
     vec2 to=normalize(sun-p+1e-4);
     for(int i=0;i<3;i++){
       float e=float(i), slide=uShift*(.25+.35*e)+uTime*(.0022+.0030*e)+e*7.3; vec2 c=bank(vec2(p.x+slide,p.y),slide,.004+.004*e,uWave.x*(.215-.055*e),.074+.026*e,20+i*9,to,vec2(R*.75+.07*e,R+.24+.08*e)); if(c.y<=0.) continue;
@@ -98,8 +98,8 @@ void main(){
   const light = hex => [16, 8, 0].map(s => { const v = (parseInt(hex, 16) >> s & 255) / 255, l = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); return -Math.log(1 - Math.min(.965, l)); });
   const DAY = {
     night: { ramp: ['000000', '0b1030', '172a66', '2c4fb4', '5f8be4', 'adc6f7', 'f6f9ff'], y: .365, r: .118, shade: 1, air: [.50, .20, 1, .42], sun: 0 },
-    dawn: { ramp: ['000000', '1d0b33', '541a63', 'b03374', 'f5656f', 'ffb48c', 'fff4e2'], y: .050, r: .190, shade: 3, air: [.66, .74, .22, .95], sun: 1 },
-    gold: { ramp: ['000000', '21101c', '64222c', 'c24c2c', 'f79d3a', 'ffdb8a', 'fffbe9'], y: .215, r: .185, shade: 3, air: [.74, .56, .08, 1], sun: 1 },
+    dawn: { ramp: ['000000', '1d0b33', '541a63', 'b03374', 'f5656f', 'ffb48c', 'fff4e2'], y: .050, r: .190, shade: 3.6, air: [.66, .74, .22, .95], sun: 1 },
+    gold: { ramp: ['000000', '21101c', '64222c', 'c24c2c', 'f79d3a', 'ffdb8a', 'fffbe9'], y: .215, r: .185, shade: 3.6, air: [.74, .56, .08, 1], sun: 1 },
   };
   for (const k in DAY) DAY[k].light = DAY[k].ramp.map(light);
   const time = c => DAY[c.third === 3 ? 'night' : c.seventh === 11 ? 'dawn' : 'gold'];
@@ -130,9 +130,9 @@ void main(){
       const h = harmony(st), on = now.chords.on, a = h ? time(h.now) : DAY.night, b = h ? time(h.was) : a, secs = h ? h.age * spb : 9, go = h ? h.age / h.now.d : .5, t = mix(1, land(secs, 9, .56), move), fit = Math.min(1, wide / .95);
       const drift = d => d === DAY.dawn ? .075 : d === DAY.gold ? -.075 : .022, val = (f, u) => mix(DAY.night[f], u[f], smooth(0, .5, on)), y = mix(val('y', b) + drift(b) * .9 * on, val('y', a) + drift(a) * go * on * move, t) - .52 * listen * (1 - think), big = mix(val('r', b), val('r', a), t) * mix(.72, 1, fit), shade = mix(val('shade', b), val('shade', a), clamp(t, 0, 1.2));
       const drums = now.drums, beatOf = v => drums.on * live * v * (1 - .6 * listen), kicks = drums.hits.filter(v => v.k === 'kick'), kick = kicks.reduce((s, v) => s + blow(v.age, 8), 0) * beatOf(1), chord = ease('chord', on * Math.min(1, now.chords.env / 2.2), 8, dt), low = ease('low', now.bass.on * Math.min(1, now.bass.env), 12, dt);
-      const light = u => { const v = u.air.map((x, i) => mix(DAY.night.air[i], x, smooth(0, .5, on))); return [v[0] * (.62 + .22 * any * live + .26 * chord + .22 * kick * move), v[1] * (.55 + .20 * any + .30 * chord + .14 * low), v[2], mix(v[3] * (.62 + .5 * chord), u.sun, 0)]; };
+      const light = u => { const v = u.air.map((x, i) => mix(DAY.night.air[i], x, smooth(0, .5, on))); return [v[0] * (.62 + .22 * any * live + .26 * chord + .22 * kick * move), v[1] * (.55 + .20 * any + .30 * chord + .14 * low), v[2], v[3] * (.62 + .5 * chord)]; };
       const x = -st.yaw * .10, disc = [x, y, big * (1 + .045 * kick * motion), shade];
-      const air = [...light(b), ...light(a)]; const sun = mix(b.sun, a.sun, clamp(t, 0, 1)) * smooth(0, .5, on);
+      const air = [...light(b), ...light(a)], sun = [b, a].map(u => u.sun * smooth(0, .5, on));
 
       const rings = [...kicks.slice(0, KICKS).map(v => [big + v.age * .62, beatOf(1) * blow(v.age, 2.1) * mix(.3, 1, move), 0]), ...taps.map(v => [big + v.age * .62, 1.2 * Math.exp(-v.age * 2.1), 0])].sort((p, q) => q[1] - p[1]);
       for (let i = taps.length - 1; i >= 0; i--) { taps[i].age += dt; if (taps[i].age > 2.5) taps.splice(i, 1); }
@@ -154,7 +154,7 @@ void main(){
 
       g.add(false);
       g.fill(P.scene, drawing, {
-        uGrid: [headX + wide / 2, mid, sea, px], uDisc: disc, uAir: air.map((v, i) => i % 4 === 3 ? v * (1 - listen) : i % 4 === 2 ? v * (.35 + .65 * (1 - .5 * listen)) : v * (1 - .55 * listen)), uKick: pack(KICKS, 3, rings), uStar: pack(STARS, 3, stars), uLink: pack(LINKS, 4, links), uTrace: trace, uClap: flash, uKeys: keys, uSwell: pack(SWELLS, 2, swells),
+        uGrid: [headX + wide / 2, mid, sea, px], uDisc: disc, uAir: air.map((v, i) => i % 4 === 3 ? v * (1 - listen) : i % 4 === 2 ? v * (.35 + .65 * (1 - .5 * listen)) : v * (1 - .55 * listen)), uKick: pack(KICKS, 3, rings), uStar: pack(STARS, 3, stars), uLink: pack(LINKS, 4, links), uTrace: trace, uSun: sun, uClap: flash, uKeys: keys, uSwell: pack(SWELLS, 2, swells),
         uBars: bars.map((v, i) => .004 + .20 * v * (.45 + .55 * dice(i, 3)) * (1 - i / BARS * .6)), uFront: h ? mix(9, secs * 1.85, move) : 9, uTime: clock, uListen: listen, uFlap: flap, uBirds: flock, uBass: low, uShift: st.yaw * .35,
         uWave: [1 + .25 * chord, ((S.head || 0) * 1.3 - .65) * wide, 0, think], uPath: path, uLine: [st.beat / BEATS, .30, .030 / row, ld], uHead: [headX, step, hot, headY],
       });

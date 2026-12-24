@@ -39,7 +39,7 @@ void main(){
   const GLASS = `#version 300 es
 precision highp float;
 uniform sampler2D uF,uPath; uniform vec2 uBox,uMid; uniform float uUnit,uFar,uDeep,uRound,uWall,uTop; uniform mat3 uPose; uniform vec3 uEye;
-uniform vec4 uTone[4],uCore[4],uEcho[${ECHOES}],uBead[${BEADS}],uGlow,uHalo,uLine,uLamp; uniform vec4 uDot[${DOTS}]; uniform vec3 uInk,uWire; uniform vec2 uMix; in vec2 vT; out vec4 o;
+uniform vec4 uTone[4],uCore[4],uEcho[${ECHOES}],uBead[${BEADS}],uGlow,uHalo,uLine,uLamp; uniform vec4 uDot[${DOTS}]; uniform vec3 uInk,uWire; uniform vec2 uMix,uSung; in vec2 vT; out vec4 o;
 ${BODY}
 vec3 tones(vec2 q){ vec3 f=vec3(0.); float s=1e-9; for(int i=0;i<4;i++){ vec2 v=q-uCore[i].xy; float w=uTone[i].w*pow(dot(v,v)+uMix.x,-uMix.y); f+=uTone[i].rgb*w; s+=w; } return f/s; }
 // Behind the glass: the glow of the bass, the outline running outward on every kick, and the melody.
@@ -47,9 +47,9 @@ vec3 behind(vec2 q,vec2 at,float px){
   float d=max(body(q),uHole-length(q)), l=max(body(at),uHole-length(at)); vec3 t=tones(q), c=tones(at)*(uHalo.x*exp(-max(l,0.)/.13)+uHalo.y*exp(-max(l,0.)/.70))*smoothstep(-.05,.02,l);
   for(int i=0;i<${ECHOES};i++){ if(uEcho[i].z<.002) continue; float w=max(uEcho[i].y,px), x=(d-uEcho[i].x)/w; c+=mix(t,vec3(.55,.60,.80),.35)*uEcho[i].z*exp(-x*x)*uEcho[i].y/w*step(uHole,length(q)); }
   if(uLine.w>.003){
-    float k=uLine.x+(q.x-uLine.y)/12., e=.0035; vec4 a=texture(uPath,vec2(k,.25)), n=texture(uPath,vec2(uLine.x-.002,.25)); float up=(texture(uPath,vec2(k+e,.25)).r-texture(uPath,vec2(k-e,.25)).r)*uLine.z/(2.*e*12.); up=clamp(up,-3.5,3.5);
+    float k=uLine.x+(q.x-uLine.y)/12., e=.0035; vec4 a=texture(uPath,vec2(k,.25)); float up=(texture(uPath,vec2(k+e,.25)).r-texture(uPath,vec2(k-e,.25)).r)*uLine.z/(2.*e*12.); up=clamp(up,-3.5,3.5);
     float h=abs(q.y-a.r*uLine.z), y=h/sqrt(1.+up*up), w=max(.017,px), past=smoothstep(uLine.y+.25,uLine.y-.05,q.x);  vec2 b=vec2(q.x-uLine.y,q.y-a.r*uLine.z);
-    c+=((uInk*a.g*(.35+1.5*past)+vec3(1.,.97,.95)*a.a*1.6*step(q.x,uLine.y))*(exp(-y*y/(w*w))*.017/w)+(uInk*.4+.6)*mix(a.a,n.a,step(uLine.y,q.x))*.10*exp(-(q.x>uLine.y?length(b):h/sqrt(1.+min(up*up,1.5)))/.09)+mix(uInk,vec3(1.),.7)*a.b*exp(-dot(b,b)/.0032)*2.2)*uLine.w*smoothstep(5.8,4.0,abs(q.x));
+    c+=((uInk*a.g*(.35+1.5*past)+vec3(1.,.97,.95)*a.a*1.6*step(q.x,uLine.y))*(exp(-y*y/(w*w))*.017/w)+(uInk*.4+.6)*mix(a.a,uSung.y,step(uLine.y,q.x))*.10*exp(-(q.x>uLine.y?length(b):h/sqrt(1.+min(up*up,1.5)))/.09)+mix(uInk,vec3(1.),.7)*uSung.x*exp(-dot(b,b)/.0032)*2.2)*uLine.w*smoothstep(5.8,4.0,abs(q.x));
   }
   return c;
 }
@@ -209,14 +209,14 @@ void main(){
       g.fill(P.field, field, Object.assign({ uBox, uSquash: [1 - .030 * jelly, 1 + .030 * jelly], uCut: pack(4, cuts), uDrop: [Math.cos(head) * (cells[0][2] - thin), Math.sin(head) * (cells[0][2] - thin), think * .20, .22], uVoice: [.035 * level * listen + .006 * hollow, time * 2.6, .02 * (1 - on) * (1 - hollow)], uSlot: .125 }, share));
 
       const lead = st.tracks.lead, ld = lead ? lead.presence * lead.dim * (1 - listen) : 0, raw = lead && lead.raw ? 1 - lead.snap : 0;
-      if (ld > .003) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, path); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, H.stage.PATH, 2, gl.RGBA, gl.FLOAT, stroke(stagePath)); }
+      let sung = [0, 0]; if (ld > .003) { const s = stroke(stagePath), N = H.stage.PATH, i = ((Math.floor(st.beat / BEATS * N) - 2) % N + N) % N; sung = [s[i * 4 + 2], s[i * 4 + 3]]; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, path); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, H.stage.PATH, 2, gl.RGBA, gl.FLOAT, s); }
       // The bass is the neon in the channels, in the colour of its note. A clap makes it flash.
       const root = bass.pitch !== null ? hue(bass.pitch) : [.045, .15, 1], wire = root.map((v, i) => mix(ease('w' + i, v, 14, dt), 1, .12 + .5 * clap) * (.95 * low + 1.3 * clap) * on);
       const deep = mix(.20, .13, hollow), loosen = 1 - smooth(.2, 1, Math.min(p1, 1) * .5 + Math.min(p2, 1) * .5);
       g.fill(P.glass, scene, Object.assign({
         uF: field, uPath: path, uBox, uMid: [size.x * k, Hh - size.y * k], uUnit: unit * k, uFar: far, uDeep: deep, uRound: deep * .86, uWall: .62, uTop: deep + Math.max(0, ...cuts.map(c => c[2])) + .001, uPose, uEye: eye,
         uTone: pack(4, tones), uCore: pack(4, cores), uEcho: pack(ECHOES, echoes), uBead: pack(BEADS, beads), uGlow: [(.10 + .12 * any + .16 * chord) * mix(1, .75, hollow), .42 + .42 * chord + .2 * level * listen, 0, .85], uMix: [mix(.05, .9, loosen), mix(2.8, 1.8, loosen)],
-        uHalo: [.12 * any + .20 * chord + .24 * kick, .010 * any + .018 * chord + .030 * low, 0, 0], uWire: wire, uDot: pack(DOTS, dots), uLine: [st.beat / BEATS, 3.05, .30 / row, ld], uInk: [.52, .25, 1.0].map((v, i) => mix(v, [.80, .84, .95][i], raw)), uLamp: [Math.cos(head) * dr, Math.sin(head) * dr, think * 1.6, 3.2],
+        uHalo: [.12 * any + .20 * chord + .24 * kick, .010 * any + .018 * chord + .030 * low, 0, 0], uWire: wire, uDot: pack(DOTS, dots), uLine: [st.beat / BEATS, 3.05, .30 / row, ld], uSung: sung.map((v, i) => ease('sung' + i, v, 26, dt)), uInk: [.52, .25, 1.0].map((v, i) => mix(v, [.80, .84, .95][i], raw)), uLamp: [Math.cos(head) * dr, Math.sin(head) * dr, think * 1.6, 3.2],
       }, share));
       g.show(scene, bloom.run(scene, .80), { bloom: .055, bleach: .3, exposure: st.exposure * 1.15 * mix(h ? smooth(0, .3, secs) * smooth(0, .3, left * spb) : 1, 1, Math.max(move, 1 - on)), feather: st.feather, time });     // with less motion, one shape fades into the next
     }
