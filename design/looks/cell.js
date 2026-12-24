@@ -115,6 +115,11 @@ void main(){
     if (n < 3) return PLANS[n < 2 ? 'one' : 'pair']; if (n === 3) return PLANS[minor ? 'corner' : 'row'];
     return PLANS[c.third === 5 ? 'ell' : minor ? (c.seventh === 11 ? 'fall' : 'square') : c.seventh === 11 ? 'step' : 'ell'];
   }
+  // Where cell i of a shape stands when the body has come apart this far: `a` is the first division, `b` the second.
+  function stand(p, i, a, b, tall) {
+    const { mix, clamp } = H.ear, n = p.at.length, j = Math.min(i, n - 1), v = [0, 1].map(d => n < 3 ? p.at[j][d] * a * p.size : mix(p.half[p.of[j]][d] * a, p.at[j][d], b) * mix(1, p.size, clamp(a, 0, 1)));
+    return tall && Math.abs(p.at[0][0]) > 1.5 ? [v[1], -v[0]] : v;
+  }
   // The gaps between cells, where the small dots live: every place that touches two cells or more.
   const gaps = new Map();
   function between(p) {
@@ -125,10 +130,10 @@ void main(){
 
   function stage(canvas) {
     const g = H.gpu.open(canvas); if (!g) return null; const { gl } = g;
-    const { hear, harmony, land, springs, stroke, hue, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
+    const { hear, harmony, land, blow, springs, stroke, hue, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
     const P = { field: g.program(H.gpu.QUAD, FIELD), glass: g.program(H.gpu.QUAD, GLASS) };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), field = g.target(FW, FH), taps = [];
-    let W = 0, Hh = 0, scene, bloom, time = 0, key = '', tune = null, turned = [], pose = null, voices = [], coming = [];
+    let W = 0, Hh = 0, scene, bloom, time = 0, key = '', tune = null, pose = null, voices = [], coming = [];
     function resize(w, h) {
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
       if (scene) [scene, bloom].forEach(t => t.free()); W = canvas.width = w; Hh = canvas.height = h; scene = g.target(w, h); bloom = g.chain(w, h);
@@ -151,47 +156,47 @@ void main(){
       const open = ease('open', phase === 'listen' ? 1 : phase === 'think' ? .80 : 0, 4.6, dt, .86), hollow = clamp(open * 1.5, 0, 1);
 
       // The life of a chord: divide on the downbeat, open the channels, turn, heal, flow together.
-      const h = harmony(st), on = smooth(0, .6, now.chords.on) * (1 - smooth(0, .5, open)), secs = h ? h.age * spb : 9, left = h ? h.left : 9, form = h ? plan(h.now) : PLANS.one, n = form.at.length, id = h ? h.now.i + ':' + Math.floor((st.beat - h.age + .01) / BEATS) : '';
-      if (h && id !== key) { key = id; tune = score(st, h); turned = [0, 0, 0, 0]; voices = cast(h.now, voices); coming = cast(h.next, voices); }
-      const still = (v, rest) => mix(rest, v, move), g1 = smooth(.40, 0, left), g2 = smooth(.70, .24, left);
-      const p1 = still(land(secs + .02, 11.5, .52) * (1 - g1), 1) * on, p2 = still(land(secs - .21, 11.5, .52) * (1 - g2), 1) * on, q1 = still(land(secs + .10, 13, .62) * (1 - g1), 1) * on;
-      const drums = now.drums, kicks = drums.hits.filter(v => v.k === 'kick'), beatOf = v => drums.on * live * v, kick = kicks.reduce((a, v) => a + Math.exp(-v.age * 7.5) * smooth(0, .03, v.age), 0) * beatOf(1), clap = drums.hits.filter(v => v.k === 'clap').reduce((a, v) => a + Math.exp(-v.age * 6.5) * smooth(0, .02, v.age), 0) * beatOf(1);
+      const h = harmony(st), on = smooth(0, .6, now.chords.on) * (1 - smooth(0, .5, open)), secs = h ? h.age * spb : 9, left = h ? h.left : 9, form = h ? plan(h.now) : PLANS.one, after = h ? plan(h.next) : PLANS.one, n = form.at.length, m = after.at.length, id = h ? h.now.i + ':' + Math.floor((st.beat - h.age + .01) / BEATS) : '';
+      if (h && id !== key) { key = id; tune = score(st, h); voices = cast(h.now, voices); coming = cast(h.next, voices); }
+      const still = (v, rest) => mix(rest, v, move), g1 = smooth(.40, 0, left), g2 = smooth(.70, .24, left), end = smooth(0, .4, left);
+      const p1 = still(land(secs, 11.5, .52) * (1 - g1), 1) * on, p2 = still(land(secs - .21, 11.5, .52) * (1 - g2), 1) * on;
+      // The lamps inside go first. They have come home a moment before the chord ends, and leave for their new places a moment before the next one lands.
+      const away = v => land(v + .10, 13, .62), q1 = still(away(secs) * smooth(.22, .62, left), 1) * on, q2 = still(away(-left * spb), 0) * on;
+      const drums = now.drums, kicks = drums.hits.filter(v => v.k === 'kick'), beatOf = v => drums.on * live * v * (1 - .6 * listen), kick = kicks.reduce((a, v) => a + blow(v.age, 7.5), 0) * beatOf(1), clap = drums.hits.filter(v => v.k === 'clap').reduce((a, v) => a + blow(v.age, 6.5), 0) * beatOf(1);
       const chord = ease('chord', now.chords.on * Math.min(1, now.chords.env / 2.2), 9, dt), bass = now.bass, low = ease('low', bass.on * Math.min(1, bass.env), 12, dt), jelly = bass.hits.reduce((a, v) => a + v.v * Math.exp(-v.age * 5.5) * Math.sin(v.age * 19), 0) * bass.on * live * motion;
 
-      const first = R * (n === 2 ? .76 : 1), whole = mix(1.35, 1.72, on) * (1 + .012 * Math.sin(time * 1.1) * (1 - on)), pulse = (1 + .035 * kick * motion) * (1 + .03 * level * listen), big = mix(1, form.size, smooth(0, 1, p1)), rl = size.listen / unit, thin = mix(.115, .15, think);
+      const whole = mix(1.35, 1.72, on) * (1 + .012 * Math.sin(time * 1.1) * (1 - on)), pulse = (1 + .035 * kick * motion) * (1 + .03 * level * listen), rl = size.listen / unit, thin = mix(.115, .15, think);
       const strikes = [0, 0, 0, 0], jump = [0, 0, 0, 0], angle = [0, 0, 0, 0], order = [0, 3, 1, 2].filter(i => i < n);
-      if (h && tune) tune.forEach((b, i) => { const age = (h.age - b) * spb; if (age < 0) return; const j = order[i % n], e = Math.exp(-age * 4.2) * smooth(0, .03, age); angle[j] += (i % 2 ? -1 : 1) * Math.PI / 2 * still(land(age, 13, .55), 1); strikes[j] += e; });
+      if (h && tune) tune.forEach((b, i) => { const age = (h.age - b) * spb; if (age < 0) return; const j = order[i % n], e = blow(age, 4.2) * end; angle[j] += (i % 2 ? -1 : 1) * Math.PI / 2 * still(land(age, 13, .55), 1); strikes[j] += e; });
       const piano = now.piano, hit = piano.hits.reduce((a, v) => Math.max(a, v.v * Math.exp(-v.age * 5)), 0) * piano.on * live;
-      for (let i = taps.length - 1; i >= 0; i--) { const v = taps[i]; v.age += dt; if (v.age > 3 || (v.cell !== null && v.key !== key)) { if (v.age > 3) { taps.splice(i, 1); continue; } v.cell = null; } if (v.cell !== null) { jump[v.cell] += Math.exp(-v.age * 5) * smooth(0, .04, v.age); } }
-      turned.forEach((v, i) => { angle[i] += taps.filter(v2 => v2.cell === i && v2.key === key).reduce((a, v2) => a + Math.PI / 2 * still(land(v2.age, 13, .55), 1), v); });
+      for (let i = taps.length - 1; i >= 0; i--) { const v = taps[i]; v.age += dt; if (v.age > 3 || (v.cell !== null && v.key !== key)) { if (v.age > 3) { taps.splice(i, 1); continue; } v.cell = null; } if (v.cell !== null) { jump[v.cell] += blow(v.age, 5) * end; angle[v.cell] += Math.PI / 2 * still(land(v.age, 13, .55), 1); } }
 
-      const cells = [], tones = [], cores = [], cuts = [], base = i => [1, 0, 3, 2][i] * Math.PI / 2, fresh = smooth(0, .22, secs), rest = [2, 9, 4, 9], pool = mix(.62, 1, on);
+      const cells = [], tones = [], cores = [], cuts = [], base = i => [1, 0, 3, 2][i] * Math.PI / 2, rest = [2, 9, 4, 9], turn = smooth(.55, .05, left), pure = ease('pure', h ? 1 : 0, 6, dt), two = i => n > 2 && form.of.filter(v => v === form.of[i]).length > 1;
       for (let i = 0; i < 4; i++) {
-        const j = Math.min(i, n - 1), at = form.at[j], half = form.half[form.of[j]], two = n > 2 && form.of.filter(v => v === form.of[j]).length > 1, flip = v => size.tall && Math.abs(form.at[0][0]) > 1.5 ? [v[1], -v[0]] : v, A = flip(at), B = flip(half);
-        const r2 = n < 3 ? 1 : two ? R : 1, place = (a, b) => [0, 1].map(d => mix(B[d] * a, A[d], n < 3 ? 1 * a : b) * mix(1, form.size, clamp(a, 0, 1))), c = n < 3 ? [A[0] * p1 * form.size, A[1] * p1 * form.size] : place(p1, p2), q = n < 3 ? [A[0] * q1 * form.size, A[1] * q1 * form.size] : place(q1, still(land(secs + .08, 12, .62) * (1 - g1), 1) * on);
-        const small = n < 3 ? mix(whole, form.size, clamp(p1, 0, 1)) : mix(mix(whole, r2 * form.size, clamp(p1, 0, 1)), form.size, clamp(p2, 0, 1)), radius = mix(small, rl + thin, open) * pulse;
-        const spin = time * .55 + i * TAU / 4 + 1.1, orbit = mix(.72, rl, hollow), loose = 1 - clamp(q1, 0, 1);
+        const j = Math.min(i, n - 1), c = stand(form, i, p1, p2, size.tall), q = stand(form, i, q1, q1, size.tall), q0 = stand(after, i, q2, q2, size.tall);
+        const small = mix(mix(whole, (two(j) ? R : 1) * form.size, clamp(p1, 0, 1)), form.size, clamp(p2, 0, 1)), radius = mix(small, rl + thin, open) * pulse;
+        const spin = time * .55 + i * TAU / 4 + 1.1, orbit = mix(.72, rl, hollow), loose = 1 - clamp(q1 + q2, 0, 1);
         const wait = j * .07, hi = still(smooth(0, 1, (secs - .34 - wait) / .44), 1), lo = still(smooth(0, 1, (1.34 - left - j * .10) / .74), 0);
         cells.push([c[0] * pulse, c[1] * pulse, radius, base(j) + angle[j]]);
-        const tint = list => list.length ? hue(list[Math.min(i, list.length - 1)]) : hue(rest[i]), a0 = tint(voices), b0 = tint(coming), turn = smooth(.55, .05, left), pure = ease('pure', h ? 1 : 0, 6, dt), tone = a0.map((v, d) => mix(hue(rest[i])[d], mix(v, b0[d], turn), pure));
-        tones.push([...tone, i < n || n === 1 ? 1 : 0]);
+        const tint = list => list.length ? hue(list[Math.min(i, list.length - 1)]) : hue(rest[i]), a0 = tint(voices), b0 = tint(coming), tone = a0.map((v, d) => mix(hue(rest[i])[d], mix(v, b0[d], turn), pure));
+        tones.push([...tone, mix(i < n || n === 1 ? 1 : 0, i < m || m === 1 ? 1 : 0, turn)]);
         const note = .22 + .30 * any * mix(.5, 1, live) + .75 * chord + strikes[j] * .7 * on + .6 * level * listen;
-        cores.push([q[0] + Math.cos(spin) * orbit * loose, q[1] + Math.sin(spin) * orbit * loose, note * mix(1, .8, hollow), mix(.34, .30, loose) * (1 + .3 * chord) * mix(1, 1.6, hollow)]);
+        cores.push([q[0] + q0[0] + Math.cos(spin) * orbit * loose, q[1] + q0[1] + Math.sin(spin) * orbit * loose, note * mix(1, .8, hollow), mix(.34, .30, loose) * (1 + .3 * chord) * mix(1, 1.6, hollow)]);
         cuts.push([lo, Math.max(lo, hi * smooth(.75, 1, on)), (.10 * strikes[j] + .16 * jump[j]) * on * motion, clamp(strikes[j] * Math.max(hit, .55) + jump[j], 0, 1.6) * on]);
       }
       const neck = p => p <= 0 || p >= 1 ? 0 : .92 * Math.pow(4 * p * (1 - p), .55), join = [n > 3 || n === 3 ? neck(p2) : 0, n > 3 ? neck(p2) : 0, n > 1 ? neck(p1) : 0];
 
       // Small dots in the gaps keep the eighths: on the beat in every other gap, off it in the rest.
       const dots = [], ticks = [...drums.hits.filter(v => v.k === 'hat').map(v => [v, drums.on * .8]), ...now.tamb.hits.map(v => [v, now.tamb.on])];
-      between(form).forEach((v, i) => { const e = ticks.reduce((a, [t, w]) => Math.round(t.b * 2) % 2 === i % 2 ? Math.max(a, w * t.v * Math.exp(-t.age * 5.5) * smooth(0, .035, t.age)) : a, 0) * live; const f = size.tall && Math.abs(form.at[0][0]) > 1.5 ? [v[1], -v[0]] : v; dots.push([f[0] * form.size * p2 * pulse, f[1] * form.size * p2 * pulse, form.size * (.030 + .075 * Math.min(1, e)) * clamp(p2 * 1.6 - .6, 0, 1) * clamp((drums.on + now.tamb.on) * 1.2, 0, 1) * smooth(.4, 1, on), .55 + 1.6 * e]); });
+      between(form).forEach((v, i) => { const e = ticks.reduce((a, [t, w]) => Math.round(t.b * 2) % 2 === i % 2 ? Math.max(a, w * t.v * blow(t.age, 5.5)) : a, 0) * live; const f = size.tall && Math.abs(form.at[0][0]) > 1.5 ? [v[1], -v[0]] : v; dots.push([f[0] * form.size * p2 * pulse, f[1] * form.size * p2 * pulse, form.size * (.030 + .075 * Math.min(1, e)) * clamp(p2 * 1.6 - .6, 0, 1) * clamp((drums.on + now.tamb.on) * 1.2, 0, 1) * smooth(.4, 1, on), .55 + 1.6 * e]); });
 
       // Every kick sends the outline outward. Further out it forgets its corners.
-      const echoes = [...kicks.slice(0, ECHOES).map(v => [.10 + 3.1 * (1 - Math.exp(-v.age * 1.25)), .013, beatOf(.62) * Math.exp(-v.age * 2.0) * smooth(0, .05, v.age) * (1 - .9 * listen) * mix(.4, 1, move), 0]), ...taps.map(v => [.10 + 3.1 * (1 - Math.exp(-v.age * 1.25)), .013, .8 * Math.exp(-v.age * 2), 0])].sort((a, b) => b[2] - a[2]);
+      const echoes = [...kicks.slice(0, ECHOES).map(v => [.10 + 3.1 * (1 - Math.exp(-v.age * 1.25)), .013, beatOf(.62) * blow(v.age, 2.0) * (1 - .9 * listen) * mix(.4, 1, move), 0]), ...taps.map(v => [.10 + 3.1 * (1 - Math.exp(-v.age * 1.25)), .013, .8 * Math.exp(-v.age * 2), 0])].sort((a, b) => b[2] - a[2]);
       // The arpeggio rolls through the channels, one bead for each note, from the edge to where they meet.
       const beads = now.arp.hits.filter(v => v.age < .8).slice(0, BEADS).map(v => {
         const i = Math.round(v.b * 4), j = i % n, way = (i * 2 + (i >> 2)) % 3, s = 1 - Math.pow(1 - clamp(v.age / .62, 0, 1), 1.7), [x, y, r, a] = cells[j], t = s * Math.PI / 2;
         const [lx, ly] = way === 0 ? [mix(-1.02, 1.02, s), 0] : [1 - Math.cos(t), (1 - Math.sin(t)) * (way === 1 ? 1 : -1)], ca = Math.cos(a), sa = Math.sin(a);
-        return [x + r * (ca * lx - sa * ly), y + r * (sa * lx + ca * ly), now.arp.on * live * v.v * smooth(0, .03, v.age) * smooth(.8, .35, v.age) * clamp((cuts[j][1] - cuts[j][0]) * 1.4, 0, 1), 0];
+        return [x + r * (ca * lx - sa * ly), y + r * (sa * lx + ca * ly), now.arp.on * live * v.v * smooth(0, .05, v.age) * smooth(.8, .35, v.age) * clamp((cuts[j][1] - cuts[j][0]) * 1.4, 0, 1), 0];
       });
 
       // The pose: nearly square to you, breathing a little, and it faces you when you speak.
@@ -211,7 +216,7 @@ void main(){
       g.fill(P.glass, scene, Object.assign({
         uF: field, uPath: path, uBox, uMid: [size.x * k, Hh - size.y * k], uUnit: unit * k, uFar: far, uDeep: deep, uRound: deep * .86, uWall: .62, uTop: deep + Math.max(0, ...cuts.map(c => c[2])) + .001, uPose, uEye: eye,
         uTone: pack(4, tones), uCore: pack(4, cores), uEcho: pack(ECHOES, echoes), uBead: pack(BEADS, beads), uGlow: [(.10 + .12 * any + .16 * chord) * mix(1, .75, hollow), .42 + .42 * chord + .2 * level * listen, 0, .85], uMix: [mix(.05, .9, loosen), mix(2.8, 1.8, loosen)],
-        uHalo: [.12 * any + .20 * chord + .30 * kick, .010 * any + .018 * chord + .030 * low, 0, 0], uWire: wire, uDot: pack(DOTS, dots), uLine: [st.beat / BEATS, 3.05, .30 / row, ld], uInk: [.52, .25, 1.0].map((v, i) => mix(v, [.80, .84, .95][i], raw)), uLamp: [Math.cos(head) * dr, Math.sin(head) * dr, think * 1.6, 3.2],
+        uHalo: [.12 * any + .20 * chord + .24 * kick, .010 * any + .018 * chord + .030 * low, 0, 0], uWire: wire, uDot: pack(DOTS, dots), uLine: [st.beat / BEATS, 3.05, .30 / row, ld], uInk: [.52, .25, 1.0].map((v, i) => mix(v, [.80, .84, .95][i], raw)), uLamp: [Math.cos(head) * dr, Math.sin(head) * dr, think * 1.6, 3.2],
       }, share));
       g.show(scene, bloom.run(scene, .80), { bloom: .055, bleach: .3, exposure: st.exposure * 1.15 * mix(h ? smooth(0, .3, secs) * smooth(0, .3, left * spb) : 1, 1, Math.max(move, 1 - on)), feather: st.feather, time });     // with less motion, one shape fades into the next
     }

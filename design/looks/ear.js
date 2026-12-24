@@ -52,6 +52,9 @@
   const FIFTHS = [[1, .13, .09], [1, .05, .36], [.46, .06, 1], [.045, .15, 1], [.0, .42, 1], [.0, .72, .56], [.05, .80, .20], [.40, .80, .04], [.88, .70, .02], [1, .62, .03], [1, .50, .04], [1, .40, .045]];
   const hue = m => FIFTHS[(m * 7) % 12];
 
+  // A blow and its ring. The light is up within a few frames, never in one, because light that jumps looks like a fault.
+  const blow = (age, fall, rise = .06) => smooth(0, rise, age) * Math.exp(-Math.max(0, age - rise) * fall);
+
   // Springs for everything that should move like a thing with weight.
   function springs(still) {
     const all = {};
@@ -72,5 +75,5 @@
     return line;
   }
 
-  H.ear = { hear, harmony, chords, land, hue, stroke, springs, swell, clamp, mix, smooth };
+  H.ear = { hear, harmony, chords, land, blow, hue, stroke, springs, swell, clamp, mix, smooth };
 })(window.Helium = window.Helium || {});

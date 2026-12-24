@@ -106,7 +106,7 @@ void main(){
 
   function stage(canvas) {
     const g = H.gpu.open(canvas); if (!g) return null; const { gl } = g;
-    const { hear, harmony, land, springs, stroke, clamp, mix, smooth } = H.ear, { BEATS } = H.song;
+    const { hear, harmony, land, blow, springs, stroke, clamp, mix, smooth } = H.ear, { BEATS } = H.song;
     const P = { scene: g.program(H.gpu.QUAD, SCENE), wall: g.program(H.gpu.QUAD, WALL) };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), taps = [], bars = new Float32Array(BARS);
     let W = 0, Hh = 0, scene, bloom, drawing = null, cols = 0, rows = 0, clock = 2, tick = 0;
@@ -129,24 +129,24 @@ void main(){
       // What time it is. The disc springs from one shape to the next, and the light follows from there.
       const h = harmony(st), on = now.chords.on, a = h ? time(h.now) : DAY.night, b = h ? time(h.was) : a, secs = h ? h.age * spb : 9, go = h ? h.age / h.now.d : .5, t = mix(1, land(secs, 9, .56), move), fit = Math.min(1, wide / .95);
       const drift = d => d === DAY.dawn ? .075 : d === DAY.gold ? -.075 : .022, val = (f, u) => mix(DAY.night[f], u[f], smooth(0, .5, on)), y = mix(val('y', b) + drift(b) * .9 * on, val('y', a) + drift(a) * go * on * move, t) - .52 * listen * (1 - think), big = mix(val('r', b), val('r', a), t) * mix(.72, 1, fit), shade = mix(val('shade', b), val('shade', a), clamp(t, 0, 1.2));
-      const drums = now.drums, beatOf = v => drums.on * live * v, kicks = drums.hits.filter(v => v.k === 'kick'), kick = kicks.reduce((s, v) => s + Math.exp(-v.age * 8) * smooth(0, .03, v.age), 0) * beatOf(1), chord = ease('chord', on * Math.min(1, now.chords.env / 2.2), 8, dt), low = ease('low', now.bass.on * Math.min(1, now.bass.env), 12, dt);
+      const drums = now.drums, beatOf = v => drums.on * live * v * (1 - .6 * listen), kicks = drums.hits.filter(v => v.k === 'kick'), kick = kicks.reduce((s, v) => s + blow(v.age, 8), 0) * beatOf(1), chord = ease('chord', on * Math.min(1, now.chords.env / 2.2), 8, dt), low = ease('low', now.bass.on * Math.min(1, now.bass.env), 12, dt);
       const light = u => { const v = u.air.map((x, i) => mix(DAY.night.air[i], x, smooth(0, .5, on))); return [v[0] * (.62 + .22 * any * live + .26 * chord + .22 * kick * move), v[1] * (.55 + .20 * any + .30 * chord + .14 * low), v[2], mix(v[3] * (.62 + .5 * chord), u.sun, 0)]; };
       const x = -st.yaw * .10, disc = [x, y, big * (1 + .045 * kick * motion), shade];
       const air = [...light(b), ...light(a)]; const sun = mix(b.sun, a.sun, clamp(t, 0, 1)) * smooth(0, .5, on);
 
-      const rings = [...kicks.slice(0, KICKS).map(v => [big + v.age * .62, beatOf(1) * Math.exp(-v.age * 2.1) * smooth(0, .04, v.age) * mix(.3, 1, move), 0]), ...taps.map(v => [big + v.age * .62, 1.2 * Math.exp(-v.age * 2.1), 0])].sort((p, q) => q[1] - p[1]);
+      const rings = [...kicks.slice(0, KICKS).map(v => [big + v.age * .62, beatOf(1) * blow(v.age, 2.1) * mix(.3, 1, move), 0]), ...taps.map(v => [big + v.age * .62, 1.2 * Math.exp(-v.age * 2.1), 0])].sort((p, q) => q[1] - p[1]);
       for (let i = taps.length - 1; i >= 0; i--) { taps[i].age += dt; if (taps[i].age > 2.5) taps.splice(i, 1); }
-      const clap = drums.hits.find(v => v.k === 'clap'), side = clap ? (Math.round(clap.b) % 4 === 1 ? -1 : 1) : 1, flash = clap ? [side * wide * (.30 + .10 * dice(clap.b, 1)), .075 + .05 * dice(clap.b, 2), beatOf(.95) * Math.exp(-clap.age * 6) * smooth(0, .02, clap.age)] : [0, 0, 0];
+      const clap = drums.hits.find(v => v.k === 'clap'), side = clap ? (Math.round(clap.b) % 4 === 1 ? -1 : 1) : 1, flash = clap ? [side * wide * (.30 + .10 * dice(clap.b, 1)), .075 + .05 * dice(clap.b, 2), beatOf(.95) * blow(clap.age, 6)] : [0, 0, 0];
       // The arpeggio walks across the sky once a bar. Pitch lifts its stars.
       const arc = Math.min(wide * .43, .70), notes = now.arp.hits.filter(v => v.age < 2.1).slice(0, LINKS + 1), spot = v => { const u = ((v.b % 4) + .5) / 4 * 2 - 1; return toCell(u * arc, .425 + .115 * (1 - u * u) * (wide < 1 ? .6 : 1) + (v.row || 0) * .042); };
-      const stars = [], links = [], trace = new Float32Array(LINKS); notes.slice(0, LINKS).forEach((v, i) => { const p = spot(v), e = now.arp.on * live * v.v * Math.exp(-v.age * 2.5) * smooth(0, .02, v.age); stars.push([...p, e]); trace[i] = now.arp.on * live * Math.exp(-v.age * 1.1) * smooth(0, .05, v.age) * smooth(2.1, 1.7, v.age); const n = notes[i + 1]; links.push(n && n.b % 4 < v.b % 4 ? [...p, ...spot(n)] : [0, 0, 0, 0]); });
+      const stars = [], links = [], trace = new Float32Array(LINKS); notes.slice(0, LINKS).forEach((v, i) => { const p = spot(v), e = now.arp.on * live * v.v * blow(v.age, 2.5); stars.push([...p, e]); trace[i] = now.arp.on * live * blow(v.age, 1.1) * smooth(2.1, 1.7, v.age); const n = notes[i + 1]; links.push(n && n.b % 4 < v.b % 4 ? [...p, ...spot(n)] : [0, 0, 0, 0]); });
       while (stars.length < LINKS) { stars.push([0, 0, 0]); links.push([0, 0, 0, 0]); }
       // Hats and tambourine set off a few stars at a time, never the same ones twice in a row.
       const shine = [...drums.hits.filter(v => v.k === 'hat').slice(0, 2).map(v => [v, drums.on * .8]), ...now.tamb.hits.slice(0, 4).map(v => [v, now.tamb.on])];
-      shine.forEach(([v, w]) => { const n = Math.round((st.beat - v.age / spb) * 4); for (let i = 0; i < 4; i++) { const e = w * live * v.v * Math.exp(-v.age * 5) * smooth(0, .03, v.age) * (.5 + .5 * dice(n, i + 9)); if (e > .02) stars.push([...toCell((dice(n, i) * 2 - 1) * wide * .49, .16 + .50 * dice(n, i + 4)), e * (1 - .8 * listen)]); } });
+      shine.forEach(([v, w]) => { const n = Math.round((st.beat - v.age / spb) * 4); for (let i = 0; i < 4; i++) { const e = w * live * v.v * blow(v.age, 5) * (.5 + .5 * dice(n, i + 9)); if (e > .02) stars.push([...toCell((dice(n, i) * 2 - 1) * wide * .49, .16 + .50 * dice(n, i + 4)), e * (1 - .8 * listen)]); } });
       // Every bass note sends one wave in from the horizon.
-      const swells = now.bass.hits.slice(0, SWELLS).map(v => { const u = 1 - Math.exp(-v.age * 1.1); return [.004 + .30 * u * u, now.bass.on * live * v.v * .62 * smooth(0, .06, v.age) * Math.exp(-v.age * 1.25) * mix(.4, 1, move)]; });
-      const keys = [0, 1, 2, 3].map(i => clamp(now.piano.hits.reduce((s, v) => Math.abs((v.row || 0) + 1.5 - i) < .5 ? s + v.v * Math.exp(-v.age * 4.2) * smooth(0, .025, v.age) : s, 0) * now.piano.on * live, 0, 1.2));
+      const swells = now.bass.hits.slice(0, SWELLS).map(v => { const u = 1 - Math.exp(-v.age * 1.1); return [.004 + .30 * u * u, now.bass.on * live * v.v * .62 * blow(v.age, 1.25) * mix(.4, 1, move)]; });
+      const keys = [0, 1, 2, 3].map(i => clamp(now.piano.hits.reduce((s, v) => Math.abs((v.row || 0) + 1.5 - i) < .5 ? s + v.v * blow(v.age, 4.2) : s, 0) * now.piano.on * live, 0, 1.2));
 
       const lead = st.tracks.lead, ld = lead ? lead.presence * lead.dim * (1 - listen) : 0, headX = Math.min(.30, wide * .30), step = .085 * BEATS; let headY = 0, hot = 0;
       if (ld > .003) { const s = stroke(stagePath), N = H.stage.PATH, i = ((Math.floor(st.beat / BEATS * N) - 2) % N + N) % N; headY = .30 + s[i * 4] * .030 / row; hot = Math.min(1, s[i * 4 + 2] * 1.2); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, path); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, H.stage.PATH, 2, gl.RGBA, gl.FLOAT, s); }
