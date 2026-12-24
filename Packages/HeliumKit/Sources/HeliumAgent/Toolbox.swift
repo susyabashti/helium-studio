@@ -102,7 +102,7 @@ extension Tools {
     @MainActor
     private static func humGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         guard let hum = desk.session.hum else { throw Refusal("Nobody has hummed anything in this song yet. Call hum_get with listen set to true when the person is ready to hum.") }
-        var song = desk.session.song, middle = 70.0, instrument = Instrument.softLead, place = ""
+        var song = desk.session.song, middle = 70.0, instrument = Instrument.softLead, place = ", moved to where a lead plays"
         let named = try arguments.text("track").map { try find($0, in: song) }
         if let lane = named, let track = song.tracks[lane], !track.instrument.isKit, !track.instrument.isPercussion {
             let pitches = track.notes.map(\.pitch).sorted()

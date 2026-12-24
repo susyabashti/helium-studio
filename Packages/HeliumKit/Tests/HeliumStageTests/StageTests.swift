@@ -207,6 +207,18 @@ struct StageDirectorTests {
         #expect(zip(director.frame.path, light).allSatisfy { $1 == 0 || abs($0.height) < glass.halfHeight })
     }
 
+    @Test func aVoiceFadesAtThePitchItHas() throws {
+        var director = StageDirector()
+        hum(&director, until: 19.9)
+        let path = Array(director.frame.path.prefix(Int(StagePathLength))), full = path.indices.filter { path[$0].width > 0.99 }
+        let fading = path.indices.filter { path[$0].width > 0 && path[$0].width <= 0.99 }
+        #expect(fading.count > 10)
+        for index in fading {
+            let near = try #require(full.min { abs($0 - index) < abs($1 - index) })
+            #expect(abs(path[index].height - path[near].height) < 0.002, "\(index)")
+        }
+    }
+
     @Test func theVoiceSettlesOntoTheNotes() throws {
         var director = StageDirector(), before: [StagePathPoint] = [], largest = Float(0)
         hum(&director, until: 40) { beat, director in

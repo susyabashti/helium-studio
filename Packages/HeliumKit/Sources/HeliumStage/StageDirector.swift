@@ -231,7 +231,8 @@ public struct StageDirector {
         return melody
     }
 
-    private mutating func draw(_ melody: Melody, look: LaneLook, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, radius: Float, height: Float, strength: Float) {
+    /// `shine` is how much of its light falls on the glass.
+    private mutating func draw(_ melody: Melody, look: LaneLook, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, radius: Float, height: Float, strength: Float, shine: Float = 1) {
         let u = frame.uniforms, rest = 0.8 * u.rest + 0.025, count = Int(StagePathLength), row = frame.path.count
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
@@ -251,7 +252,7 @@ public struct StageDirector {
         let width = Int(StageLightWidth), first = lane.rawValue * width
         for x in 0..<width {
             let at = ((Double(x) + 0.5) / Double(width) - 0.5 + phase).wrapped(to: 1), point = frame.path[row + min(Int(at * Double(count)), count - 1)]
-            frame.light[first + x] += SIMD4(color * (point.light + point.heat) * strength, 0)
+            frame.light[first + x] += SIMD4(color * (point.light + point.heat) * strength * shine, 0)
         }
     }
 
@@ -328,7 +329,7 @@ public struct StageDirector {
         var line = Melody(now.readings, octaves: now.octaves, start: now.singer.from, until: moment.beat, count: Int(StagePathLength)), strength = glow * Float(dim[lane.rawValue])
         if lane == .lead, let own { line.settle(onto: melody(of: own), by: snap) } else { strength *= 1 - snap }
         let white = SIMD3<Float>(0.80, 0.84, 0.95), color = lane == .lead ? white + (look.color - white) * snap : white
-        draw(line, look: look, color: color, on: lane, written: .infinity, at: moment, radius: radius, height: height, strength: strength)
+        draw(line, look: look, color: color, on: lane, written: .infinity, at: moment, radius: radius, height: height, strength: strength, shine: 0.35 + 0.65 * snap)
     }
 
     /// A voice throws sparks for as long as it lasts, more of them the louder it is.
@@ -452,7 +453,7 @@ private struct Melody {
         self.sung = Self.smooth(sung, reach: 2)
     }
 
-    /// A voice, just as it was sung. Where it is silent, the line waits at the pitch where it goes on.
+    /// A voice, just as it was sung. Where it is silent, the line moves from the pitch where it stopped to the one where it goes on.
     init(_ readings: [Hum.Reading], octaves: Int, start: Double, until now: Double, count: Int) {
         let scale = Double(count) / Song.beats, loudest = readings.lazy.filter { $0.pitch != nil }.map(\.loudness).max() ?? 0
         var pitch = [Float](repeating: 0, count: count), sung = [Float](repeating: 0, count: count)
@@ -477,15 +478,20 @@ private struct Melody {
                 fill(from: reading.beat, to: min(now - start, reading.beat + 0.4), here, here, on: light)
             }
         }
-        var next: Float?
-        for index in pitch.indices.reversed() { if sung[index] > 0 { next = pitch[index] } else if let next { pitch[index] = next } }
-        if let last = sung.lastIndex(where: { $0 > 0 }) { for index in last..<count { pitch[index] = pitch[last] } }
+
+        // Where the voice fades, the line keeps to what was sung. It moves on while it is dark, or else every note would end in a spike.
+        let light = Self.smooth(sung, reach: 1, isLoop: false), weighted = Self.smooth(zip(pitch, sung).map { $0 * $1 }, reach: 1, isLoop: false)
+        let lit = light.indices.filter { light[$0] > 0 }
+        for index in lit { pitch[index] = weighted[index] / light[index] }
+        for (last, next) in zip(lit, lit.dropFirst() + lit.prefix(1).map { $0 + count }) where next > last + 1 {
+            for index in last + 1..<next { pitch[index % count] = pitch[index - last <= next - index ? last : next % count] }
+        }
 
         // From the order it was sung in to its place in the loop.
         let shift = Int((start.wrapped(to: Song.beats) * scale).rounded()) % count
         func turned(_ values: [Float]) -> [Float] { Array(values[(count - shift)...] + values[..<(count - shift)]) }
-        self.pitch = turned(Self.smooth(pitch, reach: 1, isLoop: false))
-        self.sung = turned(Self.smooth(sung, reach: 1, isLoop: false))
+        self.pitch = turned(pitch)
+        self.sung = turned(light)
     }
 
     /// `way` is 0 for this line, and 1 for the other one.
