@@ -84,29 +84,36 @@ private struct Musicians: View {
 
     private func row(_ musician: Musician) -> some View {
         let isChosen = conversation.musician == musician, readiness = isChosen ? conversation.readiness[musician.id] : nil
-        return HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(musician.name)
-                if case .blocked(let error) = readiness { trouble(error, musician) }
-            }
-            Spacer()
-            ZStack(alignment: .trailing) {
-                // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
-                RowButton(title: "Choose") {}.hidden()
-                switch readiness {
-                case .working: ProgressView().controlSize(.small)
-                case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
-                case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
-                case nil:
-                    if let found, !found.contains(musician) {
-                        RowButton(title: "Get") { openURL(musician.website) }
-                            .accessibilityLabel("Get \(musician.name)")
-                    } else {
-                        RowButton(title: "Choose") { conversation.choose(musician) }
-                            .disabled(found == nil)
-                            .accessibilityLabel("Choose \(musician.name)")
+        let hasMenu = if case .ready = readiness { !conversation.choices.isEmpty } else { false }
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(musician.name)
+                    if case .blocked(let error) = readiness { trouble(error, musician) }
+                }
+                Spacer()
+                if hasMenu { ChoiceMenu(conversation: conversation) }
+                ZStack(alignment: .trailing) {
+                    // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
+                    RowButton(title: "Choose") {}.hidden().frame(width: hasMenu ? 0 : nil)
+                    switch readiness {
+                    case .working: ProgressView().controlSize(.small)
+                    case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
+                    case .blocked: RowButton(title: "Try again") { conversation.choose(musician) }
+                    case nil:
+                        if let found, !found.contains(musician) {
+                            RowButton(title: "Get") { openURL(musician.website) }
+                                .accessibilityLabel("Get \(musician.name)")
+                        } else {
+                            RowButton(title: "Choose") { conversation.choose(musician) }
+                                .disabled(found == nil)
+                                .accessibilityLabel("Choose \(musician.name)")
+                        }
                     }
                 }
+            }
+            if isChosen, let refusal = conversation.refusal {
+                Text(refusal).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, -2)
@@ -132,6 +139,34 @@ private struct Musicians: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Tells which model plays and how long it thinks. The menu behind it has everything else the agent offers.
+private struct ChoiceMenu: View {
+    let conversation: Conversation
+
+    var body: some View {
+        let summary = Choice.summary(of: conversation.choices)
+        Menu {
+            ForEach(conversation.choices) { choice in
+                Picker(choice.name, selection: Binding { choice.chosen } set: { conversation.choose($0, for: choice.kind) }) {
+                    ForEach(choice.options) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(summary).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)          // the plain style brings none
+            }
+            .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)                                                 // the borderless one stays white
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("Model and thinking")
+        .accessibilityValue(summary)
     }
 }
 

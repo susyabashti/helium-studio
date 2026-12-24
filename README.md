@@ -29,6 +29,8 @@ Hold Space and say what you want, such as "a late-night house loop with a warm b
 | [Codex](https://openai.com/codex) 0.166 or later | Node.js 22 or later |
 | [Antigravity CLI](https://antigravity.google/download) 1.5 or later | Nothing else. The Antigravity app doesn't bring it |
 
+Press ⌘K to see which model it plays with. Next to the agent you chose is a menu with its models and how long they may think, and with its speed if it has more than one. It starts with the model from the agent's own settings and with low thinking, so that the music comes quickly. What you choose here only counts in Helium, and Helium remembers it for each agent.
+
 Your Mac turns your voice into words. If you speak English, it tidies them up while you go on: an "um" and a word said twice go, and a misheard word turns into the right one. For that it asks Apple's language model on your Mac, which needs Apple Intelligence to be on. None of this leaves your Mac.
 
 The words go to your agent with a summary of the song, and it works through your own account. Helium gives it the tools for the song and lets it search the web, which it needs to find a vocal or another sound for you. It gets no files and no commands.
@@ -172,7 +174,7 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | ⌘Z and ⇧⌘Z | Undo, and redo |
 | ⌘N and ⌘O | New song, and open one |
 | ⌘I and ⌘E | Add a sound file, and export the song |
-| ⌘K | Choose an agent |
+| ⌘K | Choose an agent, its model and its thinking |
 
 With a track open in the studio, these move the selected notes:
 

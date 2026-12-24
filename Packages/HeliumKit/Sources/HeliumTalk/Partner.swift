@@ -16,6 +16,8 @@ public actor Partner {
         case hears(String)
         /// More of what it says.
         case says(String)
+        /// What the person can choose about it has changed, or what is chosen.
+        case offers([Choice])
     }
 
     public struct Reply: Equatable, Sendable {
@@ -53,6 +55,8 @@ public actor Partner {
     private let folder: URL
     private let ears: Ears
     private var session: Session?
+    /// What the person chose, now or another day.
+    private var wishes: [Choice.Kind: Choice.Option.ID]
 
     private struct Session {
         var id: String
@@ -62,11 +66,13 @@ public actor Partner {
         var isTakenBack = false
     }
 
-    /// Starts the program. It works in `folder`, which should be empty: a song is all it has to work on.
-    public init(_ command: Command, tools: Tools, folder: URL, onEvent: @escaping @Sendable (Event) -> Void) throws {
+    /// Starts the program. It works in `folder`, which should be empty: a song is all it has to work on. Of the `wishes`, those
+    /// come true that it still offers.
+    public init(_ command: Command, tools: Tools, folder: URL, wishes: [Choice.Kind: Choice.Option.ID] = [:], onEvent: @escaping @Sendable (Event) -> Void) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         self.tools = tools
         self.folder = folder
+        self.wishes = wishes
         let ears = Ears(onEvent: onEvent)
         self.ears = ears
         var command = command
@@ -120,6 +126,37 @@ public actor Partner {
     }
 
     public func stop() async { await wire.stop() }
+
+    // MARK: - What the person can choose
+
+    /// Which model plays and so on, as far as the agent leaves it to the person. Known once it is ready.
+    public var choices: [Choice] { get async { Choice.all(in: await ears.options) } }
+
+    /// Counts from the next sentence on. The agent's own settings stay as they are.
+    public func choose(_ option: Choice.Option.ID, for kind: Choice.Kind) async throws {
+        let session = try await open()
+        try await set(kind.rawValue, to: option, in: session.id)
+        wishes[kind] = option
+        await makeWishesTrue(in: session.id)                                 // another model may start with other thinking
+    }
+
+    /// People wait for the music, and a change to a song doesn't take deep thought. So that is where thinking starts.
+    private static let usual: [Choice.Kind: Choice.Option.ID] = [.thinking: "low"]
+
+    private func makeWishesTrue(in session: String) async {
+        for kind in Choice.Kind.allCases {
+            if let wish = wishes[kind] ?? Self.usual[kind] { try? await set(kind.rawValue, to: wish, in: session) }
+        }
+    }
+
+    /// Agents have their own options, but the protocol says what some of them are about. Does nothing if this one isn't offered.
+    private func set(_ category: String, to value: String, in session: String) async throws {
+        guard let option = await ears.options.first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
+        let values = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
+        guard values.contains(value), option["currentValue"]?.text != value else { return }
+        let answer = try await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": .text(value)])
+        await ears.learn(answer["configOptions"])
+    }
 
     // MARK: - Starting
 
@@ -181,20 +218,11 @@ public actor Partner {
             throw Failure.needsSignIn
         }
         guard let id = answer["sessionId"]?.text else { throw Failure.tooOld }
-        let options = answer["configOptions"]?.list ?? []
-        // People wait for the music, and a change to a song doesn't take deep thought.
-        await set("thought_level", to: "low", options, id)
+        await ears.learn(answer["configOptions"])
+        await makeWishesTrue(in: id)
         // Whatever isn't about music has to ask first, also if the person lets their agent do more elsewhere.
-        await set("mode", to: "default", options, id)
+        try? await set("mode", to: "default", in: id)
         return Session(id: id, briefing: canBeBriefed ? nil : Self.briefing)
-    }
-
-    /// Agents have their own options, but the protocol says what some of them are about.
-    private func set(_ category: String, to value: String, _ options: [JSON], _ session: String) async {
-        guard let option = options.first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
-        let choices = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
-        guard choices.contains(value), option["currentValue"]?.text != value else { return }
-        _ = try? await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": .text(value)])
     }
 
     /// What the two best-known agents need to hear, each in its own words, to leave files and commands alone. They may read the
@@ -242,12 +270,22 @@ private actor Ears {
     /// The calls that only read the web.
     private var lookups: Set<String> = []
     private(set) var said = ""
+    /// Everything that can be set about the agent, as it is now.
+    private(set) var options: [JSON] = []
 
     init(onEvent: @escaping @Sendable (Partner.Event) -> Void) { self.onEvent = onEvent }
 
     func start() {
         said = ""
         (tools, lookups) = ([:], [])
+    }
+
+    /// Agents always send all of them, because one can change the others.
+    func learn(_ options: JSON?) {
+        guard let options = options?.list, !options.isEmpty else { return }
+        let before = Choice.all(in: self.options), now = Choice.all(in: options)
+        self.options = options
+        if now != before { onEvent(.offers(now)) }
     }
 
     func hear(_ method: String, _ params: JSON) throws -> JSON {
@@ -275,6 +313,8 @@ private actor Ears {
             onEvent(.says(said))
         case "tool_call", "tool_call_update":
             note(update)
+        case "config_option_update":
+            learn(update["configOptions"])
         default:
             break
         }

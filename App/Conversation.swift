@@ -250,6 +250,39 @@ final class Conversation {
         getReady(musician)
     }
 
+    /// What the agent leaves to the person, such as its model. Empty until it has started.
+    private(set) var choices: [Choice] = []
+    /// Why it didn't take the last choice.
+    private(set) var refusal: String?
+
+    /// Counts from the next sentence on, and is remembered for this agent.
+    func choose(_ option: Choice.Option.ID, for kind: Choice.Kind) {
+        guard let musician, let partner, let index = choices.firstIndex(where: { $0.kind == kind }) else { return }
+        choices[index].chosen = option                                       // it takes a moment, and is hardly ever refused
+        refusal = nil
+        Task {
+            do {
+                try await partner.value.choose(option, for: kind)
+                Self.remember(option, for: kind, of: musician)
+            } catch {
+                guard self.partner == partner else { return }
+                if let now = try? await partner.value.choices { choices = now }
+                refusal = error.localizedDescription
+            }
+        }
+    }
+
+    private static func wishes(for musician: Musician) -> [Choice.Kind: Choice.Option.ID] {
+        let all = Studio.settings.dictionary(forKey: "choices") as? [String: [String: String]]
+        return Dictionary(uniqueKeysWithValues: (all?[musician.id] ?? [:]).compactMap { entry in Choice.Kind(rawValue: entry.key).map { ($0, entry.value) } })
+    }
+
+    private static func remember(_ option: Choice.Option.ID, for kind: Choice.Kind, of musician: Musician) {
+        var all = Studio.settings.dictionary(forKey: "choices") as? [String: [String: String]] ?? [:]
+        all[musician.id, default: [:]][kind.rawValue] = option
+        Studio.settings.set(all, forKey: "choices")
+    }
+
     /// Starts the agent, so that it is there by the time somebody speaks.
     private func getReady(_ musician: Musician) {
         guard partner == nil else { return playNext() }
@@ -278,8 +311,8 @@ final class Conversation {
     private func start(_ musician: Musician) async throws -> Partner {
         let command = try await openWorkshop().prepare(musician)
         let home = ProcessInfo.processInfo.environment["HELIUM_HOME"].map { ["HELIUM_HOME": $0] } ?? [:]
-        let partner = try Partner(command, tools: .init(helper: Agent.helper, environment: home), folder: Songbook.home.appending(path: "Agents/Stage")) { [weak self] event in
-            Task { @MainActor in self?.follow(event) }
+        let partner = try Partner(command, tools: .init(helper: Agent.helper, environment: home), folder: Songbook.home.appending(path: "Agents/Stage"), wishes: Self.wishes(for: musician)) { [weak self] event in
+            Task { @MainActor in self?.follow(event, of: musician) }
         }
         do { try await partner.getReady() } catch {
             await partner.stop()
@@ -299,6 +332,7 @@ final class Conversation {
     private func leave() -> Task<Void, Never> {
         let leaving = partner
         partner = nil
+        (choices, refusal) = ([], nil)
         leaving?.cancel()
         show(nil)
         return Task { if let partner = try? await leaving?.value { await partner.stop() } }
@@ -375,8 +409,10 @@ final class Conversation {
         return ([Tools.run(ToolCall(tool: "session_get", [:]), on: studio).text] + notes).joined(separator: "\n\n")
     }
 
-    private func follow(_ event: Partner.Event) {
-        guard isWorking, let musician else { return }
+    private func follow(_ event: Partner.Event, of musician: Musician) {
+        guard musician == self.musician else { return }
+        if case .offers(let choices) = event { self.choices = choices }
+        guard isWorking else { return }
         switch event {
         case .looksUp:
             show("\(musician.name) is looking on the web")
@@ -389,7 +425,7 @@ final class Conversation {
             // It hears better, so the steps should say this. Some agents only tell when they are done, and the steps are there by then.
             sentence?.text = words
             studio.correct(said: heard, to: words, after: lastStep)
-        case .says:
+        case .says, .offers:
             break
         }
     }

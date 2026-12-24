@@ -36,8 +36,15 @@ private struct ScriptedAgent {
         return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(JSON.self, from: Data($0.utf8)) }
     }
 
-    func partner(onEvent: @escaping @Sendable (Partner.Event) -> Void = { _ in }) throws -> Partner {
-        try Partner(command, tools: .init(helper: "/helium-mcp", environment: ["HELIUM_HOME": "/elsewhere"]), folder: folder.appending(path: "work"), onEvent: onEvent)
+    func partner(wishes: [Choice.Kind: String] = [:], onEvent: @escaping @Sendable (Partner.Event) -> Void = { _ in }) throws -> Partner {
+        try Partner(command, tools: .init(helper: "/helium-mcp", environment: ["HELIUM_HOME": "/elsewhere"]), folder: folder.appending(path: "work"), wishes: wishes, onEvent: onEvent)
+    }
+
+    /// What it was asked to set, in order, such as "model=slow".
+    var settings: [String] {
+        heard.filter { $0["method"]?.text == "session/set_config_option" }.compactMap { message in
+            message["params"].map { "\($0["configId"]?.text ?? "")=\($0["value"]?.text ?? "")" }
+        }
     }
 }
 
@@ -82,7 +89,7 @@ private final class Events: Sendable {
         await partner.stop()
 
         #expect(reply == Partner.Reply(text: "The bass walks now.", isComplete: true))
-        #expect(events.all == [
+        #expect(events.all.filter { if case .offers = $0 { false } else { true } } == [
             .says("Let me see."), .reaches(tool: "notes_write", track: nil), .reaches(tool: "notes_write", track: "Bass"), .reaches(tool: "track_add", track: nil),
             .says("The bass walks "), .says("The bass walks now."),
         ])
@@ -99,6 +106,112 @@ private final class Events: Sendable {
         #expect(heard.first { $0["id"]?.number == 90 }?["result"]?["outcome"] == ["outcome": "selected", "optionId": "always"])
         #expect(heard.first { $0["id"]?.number == 91 }?["result"]?["outcome"] == ["outcome": "selected", "optionId": "no"])
         #expect(heard.first { $0["id"]?.number == 92 }?["error"]?["code"]?.number == -32601)
+    }
+
+    /// Three models. The thinking depends on the model, and the one called "plain" has none. It refuses the one called "secret".
+    private static let models = greeting + """
+        levels = {"quick": ["low", "high"], "clever": ["low", "medium", "high", "xhigh"], "plain": [], "secret": ["low"]}
+        now = {"model": "quick", "effort": "high", "mode": "default"}
+        def options():
+            model = {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": now["model"], "options": [
+                {"group": "all", "name": "All", "options": [{"value": m, "name": m.capitalize(), "description": "A model"} for m in levels]}]}
+            effort = {"id": "effort", "name": "Reasoning effort", "category": "thought_level", "type": "select", "currentValue": now["effort"], "options": [
+                {"value": l, "name": l.capitalize()} for l in levels[now["model"]]]}
+            mode = {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": now["mode"], "options": [{"value": "default", "name": "Default"}]}
+            return [model] + ([effort] if levels[now["model"]] else []) + [mode]
+        m = hear(); answer(m, {"sessionId": "s1", "configOptions": options()})
+        while True:
+            m = hear()
+            if m["method"] == "session/prompt":
+                now["model"] = "plain"
+                update(sessionUpdate="config_option_update", configOptions=options())
+                answer(m, {"stopReason": "end_turn"})
+            elif m["params"]["value"] == "secret":
+                send({"id": m["id"], "error": {"code": -32603, "message": "This model needs another plan."}})
+            else:
+                now[m["params"]["configId"]] = m["params"]["value"]
+                if now["effort"] not in levels[now["model"]]: now["effort"] = (levels[now["model"]] or [None])[-1]
+                answer(m, {"configOptions": options()})
+
+        """
+
+    private static func chosen(_ choices: [Choice]) -> [String] { choices.map(\.chosen) }
+
+    @Test func thinkingStartsLowAndTheModelIsTheAgentsOwn() async throws {
+        let agent = try ScriptedAgent(Self.models), partner = try agent.partner()
+        try await partner.getReady()
+        let choices = await partner.choices
+        await partner.stop()
+        #expect(Self.chosen(choices) == ["quick", "low"])
+        #expect(choices.first?.options.map(\.name) == ["Quick", "Clever", "Plain", "Secret"])
+        #expect(Choice.summary(of: choices) == "Quick · Low")
+        #expect(agent.settings == ["effort=low"])
+    }
+
+    @Test func wishesComeTrueAtTheStart() async throws {
+        let agent = try ScriptedAgent(Self.models), partner = try agent.partner(wishes: [.thinking: "xhigh", .model: "clever", .speed: "fast"])
+        try await partner.getReady()
+        let choices = await partner.choices
+        await partner.stop()
+        #expect(Self.chosen(choices) == ["clever", "xhigh"])
+        #expect(Choice.summary(of: choices) == "Clever · Extra high")
+        #expect(agent.settings == ["model=clever", "effort=xhigh"])                     // the model first, or there is no such thinking
+    }
+
+    @Test func aModelThatIsGoneIsNoTrouble() async throws {
+        let agent = try ScriptedAgent(Self.models), partner = try agent.partner(wishes: [.model: "retired", .thinking: "high"])
+        try await partner.getReady()
+        #expect(Self.chosen(await partner.choices) == ["quick", "high"])
+        await partner.stop()
+    }
+
+    @Test func thinkingFollowsFromModelToModel() async throws {
+        let agent = try ScriptedAgent(Self.models), events = Events(), partner = try agent.partner { events.add($0) }
+        try await partner.choose("clever", for: .model)
+        #expect(Self.chosen(await partner.choices) == ["clever", "low"])
+        try await partner.choose("medium", for: .thinking)
+        try await partner.choose("plain", for: .model)
+        #expect(Self.chosen(await partner.choices) == ["plain"])
+        #expect(Choice.summary(of: await partner.choices) == "Plain")
+        try await partner.choose("clever", for: .model)
+        #expect(Self.chosen(await partner.choices) == ["clever", "medium"])
+        await partner.stop()
+        #expect(events.all.last == .offers(await partner.choices))
+    }
+
+    @Test func aModelCanBeRefused() async throws {
+        let agent = try ScriptedAgent(Self.models), partner = try agent.partner()
+        await #expect(throws: Wire.Refused(code: -32603, message: "This model needs another plan.")) { try await partner.choose("secret", for: .model) }
+        #expect(Self.chosen(await partner.choices) == ["quick", "low"])
+        try await partner.choose("high", for: .thinking)                                 // and it isn't tried again
+        await partner.stop()
+        #expect(agent.settings == ["effort=low", "model=secret", "effort=high"])
+    }
+
+    /// Some go on with another model by themselves, for example when one is too busy.
+    @Test func anAgentCanChangeItsOwnModel() async throws {
+        let agent = try ScriptedAgent(Self.models), events = Events(), partner = try agent.partner { events.add($0) }
+        _ = try await partner.ask("a bass", song: "")
+        #expect(Self.chosen(await partner.choices) == ["plain"])
+        #expect(events.all.last == .offers(await partner.choices))
+        await partner.stop()
+    }
+
+    @Test func choicesAreToldInAFewWords() {
+        func summary(_ options: JSON...) -> String { Choice.summary(of: Choice.all(in: options)) }
+        func option(_ category: String, _ name: String, _ now: JSON, _ options: JSON...) -> JSON {
+            ["id": "x", "name": .text(name), "category": .text(category), "currentValue": now, "options": .list(options)]
+        }
+        let claude = option("model", "Model", "default", ["value": "default", "name": "Default (recommended)", "description": "Opus 5.6"], ["value": "haiku", "name": "Haiku 5.5"])
+        let effort = option("thought_level", "Effort", "default", ["value": "default", "name": "Default"], ["value": "low", "name": "Low"])
+        #expect(summary(claude, effort) == "Default (Opus 5.6)")
+        let low = option("thought_level", "Effort", "low", ["value": "low", "name": "Low"])
+        #expect(summary(low, claude) == "Default (Opus 5.6) · Low")
+        func speed(_ now: JSON) -> JSON { option("speed", "Speed", now, ["value": "off", "name": "Standard"], ["value": "fast", "name": "Fast"]) }
+        #expect(summary(claude, low, speed("off")) == "Default (Opus 5.6) · Low")
+        #expect(summary(claude, low, speed("fast")) == "Default (Opus 5.6) · Low · Fast")
+        #expect(summary(claude, option("speed", "Fast mode", "on", ["value": "off", "name": "Off"], ["value": "on", "name": "On"])) == "Default (Opus 5.6) · Fast mode")
+        #expect(summary(option("mode", "Mode", "default", ["value": "default", "name": "Default"])).isEmpty)
     }
 
     /// It finds voices on the web by itself. Files and commands stay out of reach.
