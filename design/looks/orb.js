@@ -37,7 +37,7 @@ void main(){
   vec3 g=w.xyz*amp; float h=w.w*amp;
   if(uBeat.x>1e-5){                                              // the beat climbs out from under the drop, one wave for every kick
     vec3 a=normalize(vec3(0.,-.93,-.36)); float c=dot(p,a), th=acos(clamp(c,-.9999,.9999)), wob=.030*sin(p.x*2.3+uFlow*.21)+.022*sin(p.x*4.7-uFlow*.17+1.);
-    vec3 up=(p*c-a)/max(sqrt(1.-c*c),.05); float e=smoothstep(.12,.70,th)*(1.-smoothstep(1.15,1.95,th))*(1.-middle)*uBeat.x, x=(th+wob)*uBeat.z-uBeat.y;
+    vec3 up=(p*c-a)/max(sqrt(1.-c*c),.05); float e=smoothstep(.12,.70,th)*(1.-smoothstep(1.15,1.95,th))*(1.-middle)*(1.-.88*smoothstep(.42,.90,abs(p.x)))*smoothstep(-.25,.30,p.z)*uBeat.x, x=(th+wob)*uBeat.z-uBeat.y;
     h+=e*(cos(x)+.18*cos(x*2.+1.)); g-=(up+vec3(.069*cos(p.x*2.3+uFlow*.21)+.103*cos(p.x*4.7-uFlow*.17+1.),0.,0.))*e*uBeat.z*(sin(x)+.36*sin(x*2.+1.));
   }
   for(int i=0;i<${WAVES};i++){                                    // rings that spread from wherever something touched it
@@ -86,7 +86,8 @@ const int RAYS=12;
 // Where the glass squeezes a wide view into one pixel, look at a softer copy of the room. It keeps thin folds clean.
 float soften(vec3 d){ return log2(max(length(fwidth(d))*${(192 / (Math.PI / 2)).toFixed(1)},1e-4)); }
 // Colour along the spectrum, 0 red to 1 violet. The weights add up to white.
-vec3 hue(float x){ vec3 c=vec3(exp(-pow((x-.13)/.20,2.))+.32*exp(-pow((x-1.02)/.14,2.)),exp(-pow((x-.46)/.19,2.)),exp(-pow((x-.80)/.21,2.))); return c; }
+float bump(float x, float w){ x/=w; return exp(-x*x); }
+vec3 hue(float x){ return vec3(bump(x-.13,.20)+.32*bump(x-1.02,.14),bump(x-.46,.19),bump(x-.80,.21)); }
 // The melody hangs inside the drop as one thread, pitch for height, turning past the front as it is sung.
 vec3 thread(vec3 q){
   float s=atan(q.x,q.z)/6.2831853, y=asin(clamp(q.y/uThread.x,-1.,1.)); vec4 a=texture(uPath,vec2(s+uThread.y,.25));
@@ -249,7 +250,7 @@ void main(){ float d=length(gl_PointCoord*2.-1.); if(d>1.) discard; float soft=e
     const { hear, springs, clamp, mix, smooth } = H.ear;
     const flat = (a, n, k, f) => { const r = new Float32Array(n * k); a.slice(0, n).forEach((v, i) => r.set(f(v), i * k)); return r; };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches);
-    let flow = 0, time = 0, chord = 0, steps = 0, drift = 0, since = 99; const touches = [];
+    let flow = 0, time = 0, chord = 0, steps = 0, drift = 0, since = 99; const touches = [], lit = {};
 
     const shape = st => { const a = st.cw / st.ch; return { play: st.ch / Math.max(H.app && H.app.S.view === 'projector' ? 2.6 : 3.0, 2.52 / a), listen: st.ch / Math.max(2.62, 2.24 / a), x: st.cw / 2, y: st.ch * (a < 1 ? .46 : .475) }; };
 
@@ -261,6 +262,8 @@ void main(){ float d=length(gl_PointCoord*2.-1.); if(d>1.) discard; float soft=e
 
       const listen = ease('listen', talking ? 1 : 0, 4.2, dt), think = ease('think', thinking ? 1 : 0, 5, dt), level = ease('level', clamp(S.push || 0, 0, 1.2), 16, dt), hum = ease('hum', humming ? 1 : 0, 4, dt);
       const e = {}; for (const id in now) e[id] = ease('e-' + id, now[id].on * (.42 + .75 * Math.min(1.3, now[id].env)), id === 'drums' ? 26 : 13, dt);
+      // A new track switches its lamp on: it flares, and the glass shivers from that side.
+      for (const id in RIM) { const s = now[id].since, fresh = now[id].on > .001 && s < 4 && st.live > .5; e[id] += fresh ? 1.9 * (1 - Math.exp(-s * 9)) * Math.exp(-s * 1.5) * motion : 0; if (fresh && !lit[id] && motion) { const a = RIM[id].at * Math.PI / 180; touches.push({ at: [Math.cos(a) * .92, Math.sin(a) * .92, .39], age: 0 }); } lit[id] = fresh; }
       const any = clamp(Object.values(now).reduce((a, t) => a + t.on, 0), 0, 1);
 
       // Harmony turns the lamps: every chord has its own angle.

@@ -8,7 +8,7 @@ void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vT=p*.5+.
 
   const DOWN = `#version 300 es
 precision highp float; uniform sampler2D uT; uniform vec2 uTx; in vec2 vT; out vec4 o;
-vec3 s(float x,float y){ return min(texture(uT,vT+vec2(x,y)*uTx).rgb,vec3(60.)); }
+vec3 s(float x,float y){ return clamp(texture(uT,vT+vec2(x,y)*uTx).rgb,vec3(0.),vec3(60.)); }
 void main(){
   vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.);
   vec3 j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);

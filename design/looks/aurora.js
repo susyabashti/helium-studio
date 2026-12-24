@@ -37,7 +37,7 @@ void main(){
   const CLOTH_V = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 aQ; layout(location=1) in vec3 aA; layout(location=2) in vec3 aB; layout(location=3) in vec3 aC; layout(location=4) in vec3 aD;
-uniform mat4 uVP; uniform vec4 uAt; uniform float uFlip; out vec4 vP; out vec3 vN,vW;
+uniform mat4 uVP; uniform vec4 uAt; uniform float uFlip; centroid out vec4 vP; centroid out vec3 vN,vW;
 void main(){
   float k=aQ.x, y=aQ.y*${TALL.toFixed(2)}, up=aQ.y*aQ.y*(1.4-.4*aQ.y);
   vec3 lo=mix(aA,aC,k), hi=mix(aB,aD,k); vec2 p=mix(lo.xy,hi.xy,up); float th=mix(lo.z,hi.z,up); vec2 n=vec2(sin(th),cos(th));
@@ -45,9 +45,10 @@ void main(){
   vP=vec4(s,y,s*${LONG.toFixed(1)},0.); vN=vec3(n.x,0.,n.y); vW=vec3(p.x,(y+uAt.z)*uFlip,p.y); gl_Position=uVP*vec4(vW,1.);
 }`;
   const CLOTH_F = `#version 300 es
-precision highp float; uniform sampler2D uLight,uRays,uPath; uniform vec3 uEye,uCool,uCol; uniform vec4 uLine; uniform vec4 uAt,uPart; uniform float uTime,uGain,uDelay,uSoft,uPulse,uHead; in vec4 vP; in vec3 vN,vW; out vec4 o;
+precision highp float; uniform sampler2D uLight,uRays,uPath; uniform vec3 uEye,uCool,uCol; uniform vec4 uLine; uniform vec4 uAt,uPart; uniform float uTime,uGain,uDelay,uSoft,uPulse,uHead; centroid in vec4 vP; centroid in vec3 vN,vW; out vec4 o;
 void main(){
-  float a=abs(vP.x), y=vP.y, m=vP.z; vec3 V=normalize(uEye-vW); float c=abs(dot(normalize(vN),V)), fold=1./max(c,.17);
+  float a=min(abs(vP.x),1.), y=clamp(vP.y,0.,${TALL.toFixed(2)}), m=vP.z;         // a fold seen edge-on can hand over values from outside the cloth
+  vec3 V=normalize(uEye-vW); float c=abs(dot(normalize(vN),V)), fold=1./max(c,.17);
   // Fine rays stand in the cloth and wander along it, two sets at different speeds.
   float lean=y*.022, r1=texture(uRays,vec2(m*.55-uTime*.012+lean,.13+y*.05)).r, r2=texture(uRays,vec2(m*.42+uTime*.009+lean*1.3,.61+y*.04)).g;
   float tall=smoothstep(.02,.34,y), rays=mix(1.,(.02+2.6*r1*r1*r1+.6*r1)*(.60+.80*r2),.45+.50*tall), rough=smoothstep(0.,.03,a);
@@ -58,10 +59,10 @@ void main(){
     float k=uLine.x-a*${REACH.toFixed(2)}/uLine.y; vec4 p=texture(uPath,vec2(k,.25)); float e=(p.r-texture(uPath,vec2(k-.003,.25)).r)*uLine.z/(.003*uLine.y)*${(REACH / LONG).toFixed(3)};
     float d=abs(y-(${SONG_Y}+p.r*uLine.z))/sqrt(1.+e*e), px=fwidth(y)*.9, w=max(.0038,px); c0+=(uCol*2.4*p.g+vec3(1.,.95,.98)*1.5*p.a)*exp(-d*d/(w*w))*.0038/w+uCol*exp(-d/.018)*.26*p.g;
   }
-  c0+=vec3(1.,1.05,1.15)*uPulse*exp(-pow((vP.x-uHead)*13.,2.))*(exp(-y/.05)*3.+exp(-y/.30)*.45);
+  float h=(vP.x-uHead)*17.; c0+=vec3(1.,1.05,1.15)*uPulse*exp(-h*h)*(exp(-y/.045)*3.2+exp(-y/.24)*.26);
   float far=exp(-a*1.55)*(1.-smoothstep(.78,1.,a)), top=1.-smoothstep(.72,1.,y/${TALL.toFixed(2)});
   float part=smoothstep(uPart.x,uPart.x+uPart.y,abs(vW.x));                 // drawn aside to make room for words
-  o=vec4(c0*fold*far*top*part,1.);
+  o=vec4(min(c0*fold*far*top*part,vec3(24.)),1.);
 }`;
 
   // Black water: the curtain upside down, broken by slow ripples and by a ring from every kick.
@@ -158,16 +159,17 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
       gl.bindBuffer(gl.ARRAY_BUFFER, wb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, way);
     }
 
+    // While the song is young its chords have the whole cloth to themselves. They step back as other tracks arrive.
     function gather(st) {
-      let c = 0;
+      let c = 0; const others = ['bass', 'piano', 'tamb', 'arp', 'lead'].reduce((s, id) => s + (st.tracks[id] ? st.tracks[id].presence : 0), 0), room = Math.pow(1 - Math.min(1, others / 5), 1.5);
       for (const id in st.tracks) {
         const tr = st.tracks[id], L = LANE[id]; if (!L || id === 'lead' || tr.presence < .004) continue; const on = tr.presence * tr.dim;
         for (const [list, old] of tr.old ? [[tr.old, 1], [tr.notes, 0]] : [[tr.notes, 0]]) for (const n of list) {
           const len = n.d * st.spb, k = HANG[n.k] || HANG[id], first = ((st.beat - n.b) % BEATS + BEATS) % BEATS;
           for (let rel = first; rel * st.spb < REACH + len + k.fall * 4 && c < NOTES; rel += BEATS) {
             const struck = st.beat - rel >= tr.birth - 1e-3; if (struck === !!old) continue;
-            const v = k.glow * n.v * on, hi = k.to || L.rgb;
-            notes.set([rel * st.spb, len, k.y + (k.step ? (n.m - L.mid) * k.step : 0), k.tail * (.8 + .4 * n.v), ...L.rgb.map(x => x * v), k.flash, k.rise, k.fall, k.decay, k.turn, ...hi.map(x => x * v)], c++ * 15);
+            const wide = id === 'chords' ? 1 + 2.4 * room : 1, v = k.glow * n.v * on * (id === 'chords' ? 1 + .9 * room : 1), hi = k.to || L.rgb;
+            notes.set([rel * st.spb, len, k.y + (k.step ? (n.m - L.mid) * k.step : 0), k.tail * wide * (.8 + .4 * n.v), ...L.rgb.map(x => x * v), k.flash, k.rise, k.fall, k.decay, k.turn, ...hi.map(x => x * v)], c++ * 15);
           }
         }
       }
@@ -204,7 +206,7 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
       cam = { eye, R, B, a, fov, up };
 
       const cool = [.05, .10, .24].map(v => v * mix(.62, .30, any)), pulse = think * 1.2, head = (S.head || 0) * 2.6 - 1.3;
-      const base = { uVP: vp, uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .22 * listen, 0, 0], uHead: head };
+      const base = { uVP: vp, uEye: eye, uLight: light, uRays: rays, uTime: time, uCool: cool, uPart: [open - .001, .001 + .20 * Math.min(1, listen * 5), 0, 0], uHead: head };
       const cloth = (to, flip) => {
         g.into(to, true); g.add(true); gl.bindVertexArray(clothVao); const sheet = v => { P.cloth.set(Object.assign({ uFlip: flip, uPath: path, uLine: song, uCol: ink.map(v => v / 3) }, base, v)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (ROWS + 1) * 2, SIDE * 2); };
         const dim = mix(1, .55, listen);

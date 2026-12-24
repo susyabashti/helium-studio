@@ -17,6 +17,8 @@ header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
 [data-view=studio] #looks { opacity: 0; pointer-events: none; }
 .quiet #about, [data-phase=listen] #about, [data-view=studio] #about, #app:has(#tip:not([hidden])) #about { opacity: 0; }
 
-@media (max-width: 1000px) { #name { display: none; } #agent { width: 36px; padding: 0 !important; } #agent span { display: none; } }
+#agent span { white-space: nowrap; }
+@media (max-width: 1100px) { #name { display: none; } }
+@media (max-width: 1000px) { #agent { width: 36px; padding: 0 !important; } #agent span { display: none; } }
 @media (max-width: 760px) { #lights { display: none; } header { padding: 0 12px; grid-template-columns: auto minmax(0, 1fr); } #looks { grid-column: 1; } #right { grid-column: 2; } #looks button, #views button { padding: 0 10px; } }
 @media (max-width: 560px) { #views { position: absolute; top: 60px; left: 12px; } #looks button, #views button { padding: 0 13px; } }
