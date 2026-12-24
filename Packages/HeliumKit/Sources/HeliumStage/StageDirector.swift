@@ -325,16 +325,16 @@ public struct StageDirector {
         return melody
     }
 
-    /// `shine` is how much of its light falls on the glass.
-    private mutating func draw(_ melody: Melody, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, _ place: LanePlace, height: Float, strength: Float, width: Float = 1, shine: Float = 1) {
+    /// `shine` is how much of its light falls on the glass, and `share` is less than 1 for one of many who sing at once.
+    private mutating func draw(_ melody: Melody, color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, _ place: LanePlace, height: Float, strength: Float, width: Float = 1, shine: Float = 1, share: Float = 1) {
         let u = frame.uniforms, rest = 0.8 * u.rest + 0.025, count = Int(StagePathLength), row = frame.path.count
         for index in 0..<count {
             let beat = Double(index) / Double(count) * Song.beats
             let age = Float((moment.beat - beat).wrapped(to: Song.beats) / moment.beatsPerSecond), on = age > written ? 0 : melody.sung[index]
             frame.path.append(StagePathPoint(
                 height: place.height(of: Double(melody.pitch[index])),
-                light: on * (rest + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * u.live),
-                width: on, heat: on * 2.6 * exp(-age * 4.5) * u.live
+                light: on * (rest + 3.2 * (exp(-age * 2.6) + 0.4 * exp(-age * 0.6)) * u.live * share),
+                width: on, heat: on * 2.6 * exp(-age * 4.5) * u.live * share
             ))
         }
 
@@ -361,10 +361,10 @@ public struct StageDirector {
     }
 
     private mutating func draw(_ voices: [VoiceLook], color: SIMD3<Float>, on lane: Lane, written: Float, at moment: Moment, _ place: LanePlace, height: Float, strength: Float, shine: Float = 1) {
-        // Many people are not brighter than one, only wider.
-        let all = max(voices.reduce(0) { $0 + $1.light }, 1)
+        // Many people are not brighter than one, only wider. At the needle they would melt into one otherwise.
+        let share = 1 / max(voices.reduce(0) { $0 + $1.light }, 1).squareRoot()
         for voice in voices where voice.light > 0.002 {
-            draw(voice.melody, color: color, on: lane, written: written, at: moment, place, height: height, strength: strength * voice.light, width: voice.width, shine: shine / all)
+            draw(voice.melody, color: color, on: lane, written: written, at: moment, place, height: height, strength: strength * voice.light, width: voice.width, shine: shine * share, share: share)
         }
     }
 

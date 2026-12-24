@@ -233,6 +233,20 @@ struct VocalTests {
         #expect(zip(pitches(.harmony, at: 10), [59.0, 62, 55]).allSatisfy { abs($0 - $1) < 0.15 }, "\(pitches(.harmony, at: 10))")
     }
 
+    /// Slides into every note, a breath, and a tremble, over chords that change under a note that is held.
+    @Test(arguments: [true, false]) func aSecondVoiceNeverMeetsTheFirst(isAbove: Bool) throws {
+        let notes: [(beat: Double, pitch: Double)] = [(0, 57), (1.5, 62), (3.5, 60), (4, 59), (6, 65), (11, 64), (12.5, 55)]
+        let line = Hum(stride(from: -0.2, to: 16, by: 0.02).map { beat in
+            let index = notes.lastIndex { $0.beat <= beat } ?? 0, before = index > 0 ? notes[index - 1].pitch : 54, since = max(beat - notes[index].beat, 0)
+            let pitch = notes[index].pitch + (before - notes[index].pitch) * exp(-since * 9) + 0.25 * sin(beat * 17)
+            return Hum.Reading(beat: beat, pitch: (5.5..<6).contains(beat) ? nil : pitch, loudness: -20)
+        })
+        let lines = Vocal(take: "", voice: .harmony).lines(from: line, in: harmony), first = lines[0].pitches, second = lines[isAbove ? 1 : 2].pitches
+        let distances = zip(second, first).map { second, first in second.flatMap { second in first.map { second - $0 } } }
+        #expect(distances.compactMap(\.self).allSatisfy { isAbove ? (2.5..<5.5).contains($0) : (-5.5 ..< -2.5).contains($0) })
+        #expect(zip(distances, distances.dropFirst()).allSatisfy { a, b in a.flatMap { a in b.map { abs($0 - a) < 0.75 } } ?? true }, "It doesn't jump")
+    }
+
     @Test func nobodySingsInTheBreaths() {
         for voice in Voice.allCases { #expect(Vocal(take: "", voice: voice).lines(from: line, in: harmony).allSatisfy { $0.pitches[Int(3.8 / 0.02)] == nil }, "\(voice)") }
     }

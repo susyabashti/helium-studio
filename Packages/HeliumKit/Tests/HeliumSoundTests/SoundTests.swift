@@ -292,4 +292,69 @@ struct SingingTests {
         let half = play(Arrangement(always: singing()), beats: 6, insert: insert)
         #expect(abs(loudness(plain) - loudness(half) - 6) < 1.5)
     }
+
+    /// It gives back what it was given, only later.
+    private final class Later {
+        var left: [Float], right: [Float], at = 0, next = 0.0
+        init(frames: Int) { (left, right) = ([Float](repeating: 0, count: frames), [Float](repeating: 0, count: frames)) }
+
+        static func insert(frames: Int) -> Insert {
+            Insert(helium_insert_create(Unmanaged.passRetained(Later(frames: frames)).toOpaque(), { context, left, right, frames, beat, tempo, isPlaying in
+                let line = Unmanaged<Later>.fromOpaque(context!).takeUnretainedValue()
+                if isPlaying, abs(beat - line.next) > 0.001 { for index in line.left.indices { (line.left[index], line.right[index]) = (0, 0) } }
+                if isPlaying { line.next = beat + Double(frames) * tempo / 48_000 }
+                for index in 0..<Int(frames) {
+                    swap(&line.left[line.at], &left![index])
+                    swap(&line.right[line.at], &right![index])
+                    line.at = (line.at + 1) % line.left.count
+                }
+            }, { Unmanaged<Later>.fromOpaque($0!).release() }), delay: frames)
+        }
+    }
+
+    /// A track of the disco song from its first beat on, and after a jump and a rest.
+    private func playParts(of lane: Lane, insert: Insert?) -> [[Float]] {
+        let synth = Synth(sampleRate: rate)
+        var song = DiscoSession.session.song
+        song.tracks = song.tracks.filter { $0.key == lane }
+        var left = [Float](repeating: 0, count: 512), right = left
+        func listen(_ blocks: Int) -> [Float] {
+            (0..<blocks).flatMap { _ in
+                synth.render(left: &left, right: &right, frames: 512, hostTime: 1)
+                return left
+            }
+        }
+        synth.setArrangement(Arrangement(always: song), insert: { _ in insert })
+        synth.play()
+        let first = listen(200)
+        synth.seek(to: 4)
+        _ = listen(20)
+        synth.pause()
+        _ = listen(100)
+        synth.seek(to: 8)
+        synth.play()
+        return [first, listen(200)]
+    }
+
+    @Test(arguments: [Lane.drums, .chords, .bass]) func aPlugInThatTakesTimeLosesNothing(lane: Lane) {
+        let dry = playParts(of: lane, insert: nil), wet = playParts(of: lane, insert: Later.insert(frames: 1024))
+        for (dry, wet) in zip(dry, wet) {
+            // Everything waits for the slowest, and then plays together.
+            #expect(loudness(wet[..<1000]) < -90)
+            // The sound fades in where it starts, which is over by the time the late track is heard.
+            let late = wet.dropFirst(1024), off = zip(dry, late).dropFirst(4800).map { abs($0 - $1) }.max()!
+            #expect(off < 0.006, "\(off)")
+            #expect((0..<3).contains(loudness(late.prefix(4800)) - loudness(dry[..<4800])), "the first note")
+        }
+    }
+
+    /// At this speed a beat is a whole number of blocks, and a note falls right between two of them.
+    @Test func noNoteIsPlayedTwice() {
+        var song = Song()
+        song.tempo = 120
+        song.tracks[.drums] = Track(name: "Drums", instrument: .discoKit, notes: (0..<16).map { Note(.kick, beat: Double($0), length: 0.2) })
+        let sound = play(Arrangement(always: song), beats: 64 * 122 / 120), beat = Int(rate / 2)
+        let beats = (1..<60).map { loudness(sound[($0 * beat)..<($0 * beat + 6000)]) }
+        #expect(beats.max()! - beats.min()! < 0.5, "\(beats)")
+    }
 }

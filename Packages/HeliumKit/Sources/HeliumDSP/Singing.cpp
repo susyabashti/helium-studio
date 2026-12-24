@@ -159,10 +159,15 @@ void speak(Loop &loop, const HeliumArrangement &a, double rate) {
     loop.left.swap(left); loop.right.swap(right);
 }
 
-// How loud it is where it is loud, on both sides together.
+// How loud it is where it is loud, on both sides together. High tones count for more, as they do to the ear: a whisper is
+// nothing else, and would come out far too loud.
 float loudness(const Loop &loop, double rate) {
     std::vector<float> parts; const auto size = size_t(rate * .05), count = loop.left.size();
-    for (size_t i = 0; i + size <= count; i += size) { float sum = 0; for (size_t k = i; k < i + size; ++k) sum += loop.left[k] * loop.left[k] + loop.right[k] * loop.right[k]; parts.push_back(sum / float(2 * size)); }
+    std::array<Biquad, 2> ear; for (auto &f : ear) f.highShelf(1700, 6, rate);
+    for (size_t i = 0; i + size <= count; i += size) {
+        float sum = 0; for (size_t k = i; k < i + size; ++k) { const float l = ear[0].run(loop.left[k]), r = ear[1].run(loop.right[k]); sum += l * l + r * r; }
+        parts.push_back(sum / float(2 * size));
+    }
     if (parts.empty()) return 0;
     const float most = *std::max_element(parts.begin(), parts.end()); float sum = 0; int loud = 0;
     for (float p : parts) if (p > most * .01f) { sum += p; ++loud; }

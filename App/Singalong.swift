@@ -211,9 +211,10 @@ final class Singalong {
         let clock = studio.clock, moment = clock.now, second = moment.beatsPerSecond, lead = Self.around, start = clock.time(of: singer.from)
         let samples = tape.samples(from: start - lead, to: start + Song.beats / second + lead), hum = singer.hum.hum
         // Without headphones, the microphone hears the music as well. Before they came in, it heard nothing else.
+        // Taking out music that is hardly there would only harm the voice.
         let voice = hum.readings.filter { (0..<Song.beats).contains($0.beat) }.map(\.loudness).sorted(), before = hum.readings.filter { $0.beat < -0.5 }.map(\.loudness).sorted()
         guard let loud = voice.dropLast(voice.count / 10).last else { return nil }
-        let room = before.count > 50 ? before[before.count / 2] : -100, isNoisy = loud - room < 30, during = -lead * second..<Song.beats + lead * second
+        let room = before.count > 50 ? before[before.count / 2] : -100, isNoisy = loud - room < 22, during = -lead * second..<Song.beats + lead * second
         guard loud > max(room + 5, -60) else { return nil }
 
         let made = await Task.detached(priority: .userInitiated) { () -> (take: Take, clean: [Float]?) in

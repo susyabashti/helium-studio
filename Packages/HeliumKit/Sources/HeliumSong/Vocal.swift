@@ -150,17 +150,11 @@ extension Vocal {
                 return VoiceLine(pitches: pitches, size: person.size, level: person.level, pan: person.pan, delay: person.delay)
             }
         case .harmony:
-            let tuned = hum.tuned(in: harmony, by: 0.8), notes = hum.tones(in: harmony)
-            func second(_ pick: (Int, Double) -> Int) -> [Double?] {
-                zip(hum.readings, tuned).map { reading, pitch in
-                    guard let pitch, let note = notes.first(where: { $0.beats.contains(reading.beat) }) else { return pitch }
-                    return pitch + Double(pick(note.pitch, reading.beat + hum.start) - note.pitch)
-                }
-            }
+            let tuned = hum.tuned(in: harmony, by: 0.8)
             lines = [
                 VoiceLine(pitches: tuned),
-                VoiceLine(pitches: second { harmony.neighbor(of: $0, at: $1, isAbove: true) }, size: 0.95, level: -4, pan: 0.55, delay: 0.014),
-                VoiceLine(pitches: second { harmony.neighbor(of: $0, at: $1, isAbove: false) }, size: 1.05, level: -5, pan: -0.55, delay: 0.021),
+                VoiceLine(pitches: hum.second(to: tuned, in: harmony, isAbove: true), size: 0.95, level: -4, pan: 0.55, delay: 0.014),
+                VoiceLine(pitches: hum.second(to: tuned, in: harmony, isAbove: false), size: 1.05, level: -5, pan: -0.55, delay: 0.021),
             ]
         }
         guard shift != 0 else { return lines }
@@ -200,6 +194,30 @@ extension Hum {
             let goal = abs(wanted) < 2.5 ? wanted : (pitch.rounded() - pitch)
             off = off.map { $0 + (goal - $0) * 0.45 } ?? goal
             return pitch + off! * amount
+        }
+    }
+
+    /// Somebody who sings along with a line, above it or below. Where the line slides from one note to the next, so do they.
+    func second(to line: [Double?], in harmony: Harmony, isAbove: Bool) -> [Double?] {
+        let tones = tones(in: harmony), held = tones.filter { $0.beats.upperBound - $0.beats.lowerBound > 0.2 }, notes = held.isEmpty ? tones : held
+        guard !notes.isEmpty else { return line.map { $0.map { $0 + (isAbove ? 4 : -3) } } }
+        func away(_ note: Tone, at beat: Double) -> Double { Double(harmony.neighbor(of: note.pitch, at: beat + start, isAbove: isAbove) - note.pitch) }
+        var next = 0, distance: Double?
+        return zip(readings, line).map { reading, pitch in
+            guard let pitch else {
+                distance = nil
+                return nil
+            }
+            // A slide belongs to both of its notes, and lies between them.
+            while next + 1 < notes.count, reading.beat >= (notes[next].beats.upperBound + notes[next + 1].beats.lowerBound) / 2 { next += 1 }
+            let note = notes[next], isLate = reading.beat > (note.beats.lowerBound + note.beats.upperBound) / 2, other = next + (isLate ? 1 : -1)
+            var goal = away(note, at: reading.beat)
+            if notes.indices.contains(other), notes[other].pitch != note.pitch {
+                let way = min(max((pitch - Double(note.pitch)) / Double(notes[other].pitch - note.pitch), 0), 1)
+                goal += (away(notes[other], at: reading.beat) - goal) * way * way * (3 - 2 * way)
+            }
+            distance = distance.map { $0 + (goal - $0) * 0.3 } ?? goal
+            return pitch + distance!
         }
     }
 }

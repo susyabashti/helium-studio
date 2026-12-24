@@ -265,6 +265,18 @@ struct StageDirectorTests {
         #expect(director.frame.light[(7 * Int(StageLightWidth))...].contains { $0.x > 0.05 })
     }
 
+    @Test func aVoiceMayComeInBeforeTheLoop() throws {
+        for start in [-0.5, 0] {
+            var director = StageDirector(), input = singing()
+            input.takes["one"] = Hum(stride(from: -0.5, to: 16.5, by: 0.02).map { Hum.Reading(beat: $0, pitch: $0 < start || $0 > 12 ? nil : 57, loudness: -20) })
+            direct(&director, input, from: 16, to: 20)
+            let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength)
+            // It begins with the first beat, and leaves nothing at the end of the timeline.
+            #expect(director.frame.path[row].width > 0.5 && director.frame.path[row + 700].width > 0.9)
+            #expect(director.frame.path[(row + 800)..<(row + Int(StagePathLength))].allSatisfy { $0.width == 0 })
+        }
+    }
+
     @Test func oneVoiceBecomesMany() throws {
         var director = StageDirector(), before: [Float] = [], largest = Float(0)
         direct(&director, singing(), from: 16, to: 18)

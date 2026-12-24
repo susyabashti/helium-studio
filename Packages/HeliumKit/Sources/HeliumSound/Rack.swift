@@ -66,9 +66,10 @@ public final class Rack {
         let names = here.map(\.id), delay = Chain.size + here.reduce(0) { $0 + $1.delay }
         if let insert = inserts[names], insert.delay == delay { return insert }
         let chain = Chain(here.compactMap(\.audio), rate: rate), context = Unmanaged.passRetained(chain).toOpaque()
-        let pointer = helium_insert_create(context) { context, left, right, frames, beat, tempo, isPlaying in
+        // The audio thread calls these. Without the word, Swift would insist on the main one.
+        let pointer = helium_insert_create(context) { @Sendable context, left, right, frames, beat, tempo, isPlaying in
             Unmanaged<Chain>.fromOpaque(context!).takeUnretainedValue().render(left!, right!, Int(frames), beat: beat, tempo: tempo, isPlaying: isPlaying)
-        } _: { context in
+        } _: { @Sendable context in
             Unmanaged<Chain>.fromOpaque(context!).release()
         }
         let insert = Insert(pointer!, delay: delay)
@@ -111,7 +112,7 @@ public final class Rack {
         fileprivate private(set) var delay = 0
 
         private let rate: Double
-        private let loading: Task<AUAudioUnit, any Error>
+        private var loading: Task<Void, any Error>?
         private var known: NSDictionary?
         private var wanted: Data?
         private let onChange: () -> Void
@@ -119,21 +120,18 @@ public final class Rack {
         fileprivate init(_ plugIn: PlugIn, rate: Double, onChange: @escaping () -> Void) {
             (id, name, wanted, self.rate, self.onChange) = (plugIn.id, plugIn.name, plugIn.settings, rate, onChange)
             let kind = AudioComponentDescription(componentType: plugIn.kind.type, componentSubType: plugIn.kind.code, componentManufacturer: plugIn.kind.maker, componentFlags: 0, componentFlagsMask: 0)
-            loading = Task {
-                let au = try await AUAudioUnit.instantiate(with: kind, options: .loadOutOfProcess), format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
-                guard au.inputBusses.count > 0, au.outputBusses.count > 0 else { throw CocoaError(.featureUnsupported) }
-                try au.inputBusses[0].setFormat(format)
-                try au.outputBusses[0].setFormat(format)
-                au.inputBusses[0].isEnabled = true
-                au.maximumFramesToRender = AUAudioFrameCount(Chain.size)
-                return au
-            }
-            Task { try? await load() }
+            loading = Task { try await start(kind) }
         }
 
-        fileprivate func load() async throws {
-            let au = try await loading.value
-            guard self.au == nil else { return }
+        fileprivate func load() async throws { try await loading?.value }
+
+        private func start(_ kind: AudioComponentDescription) async throws {
+            let au = try await AUAudioUnit.instantiate(with: kind, options: .loadOutOfProcess), format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
+            guard au.inputBusses.count > 0, au.outputBusses.count > 0 else { throw CocoaError(.featureUnsupported) }
+            try au.inputBusses[0].setFormat(format)
+            try au.outputBusses[0].setFormat(format)
+            au.inputBusses[0].isEnabled = true
+            au.maximumFramesToRender = AUAudioFrameCount(Chain.size)
             self.au = au
             let link = Chain.Link(au)
             restore()
@@ -270,11 +268,20 @@ nonisolated final class Chain: @unchecked Sendable {
     private let links: [Link]
     private let rate: Double
     private let waiting = Stereo(), done = Stereo()
-    private var filled = 0, sample = 0.0
+    private var filled = 0, sample = 0.0, next = 0.0
 
     init(_ links: [Link], rate: Double) { (self.links, self.rate) = (links, rate) }
 
     func render(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ frames: Int, beat: Double, tempo: Double, isPlaying: Bool) {
+        if isPlaying {
+            // After a jump, what waits here belongs to another place in the song.
+            if abs(beat - next) > 0.001 {
+                filled = 0
+                memset(done.left, 0, Self.size * MemoryLayout<Float>.size)
+                memset(done.right, 0, Self.size * MemoryLayout<Float>.size)
+            }
+            next = beat + Double(frames) * tempo / rate
+        }
         for frame in 0..<frames {
             (waiting.left[filled], waiting.right[filled]) = (left[frame], right[frame])
             (left[frame], right[frame]) = (done.left[filled], done.right[filled])

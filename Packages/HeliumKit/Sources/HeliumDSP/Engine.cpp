@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 #if defined(__x86_64__)
 #include <xmmintrin.h>
@@ -67,16 +68,23 @@ struct HeliumEngine {
             if (score) { score->next = retired.load(std::memory_order_relaxed); while (!retired.compare_exchange_weak(score->next, score, std::memory_order_release, std::memory_order_relaxed)) {} }
             score = s; extras.fill(nullptr);
         }
-        if (to != kNowhere) { beat = to; aim(beat); hush(); }
+        if (to != kNowhere) { beat = to; aim(beat); hush(); lead(); } else if (go && !playing && silent.load(std::memory_order_relaxed)) lead();
         for (size_t i = 0; i < HELIUM_LANE_COUNT; ++i) level[i].target = wantLevel[i].load(std::memory_order_relaxed);
         playing = go; volume.target = go ? wantVolume.load(std::memory_order_relaxed) : 0; away.target = wantAway.load(std::memory_order_relaxed);
+    }
+    // A track that goes through an insert is played early, because it comes out late. So where the music starts, the clock
+    // waits for the slowest one, or else its first notes would be lost.
+    void lead() {
+        begin = beat; int most = 0;
+        if (score) for (const auto &p : score->parts) if (p.from <= begin && p.to > begin) most = std::max(most, int(p.ahead));
+        beat -= most * tempo / rate;
     }
     void hush() {
         bursts.clear(); kicks.clear(); skins.clear(); pads.clear(); organ.clear(); bass.clear(); piano.clear(); bells.clear();
         for (auto &v : leads) v.clear();
         for (auto &t : tapes) t.clear();
         for (auto &s : strip) s.clear();
-        echo.clear(); room.clear(); limiter.clear(); duckHold = 0; duck.value = duck.target = 1;
+        echo.clear(); room.clear(); limiter.clear(); late.fill(0); airL.clear(); airR.clear(); duckHold = 0; duck.value = duck.target = 1;
     }
 
     void burst(int at, double length, Burst::Kind kind, double hz, double q, float v, int lane, float send = 0, float pan = 0, double swell = 0) {
@@ -128,15 +136,16 @@ struct HeliumEngine {
     }
     // Start every note that falls inside the next `frames`.
     void sequence(int frames) {
-        aim(beat);
-        const double perFrame = tempo / rate; extras.fill(nullptr);
+        aim(std::max(beat, begin));
+        const double perFrame = tempo / rate; extras.fill(nullptr); behind.fill(0);
         if (score) for (size_t k = 0; k < score->parts.size(); ++k) {
             const auto &p = score->parts[k]; const double early = beat + p.ahead * perFrame, until = early + frames * perFrame;
-            if (p.to <= early || p.from >= until) continue;
-            extras[size_t(p.lane)] = &score->extras[k]; places[size_t(p.lane)] = early;
+            if (p.to <= early || p.from >= until || begin >= until) continue;
+            extras[size_t(p.lane)] = &score->extras[k]; places[size_t(p.lane)] = early; behind[size_t(p.lane)] = p.ahead;
+            // Both ends give way by the same tiny bit, so a note right between two blocks is played once and not twice.
             for (int32_t i = 0; i < p.noteCount; ++i) {
                 const auto &n = p.notes[i]; const double b = std::ceil((early - n.beat) / HELIUM_LOOP_BEATS - 1e-12) * HELIUM_LOOP_BEATS + n.beat;
-                if (b < until && b >= p.from - 1e-9 && b < p.to - 1e-9) strike(p, n, std::clamp(int((b - early) / perFrame), 0, frames - 1), p.ahead);
+                if (b < until - 1.6e-11 && b >= std::max(p.from, begin) - 1e-9 && b < p.to - 1e-9) strike(p, n, std::clamp(int((b - early) / perFrame), 0, frames - 1), p.ahead);
             }
         }
         beat += frames * perFrame;
@@ -156,8 +165,8 @@ struct HeliumEngine {
         pads.each([&](SynthPad &v) { v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
         piano.each([&](PianoKey &v) { v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
         bursts.each([&](Burst &b) {
-            mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value;
-            for (size_t i = 0; i < size_t(frames); ++i) { l[lane][i] += mono[i] * b.pan.left; r[lane][i] += mono[i] * b.pan.right; roomIn[i] += mono[i] * send; }
+            mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
+            for (size_t i = 0; i < size_t(frames); ++i) { l[lane][i] += mono[i] * b.pan.left; r[lane][i] += mono[i] * b.pan.right; late[(from + i) % kLate] += mono[i] * send; }
         });
 
         for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) {
@@ -177,7 +186,7 @@ struct HeliumEngine {
                 const float g = level[k].next(), x = l[k][i] * g, y = r[k][i] * g, m = 1 - strip[k].pump.next() * under;
                 a += x * m; b += y * m; s += (x + y) * .5f * strip[k].reverb.next();
             }
-            outL[i] = a; outR[i] = b; roomIn[i] += s;
+            outL[i] = a; outR[i] = b; roomIn[i] += s + std::exchange(late[lateAt], 0.0f); lateAt = (lateAt + 1) % kLate;
         }
         room.render(roomIn.data(), outL, outR, frames, .30f);
         for (int i = 0; i < frames; ++i) { outL[i] = airL.run(outL[i]) * .92f; outR[i] = airR.run(outR[i]) * .92f; }
@@ -215,7 +224,7 @@ struct HeliumEngine {
     // The clock is written by the audio thread and read by any other. A reader that catches it half written tries again.
     void publish(uint64_t hostTime) {
         const uint32_t s = version.load(std::memory_order_relaxed); version.store(s + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
-        clockBeat.store(beat, std::memory_order_relaxed); clockTempo.store(tempo, std::memory_order_relaxed); clockHost.store(hostTime, std::memory_order_relaxed); clockPlaying.store(playing, std::memory_order_relaxed);
+        clockBeat.store(std::max(beat, begin), std::memory_order_relaxed); clockTempo.store(tempo, std::memory_order_relaxed); clockHost.store(hostTime, std::memory_order_relaxed); clockPlaying.store(playing, std::memory_order_relaxed);
         version.store(s + 2, std::memory_order_release);
     }
     HeliumClock clock() const {
@@ -234,7 +243,9 @@ struct HeliumEngine {
     std::atomic<uint32_t> version{0}; std::atomic<double> clockBeat{0}, clockTempo{kStart}; std::atomic<uint64_t> clockHost{0}; std::atomic<bool> clockPlaying{false}, silent{true};
 
     std::array<const Score::Extras *, HELIUM_LANE_COUNT> extras{}; std::array<double, HELIUM_LANE_COUNT> places{}; std::array<Tape, HELIUM_LANE_COUNT> tapes;
-    Score *score = nullptr; double beat = 0, tempo = kStart; bool playing = false;
+    Score *score = nullptr; double beat = 0, begin = kNowhere, tempo = kStart; bool playing = false;     // it began to play at `begin`
+    // What reaches the room later, because the sound it belongs to is still in an insert.
+    static constexpr size_t kLate = 1 << 16; std::array<float, kLate> late{}; size_t lateAt = 0; std::array<int, HELIUM_LANE_COUNT> behind{};
     std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
     Random noise{0x9E3779B9u};
     Pool<Burst, 64> bursts; Pool<Kick, 4> kicks; Pool<Skin, 12> skins; Pool<SynthPad, 28> pads; Pool<OrganKey, 20> organ; Pool<BassNote, 8> bass; Pool<PianoKey, 28> piano; Pool<Bell, 24> bells;

@@ -30,9 +30,10 @@ struct Melody {
 
         /// The pitch and the light from one reading to the next. Both are in the order they were sung, from 0 on.
         func fill(from: Double, to: Double, _ a: Double, _ b: Double, on: Double) {
-            let first = Int(from * scale), end = min(Int(to * scale), count)
-            guard first < end else { return }
-            for index in first..<end {
+            // A recording begins a moment before the loop does, and ends a moment after it.
+            let first = Int((from * scale).rounded(.down)), end = min(Int((to * scale).rounded(.down)), count)
+            guard first < end, end > 0 else { return }
+            for index in max(first, 0)..<end {
                 pitch[index] = Float(a + (b - a) * Double(index - first) / Double(end - first)) + Float(octaves)
                 sung[index] = Float(on)
             }
@@ -50,9 +51,12 @@ struct Melody {
         }
 
         // Where the voice fades, the line keeps to what was sung. It moves on while it is dark, or else every note would end in a spike.
-        let light = Self.smooth(sung, reach: 1, isLoop: false), weighted = Self.smooth(zip(pitch, sung).map { $0 * $1 }, reach: 1, isLoop: false)
+        var light = Self.smooth(sung, reach: 1, isLoop: false)
+        let weighted = Self.smooth(zip(pitch, sung).map { $0 * $1 }, reach: 1, isLoop: false)
         let lit = light.indices.filter { light[$0] > 0 }
         for index in lit { pitch[index] = weighted[index] / light[index] }
+        // It fades after a note and not before one, which would be at the other end of the loop for one on the first beat.
+        for index in lit where sung[index] == 0 && sung[max(index - 3, 0)..<index].allSatisfy({ $0 == 0 }) { light[index] = 0 }
         for (last, next) in zip(lit, lit.dropFirst() + lit.prefix(1).map { $0 + count }) where next > last + 1 {
             for index in last + 1..<next { pitch[index % count] = pitch[index - last <= next - index ? last : next % count] }
         }
@@ -95,16 +99,17 @@ struct VoiceLook {
     /// The people a recording is turned into, and the lowest and the highest of what they sing.
     static func all(of vocal: Vocal, _ hum: Hum, in harmony: Harmony, near middle: Double, count: Int) -> (voices: [VoiceLook], low: Double, high: Double) {
         let octaves = Hum.octaves(hum.readings.compactMap(\.pitch), to: middle), lines = vocal.lines(from: hum, in: harmony)
+        // People who sing the same are drawn next to each other, or else they would look like one.
+        let sung = lines.map { line in line.pitches.map { $0.map { $0 + line.pan * 1.4 } } }
         let voices = lines.enumerated().map { index, line in
-            // People who sing the same are drawn next to each other, or else they would look like one.
-            let aside = line.pan * 1.1, readings = zip(hum.readings, line.pitches).map { Hum.Reading(beat: $0.beat, pitch: $1.map { $0 + aside }, loudness: $0.loudness) }
+            let readings = zip(hum.readings, sung[index]).map { Hum.Reading(beat: $0.beat, pitch: $1, loudness: $0.loudness) }
             return VoiceLook(
                 melody: Melody(readings, octaves: octaves, start: hum.start, until: .infinity, count: count),
                 light: Float(pow(10, line.level / 30)) * (vocal.voice == .whisper ? 0.5 : 1), width: Float(line.size * line.size) * (index == 0 ? 1 : 0.5)
             )
         }
         // A single moment that was misheard should not make everything else smaller.
-        let pitches = lines.flatMap { $0.pitches.compactMap(\.self) }.sorted()
+        let pitches = sung.joined().compactMap(\.self).sorted()
         guard !pitches.isEmpty else { return (voices, middle, middle) }
         return (voices, pitches[pitches.count / 100] + Double(octaves), pitches[pitches.count - 1 - pitches.count / 100] + Double(octaves))
     }
