@@ -137,6 +137,9 @@ struct ToolTests {
         let notes = desk.session.song.tracks[.drums]?.notes ?? []
         #expect(notes.filter { $0.drum == .kick }.map(\.beat) == (0..<16).map(Double.init))
         #expect(notes.filter { $0.drum == .openHat }.count == 32 && notes.filter { $0.drum == .snare }.count == 1)
+        _ = succeed("notes_write", #"{"track":"drums","notes":[{"pitches":["hat"],"beats":[0,0.25,0.5,0.75],"velocities":[1,0.4,0.7,0.4],"repeat_every":1}]}"#)
+        #expect(desk.session.song.tracks[.drums]?.notes.prefix(6).map(\.velocity) == [1, 0.4, 0.7, 0.4, 1, 0.4])
+        refuse("notes_write", #"{"track":"drums","notes":[{"pitches":["hat"],"beats":[0],"velocity":-1}]}"#, "velocity should be a number from 0 to 1")
         refuse("notes_write", #"{"track":"drums","notes":[{"pitches":["ride"],"beats":[0]}]}"#, "there is no drum called ride")
     }
 

@@ -149,7 +149,7 @@ public enum Tools {
         "line":{"type":"array","items":{"type":"string"},"description":"One pitch for each step of the grid. \".\" is a rest, and \"-\" holds the note before it. [\"A4\",\"-\",\".\",\"C5\"] is an eighth note, a sixteenth rest and a sixteenth note. \"C5 E5\" plays both."},\#
         "grid":{"type":"number","description":"With line: the beats from one step to the next. 0.25 if you leave it out."},\#
         "from":{"type":"number","description":"With line: the beat it starts on. 0 if you leave it out."},\#
-        "velocities":{"type":"array","items":{"type":"number"},"description":"With line: how hard each step is played, when that changes along the line. They start again when they run out, so [1,0.5] accents every other step."},\#
+        "velocities":{"type":"array","items":{"type":"number"},"description":"How hard each of the beats, or each step of the line, is played, when that changes. They start again when they run out, so [1,0.5] accents every other one."},\#
         "repeat_every":{"type":"number","description":"Repeats this entry alone, so a kick on every beat is beats [0] with repeat_every 1."},\#
         "length":{"type":"number","description":"In beats. If you leave it out, 0.25, or as long as the line says. Drums ring for as long as they do."},\#
         "velocity":{"type":"number","description":"How hard, 0 to 1. 0.8 if you leave it out."}}}}

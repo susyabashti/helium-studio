@@ -14,16 +14,18 @@ enum NoteList {
             let length = try entry["length"].map { try number($0, 0, 0.01...Song.beats, "\(place): length") }
             let ownRepeat = try entry["repeat_every"].map { try number($0, 0, 0.25...Song.beats, "\(place): repeat_every") }
             let velocity = try velocity(entry["velocity"], "\(place): velocity") ?? 0.8
+            let velocities = try (entry["velocities"]?.list ?? []).map { try Self.velocity($0, "\(place): each of velocities") }
+            let accent = { (index: Int) in velocities.isEmpty ? nil : velocities[index % velocities.count] }
 
             var hits: [Hit] = []
             if let line = entry["line"] {
                 guard entry["beats"] == nil, entry["pitches"] == nil else { throw Refusal("\(place) has a line, and beats or pitches as well. Make two entries of it.") }
-                hits = try read(line, in: entry, for: instrument, place: place)
+                hits = try read(line, in: entry, accent: accent, for: instrument, place: place)
             } else if let beats = entry["beats"] ?? entry["beat"] {
                 let pitches = try pitches(entry["pitches"] ?? entry["pitch"], for: instrument, place: place)
-                hits = try (beats.list ?? [beats]).map { beat in
+                hits = try (beats.list ?? [beats]).enumerated().map { index, beat in
                     guard let beat = beat.number else { throw Refusal("\(place) has a beat of \(beat.text ?? "something else").") }
-                    return Hit(beat: beat, length: 0.25, pitches: pitches)
+                    return Hit(beat: beat, length: 0.25, velocity: accent(index), pitches: pitches)
                 }
             } else {
                 throw Refusal("\(place) has no beats, and no line.")
@@ -60,10 +62,9 @@ enum NoteList {
     }
 
     /// One pitch for each step of a grid. "." is a rest, and "-" holds the note before it.
-    private static func read(_ line: JSON, in entry: JSON, for instrument: Instrument, place: String) throws -> [Hit] {
+    private static func read(_ line: JSON, in entry: JSON, accent: (Int) -> Double?, for instrument: Instrument, place: String) throws -> [Hit] {
         let grid = try number(entry["grid"], 0.25, 0.05...4, "\(place): grid"), from = try number(entry["from"], 0, 0...Song.beats, "\(place): from")
         guard let line = line.list else { throw Refusal("\(place): line should be a list, such as [\"D4\",\"-\",\".\",\"F4\"].") }
-        let velocities = try (entry["velocities"]?.list ?? []).map { try velocity($0, "\(place): each of velocities") }
         var hits: [Hit] = [], isSounding = false
         for (index, step) in line.enumerated() {
             switch step {
@@ -73,7 +74,7 @@ enum NoteList {
                 var pitches = step
                 if case .text(let text) = step, !instrument.isKit { pitches = .list(text.split(separator: " ").map { .text(String($0)) }) }
                 hits.append(Hit(
-                    beat: from + Double(index) * grid, length: grid, velocity: velocities.isEmpty ? nil : velocities[index % velocities.count],
+                    beat: from + Double(index) * grid, length: grid, velocity: accent(index),
                     pitches: try Self.pitches(pitches, for: instrument, place: "\(place), step \(index + 1) of line")
                 ))
                 isSounding = true
@@ -85,7 +86,7 @@ enum NoteList {
     /// From 0 to 1. Some agents think in MIDI, up to 127.
     private static func velocity(_ value: JSON?, _ name: String) throws -> Double? {
         guard let value else { return nil }
-        let velocity = try number(value, 0, 0...127, name)
+        guard let velocity = value.number, (0...127).contains(velocity) else { throw Refusal("\(name) should be a number from 0 to 1.") }
         return velocity > 1 ? velocity / 127 : velocity
     }
 
