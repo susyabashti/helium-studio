@@ -26,7 +26,11 @@ jobs:
 
       - name: Test
         working-directory: Packages/HeliumKit
-        run: xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -quiet
+        run: |
+          xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet || {
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
+            exit 1
+          }
 
       - name: Pictures and sound
         working-directory: Packages/HeliumKit

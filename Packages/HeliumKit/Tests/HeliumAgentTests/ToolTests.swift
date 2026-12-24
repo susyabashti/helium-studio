@@ -198,10 +198,10 @@ struct BridgeTests {
     @Test func callsReachTheAppAndAnswersComeBack() async throws {
         let server = try BridgeServer(path: path) { call in ToolAnswer("\(call.agent ?? "?") asked for \(call.tool) with \(call.arguments)") }
         let answers = try await withThrowingTaskGroup(of: ToolAnswer.self) { group in
-            for index in 0..<20 { group.addTask { try await Bridge.send(ToolCall(tool: "undo", arguments: "{\"step\":\(index)}\n", agent: "test"), to: path) } }
+            for index in 0..<100 { group.addTask { try await Bridge.send(ToolCall(tool: "undo", arguments: "{\"step\":\(index)}\n", agent: "test"), to: path) } }
             return try await group.reduce(into: []) { $0.append($1.text) }
         }
-        #expect(Set(answers) == Set((0..<20).map { "test asked for undo with {\"step\":\($0)}\n" }))
+        #expect(Set(answers) == Set((0..<100).map { "test asked for undo with {\"step\":\($0)}\n" }))
         server.stop()
         await #expect(throws: Bridge.Failure.self) { try await Bridge.send(ToolCall(tool: "undo", arguments: "{}"), to: path) }
     }

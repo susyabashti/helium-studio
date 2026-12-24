@@ -67,13 +67,14 @@ public final class BridgeServer: @unchecked Sendable {
         self.path = path
         source = DispatchSource.makeReadSource(fileDescriptor: socket.descriptor, queue: DispatchQueue(label: "Helium agents"))
         source.setEventHandler {
-            guard let caller = socket.accept() else { return }
-            Thread.detachNewThread {
-                guard caller.isSameUser, let line = caller.readLine(), let call = try? JSONDecoder().decode(ToolCall.self, from: line) else { return caller.close() }
-                Task {
-                    let answer = await answer(call)
-                    if let data = try? JSONEncoder().encode(answer) { try? caller.write(line: data) }
-                    caller.close()
+            while let caller = socket.accept() {
+                Thread.detachNewThread {
+                    guard caller.isSameUser, let line = caller.readLine(), let call = try? JSONDecoder().decode(ToolCall.self, from: line) else { return caller.close() }
+                    Task {
+                        let answer = await answer(call)
+                        if let data = try? JSONEncoder().encode(answer) { try? caller.write(line: data) }
+                        caller.close()
+                    }
                 }
             }
         }
@@ -110,7 +111,8 @@ private struct Socket: Sendable {
 
     init(listeningAt path: String) throws {
         self = try Self.make()
-        guard try Self.withAddress(path, { bind(descriptor, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(descriptor, 16) == 0 else {
+        // macOS turns callers away once the queue is full, so it is as long as the system allows.
+        guard try Self.withAddress(path, { bind(descriptor, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(descriptor, SOMAXCONN) == 0 else {
             throw failure("Agents can’t reach Helium Studio")
         }
         _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
