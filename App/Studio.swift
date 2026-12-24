@@ -334,7 +334,7 @@ final class Studio: Desk {
 
     func setStep(_ id: Step.ID, isOn: Bool) {
         guard let step = session.steps.first(where: { $0.id == id }) else { return }
-        let did = isOn ? step.did : "Without “\(step.did)”"
+        let did = isOn ? step.did : "Without \(step.did.quoted)"
         remember(did)
         session.setStep(id, isOn: isOn)
         songChanged(did, by: step.changes)
@@ -533,7 +533,7 @@ final class Studio: Desk {
     func undo() {
         guard let last = past.popLast() else { return }
         future.append(Memory(session: session, did: last.did))
-        go(to: last.session, "Without “\(last.did)”")
+        go(to: last.session, "Without \(last.did.quoted)")
     }
 
     func redo() {
@@ -651,7 +651,13 @@ final class Studio: Desk {
         let number = number
         run(files.count == 1 ? "Listening to “\(files[0].deletingPathExtension().lastPathComponent)”" : "Listening to \(files.count) sound files") { [self] in
             for place in files {
-                let file = try await learn(place), tempo = form.tempo(with: file), clip = Clip(file, at: tempo)
+                let lost = missing, file = try await learn(place)
+                if lost.contains(file.id) {
+                    await bringBack(file)
+                    tell("“\(file.name)” is back")
+                    continue
+                }
+                let tempo = form.tempo(with: file), clip = Clip(file, at: tempo)
                 await prepare(clip, of: file, at: tempo)
                 guard !Task.isCancelled, number == self.number else { return }
                 guard let changes = form.adding(clip, of: file, in: section.id), let lane = changes.last?.lane else { return tell("All \(Lane.count) tracks are in use") }
@@ -659,6 +665,12 @@ final class Studio: Desk {
                 if view == .studio, step.id == session.steps.last?.id { open(lane) }
             }
         }
+    }
+
+    /// Without its files, a song is silent in places. Whoever has them can bring them back.
+    var missing: Set<Audio.ID> {
+        let played = form.audio
+        return Set(session.audio.filter { played.contains($0.id) && !shelf.has($0) }.map(\.id))
     }
 
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
@@ -690,7 +702,8 @@ final class Studio: Desk {
     func export(to file: URL) {
         run("Exporting") { [self] in
             try await write(to: file)
-            tell("“\(file.lastPathComponent)” is ready")
+            let missing = missing.count
+            tell("“\(file.lastPathComponent)” is ready" + (missing == 0 ? "" : missing == 1 ? ", but a sound file is missing" : ", but \(missing) sound files are missing"))
         }
     }
 
@@ -812,8 +825,9 @@ final class Studio: Desk {
         (room, stage.singer) = (nil, nil)
         stage.arrangement = course.arrangement
         lookAround()
-        let missing = session.tidy.audio.filter { !shelf.has($0) }
-        if let first = missing.first { tell(missing.count == 1 ? "The sound file “\(first.name)” is missing" : "\(missing.count) sound files are missing") }
+        let missing = missing
+        guard let first = session.audio.first(where: { missing.contains($0.id) }) else { return }
+        tell(missing.count == 1 ? "“\(first.name)” is missing. Drop the file here to bring it back" : "\(missing.count) sound files are missing. Drop them here to bring them back")
     }
 
     private func save() {

@@ -47,7 +47,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `section_set` | `section`, optional `rest`, `play`, `like`, `name`, `remove` | Says which tracks are heard in a section, lets it play the same as another one, renames it or takes it out |
 | `order_set` | `order`: a list of `section` and `times` | Sets the order of the song. A section can come more than once |
 | `audio_add` | `file`: a path or an https link, optional `name`, `section`, `credit`, `source`, `from`, `to`, `at`, `bpm`, `key`, `fit_key`, `shift`, `repeat_every`, `runs_on` | Adds a sound file as a track, at the speed of the song. The answer says how long and how fast it is, in what key, and when there is something to hear in it |
-| `audio_set` | optional `track`, `section`, and the same as above from `credit` on | Changes which part of a file plays, when, how fast and how high |
+| `audio_set` | optional `track`, `section`, and the same as above from `credit` on | Changes which part of a file plays, when, how fast and how high. Without a `section`, that is the part that is heard, or every part of the file if none is |
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
@@ -70,6 +70,8 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 Helium has no search of its own. An agent looks for a voice or a sound wherever it can, and hands the link to the file to `audio_add`. That can also be a file on your Mac. Only links that begin with https work, and they have to lead to the sound file itself, not to a page about it. A file can be 250 MB large and ten minutes long.
 
 The agent never hears the file. The answer tells it what Helium found out: length, speed, where the bars begin, key, and the parts where something is to be heard. If it knows better, it says so with `bpm` and `key`. `credit` and `source` are kept with the song, so you can see who made the file and where it is from.
+
+A song that comes from another Mac may not have its files with it. `session_get` says so then, and `audio_add` with the same file brings it back without another track.
 
 The agent that Helium starts may search the web and read pages for this. It still gets no files and no commands.
 

@@ -33,6 +33,8 @@ public protocol Desk: AnyObject {
     func prepare(_ clip: Clip, of file: Audio, at tempo: Double) async
     /// Adds a step that uses a sound file.
     func add(did: String, _ changes: [Change], with file: Audio) -> Step
+    /// The sound files that the song plays and that are not on this Mac, because it was brought here without them.
+    var missing: Set<Audio.ID> { get }
     /// Writes the song to a sound file, without the tracks that are silenced, and answers where it is.
     func export(as kind: SoundKind) async throws -> URL
     /// Puts the open song away and starts an empty one.
@@ -66,6 +68,12 @@ public protocol Desk: AnyObject {
 }
 
 extension Desk {
+    /// Everything that plays a file is heard again, now that the file is no longer missing.
+    public func bringBack(_ file: Audio) async {
+        let form = form, clips = Set(form.sections.flatMap { $0.loop.tracks.values.compactMap(\.clip) }.filter { $0.audio == file.id })
+        for clip in clips { await prepare(clip, of: session.audio.first { $0.id == file.id } ?? file, at: form.tempo) }
+    }
+
     /// When the last change will be heard: in some of the sections, or everywhere.
     func whenHeard(in sections: [SongForm.Section] = []) -> String {
         let moment = moment, form = form, here = form.section(in: turn).id

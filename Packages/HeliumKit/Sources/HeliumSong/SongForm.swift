@@ -70,6 +70,9 @@ public struct SongForm: Hashable, Sendable {
         order.indices.first { $0 >= turn && order[$0].section == id } ?? order.firstIndex { $0.section == id }
     }
 
+    /// The sound files that are played in it.
+    public var audio: Set<Audio.ID> { Set(sections.flatMap { $0.loop.tracks.values.compactMap { $0.clip?.audio } }) }
+
     /// The one section that somebody can mean by a name, however they write it. Nil if there is none, or more than one.
     public func section(called name: String) -> Section? {
         let plain = { (name: String) in name.lowercased().filter { $0.isLetter || $0.isNumber } }, wanted = plain(name)
@@ -230,7 +233,12 @@ extension SongForm {
         return sections.compactMap { section in
             guard section.id != id, let old = section.loop.tracks[lane]?.clip else { return section.id == id ? Change.clip(lane, clip).within(id) : nil }
             var new = old
-            if old == before, old.runsOn { new = clip } else if old.audio == clip.audio { (new.tempo, new.shift) = (clip.tempo, clip.shift) }
+            if old == before, old.runsOn {
+                new = clip
+            } else if old.audio == clip.audio {
+                new = old.counted(at: clip.tempo)
+                new.shift = clip.shift
+            }
             return new == old ? nil : Change.clip(lane, new).within(section.id)
         }
     }

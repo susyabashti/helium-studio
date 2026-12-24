@@ -137,3 +137,8 @@ public struct Step: Identifiable, Hashable, Codable, Sendable {
         self.changes = changes
     }
 }
+
+extension String {
+    /// In quotation marks. Any that are in it already become single ones.
+    public var quoted: String { "“\(replacing("“", with: "‘").replacing("”", with: "’"))”" }
+}

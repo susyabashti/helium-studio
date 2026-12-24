@@ -291,10 +291,11 @@ struct ClipTests {
         #expect(form[1]?.loop.tracks[.vocals]?.clip == higher && form[2]?.loop.tracks[.vocals]?.clip == nil && Arrangement(form)[.vocals].count { $0.track.clip != nil } == 1)
 
         // A short one is its own in every section, but as fast and as high as everywhere.
-        let short = Clip(audio: "abc", to: 8, tempo: 120)
+        let short = Clip(audio: "abc", to: 8, tempo: 120, every: 8)
         for id in [1, 3] { form.apply(.within(id, .clip(.vocals, short))) }
         for change in form.changes(on: .vocals, to: Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2), in: 3) { form.apply(change) }
-        #expect(form[3]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2) && form[1]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", to: 8, tempo: 60, shift: -2))
+        #expect(form[3]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", from: 8, to: 16, tempo: 60, shift: -2) && form[1]?.loop.tracks[.vocals]?.clip == Clip(audio: "abc", to: 8, tempo: 60, shift: -2, every: 4))
+        #expect(form.audio == ["abc"])
     }
 
     @Test func aTurnKnowsWhatIsHeardInIt() {

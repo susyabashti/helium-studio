@@ -220,7 +220,7 @@ public struct Clip: Hashable, Codable, Sendable {
         clip.from = second
         guard let tempo else { return clip }
         let bar = Song.beatsPerBar, bars = (beat / bar).rounded(.down) * bar, place = (beat - bars + (second - from) * tempo / 60 + 0.05).truncatingRemainder(dividingBy: bar)
-        clip.beat = bars + max((place < 0 ? place + bar : place) - 0.05, 0)
+        clip.beat = bars + max(((place < 0 ? place + bar : place) - 0.05) * 10_000, 0).rounded() / 10_000       // or 0 is hardly ever 0
         return clip
     }
 

@@ -256,7 +256,7 @@ public enum Tools {
             about: "Changes which part of a sound file a track plays, when, how fast and how high. Without anything to change it says what there is to know about the file. Its effects, level and plug-ins are those of any track.",
             schema: object([
                 ("track", #"{"type":"string","description":"The track that plays it. It can be left out if there is only one."}"#),
-                ("section", section),
+                ("section", #"{"type":"string","description":"The name of the section it is about, or all for every one of them. If you leave it out, it is about the part that is heard now, or every part of the file if none is."}"#),
             ] + clip + [
                 ("credit", #"{"type":"string","description":"Who made it and what the license is."}"#),
                 ("source", #"{"type":"string","description":"The page that says so."}"#),

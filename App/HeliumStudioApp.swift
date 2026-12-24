@@ -83,9 +83,9 @@ struct StudioCommands: Commands {
             SongMenu(studio: studio, hasShortcuts: true)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(studio.undoable.map { "Undo “\($0)”" } ?? "Undo") { undo(UndoManager.undo) { studio.undo() } }
+            Button(studio.undoable.map { "Undo \($0.quoted)" } ?? "Undo") { undo(UndoManager.undo) { studio.undo() } }
                 .keyboardShortcut("z")
-            Button(studio.redoable.map { "Redo “\($0)”" } ?? "Redo") { undo(UndoManager.redo) { studio.redo() } }
+            Button(studio.redoable.map { "Redo \($0.quoted)" } ?? "Redo") { undo(UndoManager.redo) { studio.redo() } }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(before: .toolbar) {

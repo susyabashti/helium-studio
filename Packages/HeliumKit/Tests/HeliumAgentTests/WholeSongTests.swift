@@ -216,12 +216,61 @@ struct WholeSongTests {
         #expect(await succeed("audio_add", #"{"file":"https://example.org/Break.wav","section":"Chorus"}"#).contains("It plays in “Chorus”: seconds 0 to 8 from beat 0 on, brought from 120 to 122 BPM, for 16 beats, again every 16 beats."))
         let lane = try #require(Lane.allCases.first { desk.session.song.tracks[$0]?.name == "Break" })
         #expect(desk.form.sections.map { $0.loop.tracks[lane]?.clip != nil } == [false, true, false])
+        // The song goes on while an agent works. Whoever asks about the file or changes it meanwhile doesn't bring it to a section without it.
+        _ = await succeed("playback_set", #"{"place":1}"#)
+        #expect(desk.form.clip(on: lane, in: desk.turn) == nil)
+        #expect(await succeed("audio_set").hasPrefix("Nothing has changed. Break: 8 seconds long"))
+        #expect(await succeed("audio_set", #"{"shift":1}"#).contains("Break plays in “Chorus”: seconds 0 to 8"))
+        #expect(desk.form.sections.map { $0.loop.tracks[lane]?.clip != nil } == [false, true, false])
         // In a section that doesn't have it, it begins with what it plays elsewhere. Its speed and pitch are the same everywhere.
         #expect(await succeed("audio_set", #"{"section":"Outro","to":4,"shift":2}"#).contains("Break plays in “Outro”: seconds 0 to 4"))
         #expect(desk.form.sections.map { $0.loop.tracks[lane]?.clip?.to } == [nil, 8, 4] && desk.form.sections.map { $0.loop.tracks[lane]?.clip?.shift } == [nil, 2, 2])
         #expect(await succeed("audio_add", #"{"file":"https://example.org/Break.wav","name":"Everywhere","section":"all"}"#).contains("It plays in all sections: "))
         let other = try #require(Lane.allCases.first { desk.session.song.tracks[$0]?.name == "Everywhere" })
         #expect(desk.form.sections.allSatisfy { $0.loop.tracks[other]?.clip != nil })
+    }
+
+    @Test func everySectionKeepsItsOwnPartOfAFile() async throws {
+        await makeSong()
+        desk.files["Voice.wav"] = voice()
+        _ = await succeed("audio_add", #"{"file":"https://example.org/Voice.wav","name":"Voice","section":"Verse","from":2,"to":10,"runs_on":false}"#)
+        _ = await succeed("audio_set", #"{"section":"Chorus","from":18,"to":26,"runs_on":false}"#)
+        let lane = try #require(Lane.allCases.first { desk.session.song.tracks[$0]?.name == "Voice" })
+        func parts() -> [[Double]] { desk.form.sections.map { $0.loop.tracks[lane]?.clip.map { [$0.from, $0.to, $0.shift] } ?? [] } }
+        #expect(parts() == [[2, 10, 0], [18, 26, 0], []])
+
+        // Nobody hears it in the outro, so it is about both of the others.
+        _ = await succeed("playback_set", #"{"section":"Outro"}"#)
+        let answer = await succeed("audio_set", #"{"shift":-2}"#)
+        #expect(answer.contains("Voice plays in “Verse”: seconds 2 to 10 ") && answer.contains("; in “Chorus”: seconds 18 to 26 "), "\(answer)")
+        #expect(parts() == [[2, 10, -2], [18, 26, -2], []] && desk.session.steps.last?.did == "Voice, another part in “Verse” and “Chorus”")
+
+        // Another part everywhere, and another pitch along with it.
+        #expect(await succeed("audio_set", #"{"section":"all","from":4,"to":8,"shift":3}"#).contains("Voice plays in all sections: seconds 4 to 8 "))
+        #expect(parts() == [[4, 8, 3], [4, 8, 3], [4, 8, 3]])
+        // Whoever hears another speed hears it everywhere. As much is repeated as before.
+        _ = await succeed("audio_set", #"{"section":"all","repeat_every":8}"#)
+        _ = await succeed("audio_set", #"{"section":"Verse","bpm":60}"#)
+        #expect(desk.form.sections.allSatisfy { $0.loop.tracks[lane]?.clip?.tempo == 60 && $0.loop.tracks[lane]?.clip?.every == 4 } && desk.session.audio.first?.bar == 0)
+        _ = await succeed("audio_set", #"{"section":"Verse","bpm":95}"#)
+        #expect(desk.session.audio.first?.bar == nil, "Then nobody knows where its bars begin")
+    }
+
+    @Test func aFileThatIsMissingCanComeBack() async throws {
+        await makeSong()
+        desk.files["Voice.wav"] = voice()
+        _ = await succeed("audio_add", #"{"file":"https://example.org/Voice.wav","name":"Vocals","section":"Chorus"}"#)
+        #expect(await !succeed("session_get").contains("missing"))
+
+        desk.missing = ["voice"]
+        let hint = "“Vocals” (https://example.org/Voice.wav) is not on this Mac, so nobody hears it. audio_add with the same file brings it back, without another track."
+        let summary = await succeed("session_get", #"{"section":"Chorus"}"#)
+        #expect(summary.contains("running on through the sections that follow, but the file is missing") && summary.contains("\n\(hint)\nSteps:"), "\(summary)")
+        #expect(await succeed("session_export").hasSuffix(hint))
+        #expect(await succeed("audio_set", #"{"shift":1}"#).contains(hint))
+        let steps = desk.session.steps, clips = desk.prepared.count
+        #expect(await succeed("audio_add", #"{"file":"https://example.org/Voice.wav"}"#) == "The song has this file already, and it was missing. Now it is back, and Vocals is heard again. No track was added.")
+        #expect(desk.session.steps == steps && desk.prepared.count == clips + 1 && desk.prepared.last?.shift == 1)
     }
 
     @Test func filesThatCannotBeUsedSayWhy() async {

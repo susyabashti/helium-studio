@@ -84,7 +84,7 @@ Helium finds out how fast the file is, where its bars begin and what key it is i
 
 You can also let your agent do the searching: "find a soulful vocal that we can use, and put it over the chorus". It looks for one on the web, adds it with the name of whoever made it, and can move it into the key of your song. Do check the license yourself before you publish a song with it.
 
-Open the track to change the file. Drag either end of the part that plays, or all of it. Next to it are its speed, its pitch, and a menu with how often it starts again and where it is from. Your file itself never changes, and Helium keeps a copy, so you can move it or delete it.
+Open the track to change the file. Drag either end of the part that plays, or all of it. Next to it are its speed, its pitch, and a menu with how often it starts again and where it is from. Your file itself never changes, and Helium keeps a copy, so you can move it or delete it. If a song comes from another Mac without its files, Helium says so. Drop them on the window, and they are heard again.
 
 ## Export your song
 
@@ -109,7 +109,7 @@ What you change by hand is heard at once. ⌘Z takes it back.
 
 Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. The steps after it stay as they are.
 
-Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder.
+Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder. To take a song to another Mac, use **Save a Copy**, because the copy has the sound files in it.
 
 ## Choose how it looks
 

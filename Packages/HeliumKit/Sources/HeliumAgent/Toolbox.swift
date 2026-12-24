@@ -102,6 +102,7 @@ extension Tools {
                 if wantsNotes, let clip = track.clip, let file = session.audio.first(where: { $0.id == clip.audio }) { lines.append("  \(describe(file))") }
             }
         }
+        if !desk.missing.isEmpty { lines.append(String(missing(desk).dropFirst())) }
         if only == nil, !session.steps.isEmpty {
             lines.append("Steps:")
             lines += session.steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
@@ -115,7 +116,7 @@ extension Tools {
         let session = desk.session, isLoop = desk.form.sections.count == 1
         var parts = [track.instrument.playsNotes ? track.instrument.name : track.instrument == .vocals ? "a recorded voice" : "a sound file"]
         if let vocal = track.vocal { parts[0] += ", \(vocal.voice.rawValue)\(sung(vocal, in: session))" }
-        if let clip = track.clip { parts.append(describe(clip, at: section.loop.tempo)) }
+        if let clip = track.clip { parts.append(describe(clip, at: section.loop.tempo) + (desk.missing.contains(clip.audio) ? ", but the file is missing" : "")) }
         if track.instrument.playsNotes, track.hasContent || isLoop { parts.append(count(track.notes)) }
         if let vocal = track.vocal, vocal.shift != 0 { parts.append("\(vocal.shift.plain) semitones") }
         if track.instrument.hasPitch, let low = track.notes.map(\.pitch).min(), let high = track.notes.map(\.pitch).max() {
@@ -548,9 +549,9 @@ extension Tools {
             if let wanted { throw Refusal("There is no step \(wanted). The steps go from 1 to \(last.id).") }
             throw Refusal(isOn ? "No step is off." : "Every step is off already.")
         }
-        guard step.isOn != isOn else { return "Step \(step.id), “\(step.did)”, is \(isOn ? "on" : "off") already." }
+        guard step.isOn != isOn else { return "Step \(step.id), \(step.did.quoted), is \(isOn ? "on" : "off") already." }
         desk.setStep(step.id, isOn: isOn)
-        return "Step \(step.id), “\(step.did)”, is \(isOn ? "back" : "off"). \(desk.whenHeard())"
+        return "Step \(step.id), \(step.did.quoted), is \(isOn ? "back" : "off"). \(desk.whenHeard())"
     }
 
     // MARK: - Saying it

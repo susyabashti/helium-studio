@@ -36,6 +36,7 @@ final class TestDesk: Desk {
     /// The sound files that somebody can find, by the ends of their names.
     var files: [String: Audio] = [:]
     var prepared: [Clip] = []
+    var missing: Set<Audio.ID> = []
     /// The person opens another song while a file is on its way.
     var isInterrupted = false
     func learn(_ place: URL) async throws -> Audio {
