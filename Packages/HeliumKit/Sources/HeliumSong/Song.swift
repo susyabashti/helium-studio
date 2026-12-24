@@ -49,4 +49,17 @@ public enum Change: Hashable, Codable, Sendable {
     case mute(Lane, Bool)
     case tempo(Double)
     case chords([Chord])
+
+    // What the parts are called in a song file.
+    private enum AddCodingKeys: String, CodingKey { case _0 = "lane", _1 = "track" }
+    private enum RemoveCodingKeys: String, CodingKey { case _0 = "lane" }
+    private enum InstrumentCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum TimbreCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum WriteCodingKeys: String, CodingKey { case _0 = "lane", _1 = "notes", from, to }
+    private enum EffectCodingKeys: String, CodingKey { case _0 = "lane", _1 = "effect", _2 = "to" }
+    private enum LevelCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum PanCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum MuteCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum TempoCodingKeys: String, CodingKey { case _0 = "to" }
+    private enum ChordsCodingKeys: String, CodingKey { case _0 = "to" }
 }

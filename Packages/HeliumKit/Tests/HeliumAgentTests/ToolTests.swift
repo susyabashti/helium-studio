@@ -43,9 +43,9 @@ struct ToolTests {
             {"name":"Drums","instrument":"disco kit","repeat_every":4,"caption":"Four on the floor",
              "notes":[{"pitches":["kick"],"beats":[0,1,2,3]},{"pitches":["clap"],"beats":[1,3],"velocity":0.7},{"pitches":["open hat"],"beats":[0.5,1.5,2.5,3.5]}]}
             """)
-        #expect(drums == "Step 1: added Drums, disco kit, 40 notes. It is heard from the next bar on, in 1.5 seconds.")
+        #expect(drums == "Step 1: added Drums, disco kit, 40 notes, with reverb 0.05. It is heard from the next bar on, in 1.5 seconds.")
         #expect(desk.session.steps.first?.did == "Four on the floor")
-        #expect(succeed("chords_set", #"{"chords":[{"name":"Dm7","beats":8},{"name":"Fmaj7","beats":4},{"name":"G","beats":4}]}"#).contains("the chords are Dm7, Fmaj7, G"))
+        #expect(succeed("chords_set", #"{"chords":[{"name":"Dm7","beats":8},{"name":"Fmaj7","beats":4},{"name":"G","beats":4}]}"#).contains("Chords, poly synth, plays the chords as Dm7 (D3 A3 C4 F4), Fmaj7 (F3 A3 C4 E4), G (G3 B3 D4 G4)."))
         #expect(succeed("track_add", #"{"name":"Bass","instrument":"Analog-Bass","notes":[{"pitches":["D2"],"beats":[0,2],"length":0.5}],"repeat_every":4}"#).contains("8 notes"))
         #expect(succeed("effect_set", #"{"track":"bass","effect":"drive","amount":0.4}"#).contains("from 0 to 0.4"))
         #expect(succeed("mix_set", #"{"track":"Bass","level":-3,"pan":0.2}"#).contains("from 0 to -3 dB, and Bass is panned to 0.2"))
@@ -73,7 +73,7 @@ struct ToolTests {
             let notes = try NoteList.read(list, for: track.instrument, repeatEvery: nil)
             let bare = { (notes: [Note]) in Set(notes.map { [$0.beat, $0.length, Double($0.pitch), $0.velocity, Double($0.drum?.rawValue ?? 0)] }) }
             #expect(bare(notes).count == track.notes.count && bare(notes).subtracting(bare(track.notes)).allSatisfy { note in
-                track.notes.contains { abs($0.beat - note[0]) < 0.001 && abs($0.length - note[1]) < 0.001 && $0.pitch == Int(note[2]) }
+                track.notes.contains { abs($0.beat - note[0]) < 0.001 && (track.instrument.isKit || track.instrument.isPercussion || abs($0.length - note[1]) < 0.001) && $0.pitch == Int(note[2]) }
             }, "\(lane)")
         }
         #expect(succeed("session_get", #"{"track":"piano"}"#).contains(#"{"beats":[0,4],"pitches":["A4","C5","D5","F5"],"length":0.34,"velocity":1}"#))
@@ -84,7 +84,7 @@ struct ToolTests {
         refuse("effect_set", #"{"track":"keys","effect":"echo","amount":0.4}"#, "There is no track called keys. The tracks are Drums, Bass, Chords, Piano, Tambourine, Arpeggiator and Lead.")
         refuse("effect_set", #"{"track":"piano","effect":"leslie","amount":0.4}"#, "Choose from: reverb, echo")
         refuse("effect_set", #"{"track":"piano","effect":"echo","amount":4}"#, "from 0 to 1")
-        refuse("track_add", #"{"name":"Strings","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#, "All 7 rings are taken")
+        refuse("track_add", #"{"name":"Strings","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#, "All 7 tracks are in use: Drums")
         refuse("track_add", #"{"name":"Bass","instrument":"sub bass","notes":[]}"#, "already")
         refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D2"],"beats":[16]}]}"#, "up to, but not including, 16")
         refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D"],"beats":[0]}]}"#, "with its octave")
@@ -109,6 +109,27 @@ struct ToolTests {
         #expect(desk.session.steps.last?.did == "Piano is quieter")
         _ = succeed("notes_write", #"{"track":"tambourine","notes":[{"beats":[0,1]}]}"#)
         #expect(desk.session.song.tracks[.tambourine]?.notes.count == 2)
+    }
+
+    @Test func linesAreWrittenStepByStep() {
+        _ = succeed("track_add", #"{"name":"Lead","instrument":"soft lead","level":-2,"pan":0.3,"effects":{"Echo":0.5},"notes":[{"line":["A4","-",null,"C5"],"from":2},{"line":["E5",["A5","C6"]],"grid":0.5,"from":8,"velocity":0.5}]}"#)
+        let track = desk.session.song.tracks[.lead]
+        #expect(track?.notes == [
+            Note(beat: 2, length: 0.5, pitch: 69, velocity: 0.8), Note(beat: 2.75, length: 0.25, pitch: 72, velocity: 0.8),
+            Note(beat: 8, length: 0.5, pitch: 76, velocity: 0.5), Note(beat: 8.5, length: 0.5, pitch: 81, velocity: 0.5), Note(beat: 8.5, length: 0.5, pitch: 84, velocity: 0.5),
+        ])
+        #expect(track?.mix == Mix(level: -2, pan: 0.3) && track?.effects == [.echo: 0.5])
+        refuse("notes_write", #"{"track":"lead","notes":[{"line":["A4","H4"]}]}"#, "step 2 of line: H4 is not a pitch")
+        refuse("notes_write", #"{"track":"lead","notes":[{"line":["A4","B4"],"from":15.75}]}"#, "a note on beat 16")
+        refuse("track_add", #"{"name":"Pad","instrument":"warm pad","notes":[{"line":["A4"]}],"effects":{"leslie":1}}"#, "effects has no leslie")
+    }
+
+    @Test func entriesRepeatOnTheirOwn() {
+        _ = succeed("track_add", #"{"name":"Drums","instrument":"disco kit","notes":[{"pitches":["kick"],"beats":[0],"repeat_every":1},{"pitches":["snare"],"beats":[15.5]},{"line":["hat",null],"repeat_every":0.5}]}"#)
+        let notes = desk.session.song.tracks[.drums]?.notes ?? []
+        #expect(notes.filter { $0.drum == .kick }.map(\.beat) == (0..<16).map(Double.init))
+        #expect(notes.filter { $0.drum == .hat }.count == 32 && notes.filter { $0.drum == .snare }.count == 1)
+        refuse("notes_write", #"{"track":"drums","notes":[{"pitches":["ride"],"beats":[0]}]}"#, "there is no drum called ride")
     }
 
     @Test func undoTakesTheLastStepAndCanPutItBack() {

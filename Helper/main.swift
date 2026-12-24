@@ -75,5 +75,5 @@ for tool in Tools.all {
     }
 }
 
-try await server.start(transport: StdioTransport())
+try await server.start(transport: InOrder(StdioTransport()))
 try await server.waitUntilFinished()

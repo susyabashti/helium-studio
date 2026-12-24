@@ -37,7 +37,9 @@ public struct Songbook: Sendable {
 
     public func save(_ session: Session, to file: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try JSONEncoder().encode(File(session: session)).write(to: file, options: .atomic)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(File(session: session)).write(to: file, options: .atomic)
     }
 
     public func open(_ file: URL) throws -> Session {

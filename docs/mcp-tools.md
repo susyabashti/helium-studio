@@ -31,7 +31,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | --- | --- | --- |
 | `session_get` | optional `detail`: `summary` or `notes`, optional `track` | Reads the tempo, chords, tracks and list of steps |
 | `session_new` | `title`, optional `bpm` | Starts an empty song. The one that was open is kept |
-| `track_add` | `name`, `instrument`, `notes`, optional `repeat_every` | Adds a track, up to seven |
+| `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `level`, `pan`, `effects` | Adds a track, up to seven |
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
 | `chords_set` | `chords`: a list of `name` and `beats`, optional `track` | Sets the chords and plays them |
@@ -54,16 +54,28 @@ These come with later steps of the [build order](stack.md#build-order):
 
 ## Notes
 
-Each entry in `notes` plays all of its pitches together at each of its beats. A whole pattern then takes a few entries, and the agent has less to write before you hear it.
+The less an agent has to write, the sooner you hear it. So an entry in `notes` can be one of two things.
+
+For drums and chords, it has beats and pitches. All of the pitches play together at each of the beats, and `repeat_every` repeats the entry through the loop.
 
 ```json
 {
   "track": "Drums",
-  "repeat_every": 4,
   "notes": [
-    { "pitches": ["kick"], "beats": [0, 1, 2, 3] },
-    { "pitches": ["clap"], "beats": [1, 3], "velocity": 0.7 },
-    { "pitches": ["open hat"], "beats": [0.5, 1.5, 2.5, 3.5], "velocity": 0.5 }
+    { "pitches": ["kick"], "beats": [0], "repeat_every": 1 },
+    { "pitches": ["clap"], "beats": [1], "repeat_every": 2, "velocity": 0.7 },
+    { "pitches": ["open hat"], "beats": [0.5], "repeat_every": 1, "velocity": 0.5 }
+  ]
+}
+```
+
+For melodies and bass lines, it has a line: one pitch for each step of a grid, `null` for a rest and `"-"` to hold the note before it. This is a bar of eighth notes with a held note and a rest:
+
+```json
+{
+  "track": "Lead",
+  "notes": [
+    { "line": ["A4", "-", "C5", "D5", null, "C5", "A4", "G4"], "grid": 0.5, "from": 0 }
   ]
 }
 ```
@@ -71,5 +83,7 @@ Each entry in `notes` plays all of its pitches together at each of its beats. A 
 ## How a call reaches the app
 
 The agent starts `helium-mcp`, a small program inside the app, and talks MCP to it over standard input and output. The helper answers what the tools are by itself, so starting an agent does not open Helium. The first call that needs the song opens the app if it is closed.
+
+Calls that an agent sends together are carried out in the order it wrote them.
 
 The helper hands each call to the app through a socket in your own Library folder that only your account can use. Nothing listens on the network. Each call has a connection of its own, so you can close and open the app while the agent keeps running.

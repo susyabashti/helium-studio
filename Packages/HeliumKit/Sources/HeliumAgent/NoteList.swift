@@ -1,28 +1,47 @@
 import Foundation
 import HeliumSong
 
-/// Notes the way agents write and read them: each entry plays its pitches together at each of its beats.
+/// Notes the way agents write and read them. Each entry plays its pitches together at each of its beats, or a line of
+/// pitches one after another.
 enum NoteList {
+    private static let tambourineLength = 0.07
+
     static func read(_ entries: [JSON], for instrument: Instrument, repeatEvery: Double?) throws -> [Note] {
         var notes: [Note] = []
         for (index, entry) in entries.enumerated() {
             let place = "Entry \(index + 1) of notes"
             guard case .object = entry else { throw Refusal("\(place) should be an object such as {\"beats\":[0,2],\"pitches\":[\"D2\"],\"length\":0.5}.") }
-            guard let beats = entry["beats"] ?? entry["beat"] else { throw Refusal("\(place) has no beats.") }
-            let length = try number(entry["length"], 0.25, 0.01...Song.beats, "\(place): length")
+            let length = try entry["length"].map { try number($0, 0, 0.01...Song.beats, "\(place): length") }
+            let ownRepeat = try entry["repeat_every"].map { try number($0, 0, 0.25...Song.beats, "\(place): repeat_every") }
             var velocity = try number(entry["velocity"], 0.8, 0...127, "\(place): velocity")
             if velocity > 1 { velocity /= 127 }
 
-            for beat in beats.list ?? [beats] {
-                let limit = repeatEvery ?? Song.beats
-                guard let beat = beat.number, beat >= 0, beat < limit else {
-                    throw Refusal("\(place) has a beat of \(beat.text ?? "something else"). " + (repeatEvery == nil
+            var hits: [(beat: Double, length: Double, pitches: [(Int, Drum?)])] = []
+            if let line = entry["line"] {
+                hits = try read(line, in: entry, for: instrument, place: place)
+            } else if let beats = entry["beats"] ?? entry["beat"] {
+                let pitches = try pitches(entry["pitches"] ?? entry["pitch"], for: instrument, place: place)
+                hits = try (beats.list ?? [beats]).map { beat in
+                    guard let beat = beat.number else { throw Refusal("\(place) has a beat of \(beat.text ?? "something else").") }
+                    return (beat, 0.25, pitches)
+                }
+            } else {
+                throw Refusal("\(place) has no beats, and no line.")
+            }
+
+            let repeatEvery = ownRepeat ?? repeatEvery, limit = repeatEvery ?? Song.beats
+            for hit in hits {
+                guard hit.beat >= 0, hit.beat < limit else {
+                    throw Refusal("\(place) has a note on beat \(hit.beat.plain). " + (repeatEvery == nil
                         ? "The loop runs from beat 0 up to, but not including, 16."
                         : "With repeat_every \(limit.plain), beats run from 0 up to, but not including, \(limit.plain)."))
                 }
-                for start in stride(from: beat, to: Song.beats, by: limit) {
-                    notes += try pitches(entry["pitches"] ?? entry["pitch"], for: instrument, place: place).map { pitch, drum in
-                        Note(beat: start, length: length, pitch: pitch, velocity: max(velocity, 0.05), drum: drum, row: drum?.row ?? (instrument.isPercussion ? 0 : nil))
+                for start in stride(from: hit.beat, to: Song.beats, by: limit) {
+                    notes += hit.pitches.map { pitch, drum in
+                        Note(
+                            beat: start, length: drum?.length ?? (instrument.isPercussion ? tambourineLength : length ?? hit.length),
+                            pitch: pitch, velocity: max(velocity, 0.05), drum: drum, row: drum?.row ?? (instrument.isPercussion ? 0 : nil)
+                        )
                     }
                 }
             }
@@ -32,6 +51,23 @@ enum NoteList {
         notes = notes.filter { seen.insert([$0.beat, Double($0.pitch)]).inserted }.sorted { ($0.beat, $0.pitch) < ($1.beat, $1.pitch) }
         guard notes.count <= 512 else { throw Refusal("That is \(notes.count) notes. A track holds up to 512.") }
         return notes
+    }
+
+    /// One pitch for each step of a grid. A rest is null, and "-" holds the note before it.
+    private static func read(_ line: JSON, in entry: JSON, for instrument: Instrument, place: String) throws -> [(beat: Double, length: Double, pitches: [(Int, Drum?)])] {
+        let grid = try number(entry["grid"], 0.25, 0.05...4, "\(place): grid"), from = try number(entry["from"], 0, 0...Song.beats, "\(place): from")
+        guard let line = line.list else { throw Refusal("\(place): line should be a list, such as [\"D4\",\"-\",null,\"F4\"].") }
+        var hits: [(beat: Double, length: Double, pitches: [(Int, Drum?)])] = [], isSounding = false
+        for (index, step) in line.enumerated() {
+            switch step {
+            case .null, .text(""), .text("."), .text("rest"): isSounding = false
+            case .text("-"): if isSounding { hits[hits.count - 1].length += grid }
+            default:
+                hits.append((from + Double(index) * grid, grid, try pitches(step, for: instrument, place: "\(place), step \(index + 1) of line")))
+                isSounding = true
+            }
+        }
+        return hits
     }
 
     private static func number(_ value: JSON?, _ fallback: Double, _ range: ClosedRange<Double>, _ name: String) throws -> Double {
@@ -62,7 +98,7 @@ enum NoteList {
         case "snare", "sd", "38", "40": (38, .snare)
         case "clap", "handclap", "39": (39, .clap)
         case "hat", "hihat", "closedhat", "closedhihat", "hh", "ch", "42", "44": (42, .hat)
-        case "openhat", "openhihat", "oh", "ride", "46", "51": (46, .openHat)
+        case "openhat", "openhihat", "oh", "46": (46, .openHat)
         case "tom", "midtom", "45", "47": (45, .tom)
         case "lowtom", "floortom", "41", "43": (41, .tom)
         case "hightom", "48", "50": (50, .tom)
@@ -73,12 +109,12 @@ enum NoteList {
         }
     }
 
-    /// The shortest list that gives these notes back.
+    /// A short list that gives these notes back.
     static func write(_ notes: [Note], for instrument: Instrument) -> String {
         struct Hit: Hashable { var beat, length, velocity: Double }
         struct Shape: Hashable { var pitches: [String]; var length, velocity: Double }
         var chords: [Hit: [Int]] = [:]
-        for note in notes { chords[Hit(beat: note.beat, length: note.length, velocity: note.velocity), default: []].append(note.pitch) }
+        for note in notes { chords[Hit(beat: note.beat, length: instrument.isKit || instrument.isPercussion ? 0 : note.length, velocity: note.velocity), default: []].append(note.pitch) }
 
         var entries: [Shape: [Double]] = [:]
         for (hit, pitches) in chords {
@@ -90,7 +126,8 @@ enum NoteList {
         }
         return entries.map { ($0, $1.sorted()) }.sorted { ($0.1[0], $0.0.pitches.joined()) < ($1.1[0], $1.0.pitches.joined()) }.map { shape, beats in
             let pitches = shape.pitches.isEmpty ? "" : "\"pitches\":[\(shape.pitches.map { "\"\($0)\"" }.joined(separator: ","))],"
-            return "{\"beats\":[\(beats.map(\.plain).joined(separator: ","))],\(pitches)\"length\":\(shape.length.plain),\"velocity\":\(shape.velocity.plain)}"
+            let length = instrument.isKit || instrument.isPercussion ? "" : "\"length\":\(shape.length.plain),"
+            return "{\"beats\":[\(beats.map(\.plain).joined(separator: ","))],\(pitches)\(length)\"velocity\":\(shape.velocity.plain)}"
         }.joined(separator: ",\n")
     }
 }

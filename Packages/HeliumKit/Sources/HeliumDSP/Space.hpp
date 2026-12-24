@@ -51,10 +51,50 @@ private:
     Filter cut_; float damp_ = 1; Sine wander_; double rate_;
 };
 
+// The wave between two samples can rise above both. This reads it at four times the rate, and turns the sound down for a
+// moment where a converter would run out of room.
+class PeakGuard {
+public:
+    explicit PeakGuard(double rate) : release_(approach(.05, rate)) {
+        for (int phase = 0; phase < kPhases; ++phase) for (int k = 0; k < kTaps; ++k) {
+            const double x = k - (kTaps / 2 - 1) - (phase + 1) / 4.0, window = std::cos(kPi * x / (kTaps + 2));
+            taps_[size_t(phase)][size_t(k)] = float(std::sin(kPi * x) / (kPi * x) * window);
+        }
+        clear();
+    }
+    void render(float *l, float *r, int frames) {
+        for (int i = 0; i < frames; ++i) {
+            const float peak = std::max(left_.write(l[i], taps_), right_.write(r[i], taps_));
+            gain_ = std::min(gain_ + (1 - gain_) * release_, peak > kCeiling ? kCeiling / peak : 1);
+            lowest_[at_] = gain_;
+            const float low = *std::min_element(lowest_.begin(), lowest_.end());
+            sum_ += double(low) - double(recent_[at_]); recent_[at_] = low; at_ = (at_ + 1) % kAhead;
+            const float g = float(sum_ / kAhead); l[i] = left_.read() * g; r[i] = right_.read() * g;
+        }
+    }
+    void clear() { left_ = {}; right_ = {}; lowest_.fill(1); recent_.fill(1); sum_ = kAhead; gain_ = 1; at_ = 0; }
+
+private:
+    static constexpr float kCeiling = .89f;
+    static constexpr int kPhases = 3, kTaps = 24, kAhead = 32;
+    using Taps = std::array<std::array<float, kTaps>, kPhases>;
+    struct Side {
+        std::array<float, 64> past{}; size_t at = 0;
+        float write(float x, const Taps &taps) {
+            past[at = (at + 1) % 64] = x;
+            float peak = std::abs(past[(at + 64 - kTaps / 2) % 64]);
+            for (const auto &phase : taps) { float sum = 0; for (size_t k = 0; k < kTaps; ++k) sum += phase[k] * past[(at + 65 - kTaps + k) % 64]; peak = std::max(peak, std::abs(sum)); }
+            return peak;
+        }
+        float read() const { return past[(at + 64 - kTaps / 2 - (kAhead - 1)) % 64]; }
+    } left_, right_;
+    Taps taps_{}; std::array<float, kAhead> lowest_{}, recent_{}; double sum_ = 0; float release_, gain_ = 1; size_t at_ = 0;
+};
+
 // Holds the mix together and keeps it under full scale. It looks 3 ms ahead, so it acts before a peak and not after.
 class Limiter {
 public:
-    explicit Limiter(double rate) : ahead_(int(rate * .003)), left_(ahead_), right_(ahead_), attack_(approach(.0012, rate)), release_(approach(.14, rate)) {}
+    explicit Limiter(double rate) : ahead_(int(rate * .003)), left_(ahead_), right_(ahead_), attack_(approach(.0012, rate)), release_(approach(.14, rate)), guard_(rate) {}
     void render(float *l, float *r, int frames) {
         for (int i = 0; i < frames; ++i) {
             const float peak = std::max(std::abs(l[i]), std::abs(r[i])), db = 20 * std::log10(std::max(peak, 1e-6f)), over = db - kThreshold;
@@ -63,13 +103,14 @@ public:
             const float g = decibels(cut_ + kMakeUp); left_.write(l[i]); right_.write(r[i]);
             l[i] = soften(left_.read(ahead_) * g); r[i] = soften(right_.read(ahead_) * g);
         }
+        guard_.render(l, r, frames);
     }
-    void clear() { left_.clear(); right_.clear(); cut_ = 0; }
+    void clear() { left_.clear(); right_.clear(); cut_ = 0; guard_.clear(); }
 
 private:
     static constexpr float kThreshold = -9, kKnee = 6, kRatio = 14, kMakeUp = .4f;
     static float soften(float x) { const float a = std::abs(x); return a < .70f ? x : std::copysign(.70f + .13f * std::tanh((a - .70f) / .13f), x); }
-    int ahead_; Delay left_, right_; float attack_, release_, cut_ = 0;
+    int ahead_; Delay left_, right_; float attack_, release_, cut_ = 0; PeakGuard guard_;
 };
 
 }  // namespace helium

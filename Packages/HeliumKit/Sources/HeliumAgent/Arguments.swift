@@ -50,6 +50,19 @@ struct Arguments {
         return found
     }
 
+    /// Numbers from 0 to 1 by name.
+    func amounts<T: CaseIterable & RawRepresentable<String> & Hashable>(_ name: String, _ kind: T.Type) throws -> [T: Double] {
+        guard let value = values[name] else { return [:] }
+        guard case .object(let entries) = value else { throw Refusal("\(name) should be an object such as {\"echo\":0.4}.") }
+        return try entries.reduce(into: [:]) { amounts, entry in
+            guard let found = T.allCases.first(where: { Self.simple($0.rawValue) == Self.simple(entry.key) }) else {
+                throw Refusal("\(name) has no \(entry.key). Choose from: \(T.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            guard let amount = entry.value.number, (0...1).contains(amount) else { throw Refusal("\(entry.key) should be a number from 0 to 1.") }
+            amounts[found] = amount
+        }
+    }
+
     func require<T>(_ name: String, _ value: T?) throws -> T {
         guard let value else { throw Refusal("\(name) is missing.") }
         return value

@@ -111,6 +111,32 @@ struct SongbookTests {
         #expect(book.songs.map(\.lastPathComponent) == ["AC-DC- live.helium"])
         #expect(book.file(for: "..").lastPathComponent == "Song.helium")
     }
+
+    /// People keep these files, so what is in them can't change by accident.
+    @Test func filesSayWhatChanged() throws {
+        let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: book.folder) }
+        var session = Session(title: "Test", tempo: 120)
+        session.add(did: "Everything", [
+            .add(.bass, Track(name: "Bass", instrument: .analogBass, notes: [Note(beat: 0, length: 1, pitch: 38, velocity: 0.5)])),
+            .remove(.lead), .instrument(.bass, .subBass), .timbre(.bass, Timbre(brightness: 0.5)), .write(.bass, [], from: 0, to: 4),
+            .effect(.bass, .drive, 0.5), .level(.bass, -3), .pan(.bass, 0.5), .mute(.bass, true), .tempo(118), .chords([Chord(name: "G", beats: 4)]),
+        ])
+        let file = book.file(for: session.title)
+        try book.save(session, to: file)
+        #expect(try book.open(file) == session)
+        let expected = #"""
+        {"format":1,"session":{"steps":[{"changes":[\#
+        {"add":{"lane":1,"track":{"effects":{},"instrument":"analog bass","mix":{"isMuted":false,"level":0,"pan":0},"name":"Bass",\#
+        "notes":[{"beat":0,"length":1,"pitch":38,"velocity":0.5}],"timbre":{"brightness":0}}}},\#
+        {"remove":{"lane":6}},{"instrument":{"lane":1,"to":"sub bass"}},{"timbre":{"lane":1,"to":{"brightness":0.5}}},\#
+        {"write":{"from":0,"lane":1,"notes":[],"to":4}},{"effect":{"effect":"drive","lane":1,"to":0.5}},\#
+        {"level":{"lane":1,"to":-3}},{"pan":{"lane":1,"to":0.5}},{"mute":{"lane":1,"to":true}},{"tempo":{"to":118}},\#
+        {"chords":{"to":[{"beats":4,"name":"G"}]}}],\#
+        "did":"Everything","id":1,"isOn":true}],"tempo":120,"title":"Test"}}
+        """#
+        #expect(try String(contentsOf: file, encoding: .utf8) == expected)
+    }
 }
 
 struct PitchTests {

@@ -44,7 +44,7 @@ extension Tools {
         lines.append(song.tracks.isEmpty ? "There are no tracks yet." : "Tracks:")
         for lane in Lane.allCases {
             guard let track = song.tracks[lane], only == nil || only == lane else { continue }
-            var parts = [track.instrument.name, "\(track.notes.count) notes"]
+            var parts = [track.instrument.name, count(track.notes)]
             if !track.instrument.isKit, !track.instrument.isPercussion, let low = track.notes.map(\.pitch).min(), let high = track.notes.map(\.pitch).max() {
                 parts.append("\(Pitch.name(low)) to \(Pitch.name(high))")
             }
@@ -55,8 +55,8 @@ extension Tools {
             if track.timbre.brightness != 0 { parts.append("brightness \(track.timbre.brightness.plain)") }
             if let attack = track.timbre.attack { parts.append("attack \(attack.plain)") }
             if let release = track.timbre.release { parts.append("release \(release.plain)") }
-            let effects = Effect.allCases.filter { track.amount(of: $0) > 0 }.map { "\($0.rawValue) \(track.amount(of: $0).plain)" }
-            if !effects.isEmpty { parts.append(effects.joined(separator: ", ")) }
+            let effects = effects(of: track)
+            if !effects.isEmpty { parts.append(effects) }
             lines.append("- \(track.name): \(parts.joined(separator: "; "))")
             if wantsNotes { lines.append("  notes: [\(NoteList.write(track.notes, for: track.instrument))]") }
         }
@@ -80,13 +80,18 @@ extension Tools {
         // The ring in the middle draws one line, so it is kept for the voices that sing one.
         let rings = instrument.lanes + Lane.allCases.filter { $0 != .lead } + [.lead]
         guard let lane = rings.first(where: { song.tracks[$0] == nil }) else {
-            throw Refusal("All 7 rings are taken, by \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
+            throw Refusal("All 7 tracks are in use: \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
         }
         let notes = try NoteList.read(arguments.list("notes") ?? [], for: instrument, repeatEvery: repeatEvery(arguments))
         guard !notes.isEmpty else { throw Refusal("notes is missing. A track without notes can't be heard.") }
 
-        let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", [.add(lane, Track(name: name, instrument: instrument, notes: notes))])
-        return "Step \(step.id): added \(name), \(instrument.name), \(notes.count) notes. \(desk.whenHeard)"
+        var track = Track(name: name, instrument: instrument, notes: notes)
+        track.mix.level = try arguments.number("level", in: levels) ?? 0
+        track.mix.pan = try arguments.number("pan", in: -1...1) ?? 0
+        track.effects = try arguments.amounts("effects", Effect.self)
+        let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", [.add(lane, track)])
+        let effects = effects(of: track)
+        return "Step \(step.id): added \(name), \(instrument.name), \(count(notes))\(effects.isEmpty ? "" : ", with \(effects)"). \(desk.whenHeard)"
     }
 
     @MainActor
@@ -150,7 +155,7 @@ extension Tools {
             player = lane
         } else {
             guard let free = (Instrument.polySynth.lanes + Lane.allCases).first(where: { song.tracks[$0] == nil }) else {
-                throw Refusal("All 7 rings are taken, by \(list(song)). Name the track that should play the chords.")
+                throw Refusal("All 7 tracks are in use: \(list(song)). Name the track that should play the chords.")
             }
             player = free
             changes.append(.add(free, Track(name: "Chords", instrument: .polySynth)))
@@ -161,7 +166,12 @@ extension Tools {
         let step = desk.add(did: try arguments.text("caption") ?? names, changes)
         let others = Lane.allCases.filter { $0 != player }.compactMap { song.tracks[$0] }.filter { !$0.instrument.isKit && !$0.instrument.isPercussion }
         let warning = song.chords == chords || others.isEmpty ? "" : " \(join(others.map(\.name))) still \(others.count == 1 ? "has its" : "have their") old notes, so rewrite what no longer fits."
-        return "Step \(step.id): the chords are \(names). \(desk.whenHeard)\(warning)"
+        let voicings = Set(chords.map(\.name)).count > 8 ? "" : " as " + chords.reduce(into: [String]()) { list, chord in
+            let voicing = "\(chord.name) (\((chord.pitches ?? []).map(Pitch.name).joined(separator: " ")))"
+            if !list.contains(voicing) { list.append(voicing) }
+        }.joined(separator: ", ")
+        let track = desk.session.song.tracks[player]!
+        return "Step \(step.id): \(track.name), \(track.instrument.name), plays the chords\(voicings). \(desk.whenHeard)\(warning)"
     }
 
     @MainActor
@@ -175,13 +185,13 @@ extension Tools {
             guard !notes.isEmpty else { throw Refusal("There are no notes to add.") }
             guard track.notes.count + notes.count <= 512 else { throw Refusal("\(track.name) would have more than 512 notes.") }
             change = .write(lane, notes, from: 0, to: 0)
-            did = "added \(notes.count) notes to \(track.name)"
+            did = "added \(count(notes)) to \(track.name)"
         case "replace":
             guard from < to else { throw Refusal("from should be less than to.") }
             guard notes.allSatisfy({ $0.beat >= from && $0.beat < to }) else { throw Refusal("Some notes start outside beats \(from.plain) to \(to.plain), which is the part you are replacing.") }
             if notes.isEmpty, from == 0, to == Song.beats { throw Refusal("notes is missing. To silence a track, use mix_set with mute, or track_remove.") }
             change = .write(lane, notes, from: from, to: to)
-            did = "\(track.name) has \(notes.count) new notes" + (to - from < Song.beats ? " from beat \(from.plain) to \(to.plain)" : "")
+            did = "\(track.name) has \(count(notes, "new note"))" + (to - from < Song.beats ? " from beat \(from.plain) to \(to.plain)" : "")
         default: throw Refusal("mode should be replace or add.")
         }
         let step = desk.add(did: try arguments.text("caption") ?? "New notes for \(track.name)", [change])
@@ -209,7 +219,7 @@ extension Tools {
         let (lane, track) = try track(arguments, desk)
         let song = desk.session.song
         var changes: [Change] = [], did: [String] = [], caption: String?
-        if let level = try arguments.number("level", in: -40...12) {
+        if let level = try arguments.number("level", in: levels) {
             changes.append(.level(lane, level))
             caption = "\(track.name) is \(level < track.mix.level ? "quieter" : "louder")"
             did.append("\(track.name) went from \(track.mix.level.plain) to \(level.plain) dB")
@@ -271,6 +281,16 @@ extension Tools {
         guard step.isOn != isOn else { return "Step \(step.id), “\(step.did)”, is \(isOn ? "on" : "off") already." }
         desk.setStep(step.id, isOn: isOn)
         return "Step \(step.id), “\(step.did)”, is \(isOn ? "back" : "off"). \(desk.whenHeard)"
+    }
+
+    // MARK: - Saying it
+
+    private static let levels = -40.0...12.0
+
+    private static func count(_ notes: [Note], _ word: String = "note") -> String { "\(notes.count) \(word)\(notes.count == 1 ? "" : "s")" }
+
+    private static func effects(of track: Track) -> String {
+        Effect.allCases.filter { track.amount(of: $0) > 0 }.map { "\($0.rawValue) \(track.amount(of: $0).plain)" }.joined(separator: ", ")
     }
 
     // MARK: - Finding tracks

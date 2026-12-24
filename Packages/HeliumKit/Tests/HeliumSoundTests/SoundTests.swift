@@ -17,6 +17,27 @@ struct SoundTests {
         #expect((-15 ... -9).contains(loudness(sound.left)))
     }
 
+    /// A converter draws a smooth wave through the samples, and the wave can rise above them.
+    @Test func theWaveBetweenTheSamplesStaysUnderFullScale() {
+        var loud = song
+        for lane in Lane.allCases { loud.tracks[lane]?.mix.level = 6 }
+        for sound in [SoundFile.render(Arrangement(always: song), beats: 8), SoundFile.render(Arrangement(always: loud), beats: 8)] {
+            for side in [sound.left, sound.right] {
+                var peak = 0.0
+                for i in 32..<(side.count - 32) where max(abs(side[i]), abs(side[i + 1])) > 0.6 {
+                    for step in 1..<8 {
+                        let at = Double(step) / 8
+                        peak = max(peak, abs((-31...32).reduce(0.0) { sum, k in
+                            let x = Double.pi * (Double(k) - at), window = cos(x / 66)
+                            return sum + Double(side[i + k]) * sin(x) / x * window * window
+                        }))
+                    }
+                }
+                #expect((0.8 ..< 0.95).contains(peak))
+            }
+        }
+    }
+
     private func only(_ lane: Lane, _ change: (inout Track) -> Void = { _ in }) -> Arrangement {
         var only = Song()
         only.tracks[lane] = song.tracks[lane]

@@ -34,6 +34,17 @@ public enum Drum: Int, CaseIterable, Codable, Sendable {
         case .hat, .openHat: -1
         }
     }
+
+    /// How long to draw it, in beats. It always rings for as long as it does.
+    public var length: Double {
+        switch self {
+        case .kick: 0.34
+        case .crash: 0.5
+        case .tom: 0.24
+        case .clap, .snare: 0.16
+        case .openHat, .hat, .rim, .cowbell: 0.12
+        }
+    }
 }
 
 public struct Note: Hashable, Codable, Sendable {
