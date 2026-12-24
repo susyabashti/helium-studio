@@ -121,6 +121,8 @@ public struct Course: Sendable {
         let round = Self.round(at: now)
         if isUnderWay, !isTelling {
             start -= max(since - round, 0)
+            // In the very first round, the needle would write all of the notes once more.
+            if round == 0 { arrangement = Arrangement(always: section.loop) }
             arrival = -.infinity
             layOut(at: round, isEdit: true)
         }

@@ -162,8 +162,12 @@ struct CourseTests {
         _ = course.go(to: 1, at: 16)
         course.setLooping(false, at: 14)
         #expect(course.jump(to: 1, at: 14.5) == 1 && heard(course, 1, 15, 16, 32, 48) == [2, 2, 1, 3, 2])
+        #expect(course.arrangement[.bass].first?.from == -.infinity)
         course.follow(to: 1)
         #expect(course.turn == 1)
+        // In the first round, the needle has written the notes. It doesn't do that again.
+        course = begun(isLooping: true)
+        #expect(course.arrangement[.bass].first?.from == 0 && course.jump(to: 0, at: 6) == 0 && course.arrangement[.bass].first?.from == -.infinity && heard(course, 0, 500) == [1, 1])
         // Something that was changed by hand, in a song that plays on.
         course = begun(isLooping: false)
         var form = form

@@ -28,7 +28,7 @@ final class Studio: Desk {
     /// The last thing that changed, in a few words.
     private(set) var caption = ""
     /// What the stage should show.
-    private(set) var stage = StageInput()
+    private(set) var stage = StageInput() { didSet { hand.hold(stage) } }
     /// Turns the ring by hand, in the window and on the wall.
     let hand = StageHand()
 
@@ -180,7 +180,7 @@ final class Studio: Desk {
     func jump(to beat: Double) {
         guard room == nil, course.isUnderWay else { return }
         if !hasArrived { stage.take += 1 }
-        sound.seek(to: course.jump(to: beat, at: clock.now.beat))
+        seek(to: course.jump(to: beat, at: clock.now.beat))
         apply()
     }
 
@@ -198,6 +198,12 @@ final class Studio: Desk {
         guard let beat = course.go(to: turn, at: isPlaying ? landing : nil) else { return }
         (captions, landing) = ([], beat)
         stage.take += 1
+        seek(to: beat)
+    }
+
+    /// Puts the needle somewhere else. The stage knows before that what it will find there.
+    private func seek(to beat: Double) {
+        stage.arrangement = course.arrangement
         sound.seek(to: beat)
     }
 
@@ -231,10 +237,10 @@ final class Studio: Desk {
 
     private func start(captions: [(beat: Double, text: String?)]) {
         self.captions = [(-Self.countIn, session.title), (0, nil)] + captions
-        stage.isIdle = false
         stage.take += 1
+        stage.isIdle = false
         (room, stage.singer) = (nil, nil)
-        sound.seek(to: -Self.countIn)
+        seek(to: -Self.countIn)
         apply()
         resume()
     }
@@ -259,8 +265,8 @@ final class Studio: Desk {
         pause()
         course.stop()
         captions = []
-        stage.isIdle = true
         stage.take += 1
+        stage.isIdle = true
         (room, stage.singer) = (nil, nil)
         stage.arrangement = course.arrangement                               // the last echo is left alone
         lookAround()
@@ -868,8 +874,8 @@ final class Studio: Desk {
         (past, future, byHand, highestStep, captions) = ([], [], nil, 0, [])
         songs = songbook.songs
         course = Course(form, isLooping: form.isLoop)
-        stage.isIdle = true
         stage.take += 1
+        stage.isIdle = true
         (room, stage.singer) = (nil, nil)
         stage.arrangement = course.arrangement
         lookAround()

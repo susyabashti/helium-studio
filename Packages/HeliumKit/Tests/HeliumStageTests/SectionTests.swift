@@ -108,6 +108,30 @@ struct SectionTests {
         }
     }
 
+    @Test func theNeedleGoesBackToTheStart() {
+        for view in [StageInput.View.ring, .timeline] {
+            var director = StageDirector(), input = StageInput(), course = Course(Self.form)
+            course.begin()
+            (input.arrangement, input.view) = (course.arrangement, view)
+            play(&director, &input, from: 0, to: 8)
+            // Even in the first round, it doesn't have to write everything once more.
+            let start = course.jump(to: 0, at: 8)
+            input.arrangement = course.arrangement
+            play(&director, &input, from: start, to: start + 0.1)
+            #expect(director.frame.glass.count == 7 && director.frame.glass.allSatisfy { $0.alpha > 0.99 })
+            #expect((director.frame.shortNotes + director.frame.longNotes).allSatisfy { $0.written > 60 })
+            // When another song takes the place of this one, its notes still shine as they did, under a needle of their own.
+            play(&director, &input, from: start + 0.1, to: 7.9)
+            input.take += 1
+            play(&director, &input, from: 0, to: 0.2)
+            let notes = director.frame.shortNotes + director.frame.longNotes
+            #expect(Set(notes.map { ($0.late * 16).rounded() }) == (view == .ring ? [0] : [0, 8]))
+            // Nobody hears those on beat 8 any more.
+            let next = notes.filter { $0.late != 0 && abs(($0.position - $0.halfLength + 0.5) * 16 - 8) < 0.01 }
+            #expect(next.isEmpty == (view == .ring) && next.allSatisfy { $0.flash == 0 })
+        }
+    }
+
     @Test func aSongWaitsAtItsStart() {
         for view in [StageInput.View.ring, .timeline] {
             var director = StageDirector(), input = StageInput()

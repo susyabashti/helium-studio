@@ -169,7 +169,7 @@ fragment half4 noteFragment(NoteVertex v [[stage_in]],
     if (u.unroll > .002 && abs(v.s) > .5) discard_fragment();       // a note across the seam is drawn at both ends
     device const StageNote &note = notes[v.instance];
 
-    float age = fract(u.needle - v.s) * u.loop;                     // seconds since this point was under the needle
+    float age = fract(u.needle + note.late - v.s) * u.loop;         // seconds since this point was under the needle
     float written = abs(note.written), seen = 1 - smoothstep(written - .02, written + .02, age);
     if (note.written < 0) seen = 1 - seen;
 

@@ -23,6 +23,8 @@ public struct StageDirector {
     private var page: Double?
     /// Where the needle is, in turns from the middle of the picture.
     private var needle = 0.0, needleLight = Spring(0)
+    /// While an old song is being drawn: how far its needle is from that of the new one, and for how many seconds it has been over.
+    private var past: (late: Float, seconds: Double) = (0, 0)
     private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
     /// Where the picture hangs or last hung, how far it is on its way there, and whether there is a room around it.
     private var place = Corners.full, wall = Spring(0), hasRoom = false
@@ -369,11 +371,11 @@ public struct StageDirector {
             position: Float(middle / Song.beats - 0.5), halfLength: halfLength,
             offset: place.offset, height: height, row: place.height(of: note),
             radius: place.radius(noteLook.radius),
-            flash: wasHeard ? noteLook.flash * velocity * Float(exp(-age * 7.5) * live.value) : 0,
+            flash: wasHeard && age >= past.seconds ? noteLook.flash * velocity * Float(exp(-age * 7.5) * live.value) : 0,
             written: leaf == .before && track.entrance == .written ? -max(written, 1e-3) : written,
             spin: track.turning.map { Float(min($0, 1e4)) } ?? -1,
             cool: noteLook.cool * (0.5 + 0.5 * velocity), hot: noteLook.hot * velocity,
-            strength: 0
+            strength: 0, late: past.late
         )
         // It is played once in every round of the song. The one before and the one after can reach into the picture too.
         let beat = note.beat + ((scenery.start + middle - note.length / 2 - note.beat) / Song.beats).rounded() * Song.beats
@@ -416,7 +418,7 @@ public struct StageDirector {
         let written = track.entrance != .written || timeline.openness(of: track.lane) > 0 ? .infinity : Float(min(track.age, 1e4))
         frame.light.withUnsafeMutableBufferPointer { light in
             for x in 0..<width where cover[x] > 0 {
-                let turns = u.needle + 0.5 - (Float(x) + 0.5) / Float(width), age = (turns - turns.rounded(.down)) * u.loop
+                let turns = u.needle + past.late + 0.5 - (Float(x) + 0.5) / Float(width), age = (turns - turns.rounded(.down)) * u.loop
                 if age > written { continue }
                 let cool = noteLook.cool * (exp(-age * 2.6) + 0.34 * exp(-age * 0.62)), hot = noteLook.hot * 0.8 * exp(-age * 5.5)
                 light[row + x] += SIMD4(look.color * min(2.4, cover[x]) * ((cool + hot) * u.live + u.rest), 0)
@@ -638,6 +640,8 @@ public struct StageDirector {
             old.needle += seconds * old.moment.beatsPerSecond / Song.beats * Double(timeline.flat)
         }
         let scenery = scenery(at: old.moment, needle: old.needle)
+        past = (Float(old.needle - needle), old.seconds)
+        defer { past = (0, 0) }
         for lane in Lane.allCases {
             guard var track = TrackState(lane, in: old.input.arrangement, at: old.moment) else { continue }
             gather(&track, &old.lines, old.input, in: scenery, tempo: old.moment.beatsPerSecond * 60, over: seconds)

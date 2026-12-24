@@ -8,8 +8,13 @@ import simd
 /// How far the picture has been dragged, and where it was pressed. Views that share a hand turn together.
 public final class StageHand: Sendable {
     fileprivate let state = Mutex((drag: SIMD2<Double>.zero, isDragging: false, press: StageInput.Press()))
+    fileprivate let music = Mutex<(arrangement: Arrangement, take: Int, isIdle: Bool)?>(nil)
 
     public init() {}
+
+    /// What plays, without the way through SwiftUI. If the needle got to another place first, there would be one more picture of
+    /// what was there before.
+    public func hold(_ input: StageInput) { music.withLock { $0 = (input.arrangement, input.take, input.isIdle) } }
 }
 
 /// The stage in a window. It draws on a thread of its own, so a busy app never costs it a picture.
@@ -205,16 +210,16 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
     private func draw(_ update: CAMetalDisplayLink.Update) {
         let start = CACurrentMediaTime(), shown = update.targetPresentationTimestamp, texture = update.drawable.texture
         if let last, shown <= last { return }                                 // the other thread was here already
-        let seconds = last.map { shown - $0 } ?? 0
+        let seconds = last.map { shown - $0 } ?? 0, moment = clock(shown)     // the clock first, so that the music is never older
         var input = input.withLock { $0 }
         (input.drag, input.isDragging, input.press) = hand.state.withLock { $0 }
+        if let music = hand.music.withLock({ $0 }) { (input.arrangement, input.take, input.isIdle) = music }
         // The first picture is in the look that was chosen, and not in another one that gives way to it. The others get ready meanwhile, one by one.
         look = renderer.look(for: input.look) ?? look
         guard let look else { return }
         input.look = look
         _ = Look.allCases.first { renderer.look(for: $0) == nil }
         last = shown
-        let moment = clock(shown)
         director.update(input, clock: moment, seconds: seconds, size: [Double(texture.width), Double(texture.height)])
         renderer.draw(director.frame, to: texture, presenting: update.drawable)
         pace.add(interval: seconds, processor: CACurrentMediaTime() - start, graphics: renderer.lastGPUTime, beat: moment.beat)

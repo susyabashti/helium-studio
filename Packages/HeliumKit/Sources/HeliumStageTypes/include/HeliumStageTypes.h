@@ -63,6 +63,7 @@ typedef struct {
     float spin;                             // seconds since it became an organ, or -1
     float cool, hot;                        // how it glows after the needle, and how white it gets under it
     float strength;
+    float late;                             // how far its own needle is from the one there is now, in turns
 } StageNote;
 
 /// One line of light, for a melody or a voice.

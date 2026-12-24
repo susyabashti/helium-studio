@@ -124,7 +124,8 @@ private struct Ruler: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onTapGesture { place in jump(min(max(place.x / width, 0), 0.999) * Song.beats) }
+        // The needle only plays what begins after it. So it goes to the start of the beat, or the first notes would be missing.
+        .onTapGesture { place in jump((min(max(place.x / width, 0), 0.999) * Song.beats).rounded(.down)) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Chords")
     }
