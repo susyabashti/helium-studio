@@ -161,11 +161,11 @@ void speak(Loop &loop, const HeliumArrangement &a, double rate) {
 
 // How loud it is where it is loud, on both sides together. High tones count for more, as they do to the ear: a whisper is
 // nothing else, and would come out far too loud.
-float loudness(const Loop &loop, double rate) {
-    std::vector<float> parts; const auto size = size_t(rate * .05), count = loop.left.size();
+float loudness(const float *left, const float *right, size_t count, double rate) {
+    std::vector<float> parts; const auto size = size_t(rate * .05);
     std::array<Biquad, 2> ear; for (auto &f : ear) f.highShelf(1700, 6, rate);
     for (size_t i = 0; i + size <= count; i += size) {
-        float sum = 0; for (size_t k = i; k < i + size; ++k) { const float l = ear[0].run(loop.left[k]), r = ear[1].run(loop.right[k]); sum += l * l + r * r; }
+        float sum = 0; for (size_t k = i; k < i + size; ++k) { const float l = ear[0].run(left[k]), r = ear[1].run(right[k]); sum += l * l + r * r; }
         parts.push_back(sum / float(2 * size));
     }
     if (parts.empty()) return 0;
@@ -176,7 +176,7 @@ float loudness(const Loop &loop, double rate) {
 
 // Sits in the mix like a finished recording: always about as loud, clear, and without sudden peaks.
 void finish(Loop &loop, double rate) {
-    const float is = loudness(loop, rate), gain = is > 0 ? std::min(kLoudness / is, decibels(40)) : 0; const size_t count = loop.left.size();
+    const size_t count = loop.left.size(); const float is = loudness(loop.left.data(), loop.right.data(), count, rate), gain = is > 0 ? std::min(kLoudness / is, decibels(40)) : 0;
     std::array<Biquad, 2> mud, air; for (auto &f : mud) f.peak(260, .9, -2.5, rate); for (auto &f : air) f.highShelf(5200, 3, rate);
     const float up = approach(.004, rate), down = approach(.11, rate), start = 1.2f * kLoudness; float power = 0; const size_t before = std::min(count, size_t(rate * .4));
     for (size_t n = 0; n < count + before; ++n) {                                          // it comes in from the end of the loop, as it will when it plays
@@ -196,4 +196,7 @@ HeliumSound *helium_sing(const HeliumTake *take, const HeliumArrangement *arrang
     if (arrangement->chords) speak(loop, *arrangement, take->rate);
     finish(loop, take->rate);
     return new HeliumSound{ std::make_shared<const Samples>(Samples{ std::move(loop.left), std::move(loop.right) }) };
+}
+float helium_sound_gain(const float *left, const float *right, int32_t frames, double rate) {
+    const float is = loudness(left, right, size_t(frames), rate); return is > 0 ? std::min(kLoudness / is, decibels(40)) : 1;
 }

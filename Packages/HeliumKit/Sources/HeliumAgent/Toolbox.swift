@@ -139,10 +139,8 @@ extension Tools {
         if let lane = lane(called: name, in: song) {
             throw Refusal("There is a track called \(song.tracks[lane]!.name) already. Change it with notes_write or track_update, or choose another name.")
         }
-        // The ring in the middle draws one line, so it is kept for the voices that sing one.
-        let rings = instrument.lanes + Lane.played.filter { $0 != .lead } + [.lead]
-        guard let lane = rings.first(where: { song.tracks[$0] == nil }) else {
-            throw Refusal("All 7 tracks for instruments are in use: \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
+        guard let lane = song.freeLane(for: instrument) else {
+            throw Refusal("All \(Lane.count) tracks are in use: \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
         }
         let notes = try NoteList.read(arguments.list("notes") ?? [], for: instrument, repeatEvery: repeatEvery(arguments))
         guard !notes.isEmpty else { throw Refusal("notes is missing. A track without notes can't be heard.") }
@@ -217,8 +215,8 @@ extension Tools {
         } else if let lane = lane(called: "Chords", in: song) {
             player = lane
         } else {
-            guard let free = (Instrument.polySynth.lanes + Lane.played).first(where: { song.tracks[$0] == nil }) else {
-                throw Refusal("All 7 tracks for instruments are in use: \(list(song)). Name the track that should play the chords.")
+            guard let free = song.freeLane(for: .polySynth) else {
+                throw Refusal("All \(Lane.count) tracks are in use: \(list(song)). Name the track that should play the chords.")
             }
             player = free
             changes.append(.add(free, Track(name: "Chords", instrument: .polySynth)))

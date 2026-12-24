@@ -130,7 +130,6 @@ struct ToolTests {
         refuse("effect_set", #"{"track":"keys","effect":"echo","amount":0.4}"#, "There is no track called keys. The tracks are Drums, Bass, Chords, Piano, Tambourine, Arpeggiator and Lead.")
         refuse("effect_set", #"{"track":"piano","effect":"leslie","amount":0.4}"#, "Choose from: reverb, echo")
         refuse("effect_set", #"{"track":"piano","effect":"echo","amount":4}"#, "from 0 to 1")
-        refuse("track_add", #"{"name":"Strings","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#, "All 7 tracks for instruments are in use: Drums")
         refuse("track_add", #"{"name":"Bass","instrument":"sub bass","notes":[]}"#, "already")
         refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D2"],"beats":[16]}]}"#, "up to, but not including, 16")
         refuse("notes_write", #"{"track":"Bass","notes":[{"pitches":["D"],"beats":[0]}]}"#, "with its octave")
@@ -208,10 +207,22 @@ struct ToolTests {
     }
 
     @Test func newInstrumentsFindARing() {
-        for (name, instrument, lane) in [("Pad", "warm pad", Lane.chords), ("Keys", "electric piano", .piano), ("Strings", "strings", .arpeggiator), ("Deep", "sub bass", .bass), ("Bells", "bell", .drums), ("Voice", "soft lead", .lead), ("Shaker", "shaker", .tambourine)] {
+        for (name, instrument, lane) in [("Pad", "warm pad", Lane.chords), ("Keys", "electric piano", .piano), ("Strings", "strings", .arpeggiator), ("Deep", "sub bass", .bass), ("Bells", "bell", Lane.arpeggiator.relatives[1]), ("Voice", "soft lead", .lead), ("Shaker", "shaker", .tambourine), ("Pad 2", "warm pad", Lane.chords.relatives[1])] {
             _ = succeed("track_add", #"{"name":"\#(name)","instrument":"\#(instrument)","notes":[{"pitches":["C4"],"beats":[0]}]}"#)
             #expect(desk.session.song.tracks[lane]?.name == name)
         }
+    }
+
+    @Test func thereIsRoomFor24Tracks() {
+        for number in 1...24 {
+            _ = succeed("track_add", #"{"name":"Strings \#(number)","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#)
+            #expect(desk.session.song.tracks.count == number)
+        }
+        refuse("track_add", #"{"name":"One more","instrument":"strings","notes":[{"pitches":["A4"],"beats":[0]}]}"#, "All 24 tracks are in use: Strings")
+        refuse("chords_set", #"{"chords":[{"name":"Dm7","beats":4}]}"#, "Name the track that should play the chords")
+        _ = succeed("track_remove", #"{"track":"strings 7"}"#)
+        _ = succeed("chords_set", #"{"chords":[{"name":"Dm7","beats":4}]}"#)
+        #expect(desk.session.song.tracks.count == 24)
     }
 
     @Test func everyToolHasASchemaThatIsValidJSON() async throws {

@@ -57,7 +57,7 @@ extension HeliumPatch {
 
         case .softLead: self.init(HeliumVoiceLead, attack: 0.014, release: 0.035, resonance: 1.175)
         case .brightLead: self.init(HeliumVoiceLead, gain: 0.8, attack: 0.008, release: 0.03, tone: 2.4, resonance: 1.3, spread: 2.4)
-        case .vocals: self.init(HeliumVoiceLead)                              // it has no notes of its own
+        case .vocals, .audio: self.init(HeliumVoiceLead)                      // they have no notes of their own
         }
     }
 

@@ -55,20 +55,24 @@ public final class SoundEngine {
         apply()
     }
 
-    private func apply() { synth.setArrangement(arrangement, sound: booth.sound(for:), insert: rack.insert(for:)) }
+    private func apply() {
+        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:))
+        booth.tidy()
+    }
 
-    // MARK: - Recorded voices
+    // MARK: - Recorded voices and sound files
 
-    /// All of the recordings that can be heard from now on. The booth forgets any others.
-    public func keep(_ takes: [Take]) { booth.keep(takes) }
+    /// All of the recordings and files that can be heard from now on. The booth forgets any others.
+    public func keep(_ takes: [Take], _ audio: [Audio]) { booth.keep(takes, audio) }
 
     /// One more, which was recorded just now. `clean` is the same without the music.
     public func keep(_ take: Take, samples: [Float], clean: [Float]?) { booth.keep(take, samples: samples, clean: clean) }
 
-    /// Returns once every voice in an arrangement can be heard without a gap.
-    public func prepare(_ arrangement: Arrangement) async {
-        for recipe in arrangement.parts.flatMap({ arrangement.recipes(for: $0) }).compactMap(\.recipe) { await booth.prepare(recipe) }
-    }
+    /// One more file, before the song has it.
+    public func keep(_ file: Audio) { booth.keep(file) }
+
+    /// Returns once every voice and file in an arrangement can be heard without a gap.
+    public func prepare(_ arrangement: Arrangement) async { await booth.prepare(arrangement) }
 
     /// Whether the person hears the music without anybody else hearing it, such as a microphone.
     public var isPrivate: Bool {

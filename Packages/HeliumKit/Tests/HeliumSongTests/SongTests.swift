@@ -12,7 +12,7 @@ struct ArrangementTests {
         #expect(session.tracks(at: 15.9)[.chords]?.instrument == .polySynth)
         #expect(session.tracks(at: 16)[.chords]?.instrument == .organ)
         #expect(session.tracks(at: 200) == full.tracks)
-        #expect(session.tracks(at: 200).count == Lane.played.count)
+        #expect(session.tracks(at: 200).count == Lane.band.count)
     }
 
     @Test func tracksThatStayTheSameAreLeftAlone() {

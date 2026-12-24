@@ -1,4 +1,5 @@
-/// What is heard: the tracks, the speed and the chords.
+/// What is heard once round the loop: the tracks, the speed and the chords. A song with several sections has one of these
+/// for each; see `SongForm`.
 ///
 /// Nobody edits a song in place. It is the result of applying a session's steps one after another.
 public struct Song: Hashable, Sendable {
@@ -15,6 +16,13 @@ public struct Song: Hashable, Sendable {
 
     public init() {}
 
+    /// The same tracks with nothing to play.
+    var silent: Song {
+        var song = self
+        (song.chords, song.tracks) = ([], tracks.mapValues(\.silent))
+        return song
+    }
+
     /// Changes to a track that isn't there do nothing, so any step can be left out.
     public mutating func apply(_ change: Change) {
         switch change {
@@ -25,19 +33,34 @@ public struct Song: Hashable, Sendable {
         case .write(let lane, let notes, let from, let to):
             tracks[lane]?.notes.removeAll { $0.beat >= from && $0.beat < to }
             tracks[lane]?.notes += notes
+            wake(lane)
         case .effect(let lane, let effect, let amount): tracks[lane]?.effects[effect] = amount
         case .level(let lane, let level): tracks[lane]?.mix.level = level
         case .pan(let lane, let pan): tracks[lane]?.mix.pan = pan
         case .mute(let lane, let isMuted): tracks[lane]?.mix.isMuted = isMuted
         case .tempo(let tempo): self.tempo = tempo
         case .chords(let chords): self.chords = chords
-        case .vocal(let lane, let vocal): if tracks[lane]?.vocal != nil { tracks[lane]?.vocal = vocal }
+        case .vocal(let lane, let vocal):
+            if tracks[lane]?.instrument == .vocals { tracks[lane]?.vocal = vocal }
+            wake(lane)
         case .plugIns(let lane, let plugIns): tracks[lane]?.plugIns = plugIns
+        case .clip(let lane, let clip):
+            if tracks[lane]?.instrument == .audio { tracks[lane]?.clip = clip }
+            wake(lane)
+        case .rest(let lane, let isResting): tracks[lane]?.isResting = isResting
+        case .within(_, let change): apply(change)
+        case .addSection, .renameSection, .removeSection, .order: break
         }
     }
+
+    /// Whoever gives a track something to play wants to hear it.
+    private mutating func wake(_ lane: Lane) { tracks[lane]?.isResting = false }
 }
 
 /// The smallest things that can happen to a song.
+///
+/// How a track sounds is the same in all of its sections. What it plays, and the chords, are about one of them: the first,
+/// unless the change says `within` which.
 public enum Change: Hashable, Codable, Sendable {
     case add(Lane, Track)
     case remove(Lane)
@@ -54,14 +77,49 @@ public enum Change: Hashable, Codable, Sendable {
     /// Another recording, or another voice for the one there is.
     case vocal(Lane, Vocal)
     case plugIns(Lane, [PlugIn])
+    /// Another part of a sound file, or another one.
+    case clip(Lane, Clip)
+    /// Leaves a track out of a section, or lets it in again. It keeps what it has to play.
+    case rest(Lane, Bool)
+    /// The same change, in this section only.
+    indirect case within(SongForm.Section.ID, Change)
+    /// One more section, at the end of the order. It starts as a copy of another one, or with nothing to play.
+    case addSection(SongForm.Section.ID, name: String, like: SongForm.Section.ID?)
+    case renameSection(SongForm.Section.ID, String)
+    case removeSection(SongForm.Section.ID)
+    case order([SongForm.Turn])
 
-    /// The track it is about. The chords and the tempo belong to the whole song.
+    /// The track it is about. The chords, the tempo and the sections belong to the whole song.
     public var lane: Lane? {
         switch self {
         case .add(let lane, _), .remove(let lane), .instrument(let lane, _), .timbre(let lane, _), .write(let lane, _, _, _),
-             .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _), .vocal(let lane, _), .plugIns(let lane, _): lane
-        case .tempo, .chords: nil
+             .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _), .vocal(let lane, _), .plugIns(let lane, _),
+             .clip(let lane, _), .rest(let lane, _): lane
+        case .within(_, let change): change.lane
+        case .tempo, .chords, .addSection, .renameSection, .removeSection, .order: nil
         }
+    }
+
+    /// The section it is about. Nil if it is about all of them.
+    public var section: SongForm.Section.ID? {
+        switch self {
+        case .within(let id, _), .addSection(let id, _, _), .renameSection(let id, _), .removeSection(let id): id
+        default: isForOneSection ? SongForm.first : nil
+        }
+    }
+
+    /// It is about what is played, and every section has its own.
+    var isForOneSection: Bool {
+        switch self {
+        case .add, .write, .chords, .vocal, .clip, .rest, .within: true
+        default: false
+        }
+    }
+
+    /// The same change in another section. One that is about the whole song stays as it is.
+    public func within(_ id: SongForm.Section.ID) -> Change {
+        if case .within = self { return self }
+        return isForOneSection && id != SongForm.first ? .within(id, self) : self
     }
 
     /// The other change makes no difference once this one is made after it.
@@ -69,10 +127,12 @@ public enum Change: Hashable, Codable, Sendable {
         switch (self, other) {
         case (.level(let a, _), .level(let b, _)), (.pan(let a, _), .pan(let b, _)), (.mute(let a, _), .mute(let b, _)),
              (.instrument(let a, _), .instrument(let b, _)), (.timbre(let a, _), .timbre(let b, _)),
-             (.vocal(let a, _), .vocal(let b, _)), (.plugIns(let a, _), .plugIns(let b, _)): a == b
+             (.vocal(let a, _), .vocal(let b, _)), (.plugIns(let a, _), .plugIns(let b, _)), (.clip(let a, _), .clip(let b, _)), (.rest(let a, _), .rest(let b, _)): a == b
         case (.effect(let a, let x, _), .effect(let b, let y, _)): a == b && x == y
         case (.write(let a, _, let from, let to), .write(let b, _, let first, let end)): a == b && first <= from && to <= end
-        case (.tempo, .tempo), (.chords, .chords): true
+        case (.within(let a, let change), .within(let b, let other)): a == b && change.isLike(other)
+        case (.renameSection(let a, _), .renameSection(let b, _)): a == b
+        case (.tempo, .tempo), (.chords, .chords), (.order, .order): true
         default: false
         }
     }
@@ -91,4 +151,11 @@ public enum Change: Hashable, Codable, Sendable {
     private enum ChordsCodingKeys: String, CodingKey { case _0 = "to" }
     private enum VocalCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
     private enum PlugInsCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum ClipCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum RestCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum WithinCodingKeys: String, CodingKey { case _0 = "section", _1 = "change" }
+    private enum AddSectionCodingKeys: String, CodingKey { case _0 = "section", name, like }
+    private enum RenameSectionCodingKeys: String, CodingKey { case _0 = "section", _1 = "to" }
+    private enum RemoveSectionCodingKeys: String, CodingKey { case _0 = "section" }
+    private enum OrderCodingKeys: String, CodingKey { case _0 = "to" }
 }

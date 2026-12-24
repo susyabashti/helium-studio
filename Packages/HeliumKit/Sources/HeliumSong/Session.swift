@@ -8,13 +8,15 @@ public struct Session: Hashable, Codable, Sendable {
     public var hum: Hum?
     /// Every voice that was recorded for the song.
     public private(set) var takes: [Take] = []
+    /// Every sound file that was added to it.
+    public private(set) var audio: [Audio] = []
 
     public init(title: String, tempo: Double = Song.defaultTempo) {
         self.title = title
         self.tempo = tempo
     }
 
-    private enum CodingKeys: CodingKey { case title, tempo, steps, hum, takes }
+    private enum CodingKeys: CodingKey { case title, tempo, steps, hum, takes, audio }
 
     /// Songs from before there were recordings say nothing about them.
     public init(from decoder: any Decoder) throws {
@@ -24,6 +26,7 @@ public struct Session: Hashable, Codable, Sendable {
         steps = try values.decode([Step].self, forKey: .steps)
         hum = try values.decodeIfPresent(Hum.self, forKey: .hum)
         takes = try values.decodeIfPresent([Take].self, forKey: .takes) ?? []
+        audio = try values.decodeIfPresent([Audio].self, forKey: .audio) ?? []
     }
 
     /// And songs without them still say nothing.
@@ -34,41 +37,58 @@ public struct Session: Hashable, Codable, Sendable {
         try values.encode(steps, forKey: .steps)
         try values.encodeIfPresent(hum, forKey: .hum)
         if !takes.isEmpty { try values.encode(takes, forKey: .takes) }
+        if !audio.isEmpty { try values.encode(audio, forKey: .audio) }
     }
 
     /// Keeps a recording, so that steps can use it.
     public mutating func keep(_ take: Take) { takes.append(take) }
 
-    /// The recordings that a step uses, even one that is off.
-    public var usedTakes: [Take] {
-        let used = Set(steps.flatMap(\.changes).compactMap { change -> Take.ID? in
+    /// Keeps what there is to know about a sound file. The same file is only here once.
+    public mutating func keep(_ file: Audio) {
+        if let index = audio.firstIndex(where: { $0.id == file.id }) { audio[index] = file } else { audio.append(file) }
+    }
+
+    /// The same session without the recordings and sound files that no step uses, not even one that is off.
+    public var tidy: Session {
+        var session = self
+        let changes = steps.flatMap(\.changes).map { if case .within(_, let change) = $0 { change } else { $0 } }
+        let takes = Set(changes.compactMap { change -> Take.ID? in
             switch change {
             case .add(_, let track): track.vocal?.take
             case .vocal(_, let vocal): vocal.take
             default: nil
             }
         })
-        return takes.filter { used.contains($0.id) }
-    }
-
-    /// The same session without the recordings that nothing uses any more.
-    public var tidy: Session {
-        var session = self
-        session.takes = usedTakes
+        let files = Set(changes.compactMap { change -> Audio.ID? in
+            switch change {
+            case .add(_, let track): track.clip?.audio
+            case .clip(_, let clip): clip.audio
+            default: nil
+            }
+        })
+        session.takes.removeAll { !takes.contains($0.id) }
+        session.audio.removeAll { !files.contains($0.id) }
         return session
     }
 
-    public var song: Song { song(after: steps.count) }
+    /// All that the steps come to.
+    public var form: SongForm { form(after: steps.count) }
 
-    /// The song as it was after the first `count` steps.
-    public func song(after count: Int) -> Song {
-        var song = Song()
-        song.tempo = tempo
+    /// The same as it was after the first `count` steps.
+    public func form(after count: Int) -> SongForm {
+        var form = SongForm(tempo: tempo)
         for step in steps.prefix(count) where step.isOn {
-            for change in step.changes { song.apply(change) }
+            for change in step.changes { form.apply(change) }
         }
-        return song
+        return form
     }
+
+    /// The first section, which is all there is to a song that is a single loop.
+    public var song: Song { form.sections[0].loop }
+    public func song(after count: Int) -> Song { form(after: count).sections[0].loop }
+
+    /// The number of the next section. Those of sections that are gone are not used again, because a step may still bring them back.
+    public var nextSection: SongForm.Section.ID { (steps.flatMap(\.changes).compactMap(\.section).max() ?? SongForm.first) + 1 }
 
     /// The new step gets the next number. `highest` is one that was used before, by a step that is gone.
     @discardableResult

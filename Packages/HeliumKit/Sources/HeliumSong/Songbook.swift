@@ -39,14 +39,23 @@ public struct Songbook: Sendable {
     }
 
     private struct File: Codable {
-        /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins.
+        /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins, and 3 has
+        /// sections, sound files or more than eight tracks.
         var format = 1
         var session: Session
 
         init(_ session: Session) {
             self.session = session.tidy
-            let hasPlugIns = session.steps.contains { $0.changes.contains { if case .plugIns = $0 { true } else { false } } }
-            if hasPlugIns || !self.session.takes.isEmpty { format = 2 }
+            if !self.session.takes.isEmpty { format = 2 }
+            for change in session.steps.lazy.flatMap(\.changes) {
+                switch change {
+                case .within, .addSection, .renameSection, .removeSection, .order, .clip, .rest: format = 3
+                case .plugIns: format = max(format, 2)
+                default: break
+                }
+                if case .add(_, let track) = change, track.clip != nil { format = 3 }
+                if let lane = change.lane, lane != lane.family { format = 3 }
+            }
         }
     }
 

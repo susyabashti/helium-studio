@@ -13,14 +13,9 @@
 extern "C" {
 #endif
 
-#define HELIUM_LANE_COUNT 8
+// A lane is one track. They have the numbers of `Lane` in HeliumSong.
+#define HELIUM_LANE_COUNT 24
 #define HELIUM_LOOP_BEATS 16
-
-// The order matches `Lane` in HeliumSong, outermost ring first.
-typedef enum {
-    HeliumLaneDrums, HeliumLaneBass, HeliumLaneChords, HeliumLanePiano,
-    HeliumLaneTambourine, HeliumLaneArpeggiator, HeliumLaneLead, HeliumLaneVocals,
-} HeliumLane;
 
 typedef enum {
     HeliumVoiceKit, HeliumVoiceTambourine, HeliumVoiceShaker, HeliumVoiceBass, HeliumVoiceSynth,
@@ -62,7 +57,7 @@ typedef struct {
     float ratio, depth, ring;                  // bells: the pitch and strength of what bends them, and how long they sound at least
 } HeliumPatch;
 
-// A recording that is ready to play: one time round the loop, at the speed the song has.
+// A recording that is ready to play, at the speed the song has.
 typedef struct HeliumSound HeliumSound;
 
 // Something made by others that a track goes through, such as an Audio Unit. `render` changes the samples in place, on
@@ -85,6 +80,10 @@ typedef struct {
     const HeliumNote *notes;
     int32_t noteCount;
     const HeliumSound *sound;                  // plays along with the notes, or null
+    double soundBeats;                         // how long it is
+    double soundStart;                         // at this beat of the song, `soundPassed` beats of it are over
+    double soundPassed;                        // below 0 there is a pause before it begins
+    double soundPeriod;                        // after so many beats it is back there. 0 if it never is
     const HeliumInsert *insert;                // or null
     int32_t ahead;                             // how many frames the insert is behind, so the track plays that much earlier
 } HeliumPart;
@@ -168,6 +167,9 @@ typedef struct {
 } HeliumArrangement;
 
 HeliumSound *helium_sing(const HeliumTake *take, const HeliumArrangement *arrangement);
+
+// What makes any other sound as loud as a voice that was sung this way.
+float helium_sound_gain(const float *left, const float *right, int32_t frames, double sampleRate);
 
 #ifdef __cplusplus
 }

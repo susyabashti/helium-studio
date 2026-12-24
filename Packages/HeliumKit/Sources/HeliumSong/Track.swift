@@ -1,15 +1,5 @@
 import Foundation
 
-/// The rings of the stage, outermost first. Each one holds a single track.
-public enum Lane: Int, CaseIterable, Codable, Sendable {
-    case drums, bass, chords, piano, tambourine, arpeggiator, lead
-    /// Kept free for somebody who sings.
-    case vocals
-
-    /// The ones that instruments can have.
-    public static let played = allCases.filter { $0 != .vocals }
-}
-
 /// The sounds of a drum kit.
 public enum Drum: Int, CaseIterable, Codable, Sendable {
     case kick = 1, clap, openHat, snare, hat, rim, tom, cowbell, crash
@@ -92,6 +82,10 @@ public struct Track: Hashable, Codable, Sendable {
     public var plugIns: [PlugIn] = []
     /// The recording it plays, if it is somebody's voice.
     public var vocal: Vocal?
+    /// What it plays of a sound file, if it does.
+    public var clip: Clip?
+    /// It is left out for now, but keeps what it has to play.
+    public var isResting = false
 
     public init(name: String, instrument: Instrument, notes: [Note] = []) {
         self.name = name
@@ -104,9 +98,14 @@ public struct Track: Hashable, Codable, Sendable {
         self.vocal = vocal
     }
 
-    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal }
+    public init(name: String, _ clip: Clip) {
+        self.init(name: name, instrument: .audio)
+        self.clip = clip
+    }
 
-    /// Songs from before there were plug-ins say nothing about them.
+    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal, clip, isResting }
+
+    /// Songs from before there were plug-ins say nothing about them, and the same goes for what came later.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         name = try values.decode(String.self, forKey: .name)
@@ -117,6 +116,8 @@ public struct Track: Hashable, Codable, Sendable {
         effects = try values.decode([Effect: Double].self, forKey: .effects)
         plugIns = try values.decodeIfPresent([PlugIn].self, forKey: .plugIns) ?? []
         vocal = try values.decodeIfPresent(Vocal.self, forKey: .vocal)
+        clip = try values.decodeIfPresent(Clip.self, forKey: .clip)
+        isResting = try values.decodeIfPresent(Bool.self, forKey: .isResting) ?? false
     }
 
     /// And songs without them still say nothing.
@@ -130,6 +131,28 @@ public struct Track: Hashable, Codable, Sendable {
         try values.encode(effects, forKey: .effects)
         if !plugIns.isEmpty { try values.encode(plugIns, forKey: .plugIns) }
         try values.encodeIfPresent(vocal, forKey: .vocal)
+        try values.encodeIfPresent(clip, forKey: .clip)
+        if isResting { try values.encode(isResting, forKey: .isResting) }
+    }
+
+    /// It has something to play, even if it rests.
+    public var hasContent: Bool { !notes.isEmpty || vocal != nil || clip != nil }
+    /// It has something to play, and does.
+    public var isPlaying: Bool { hasContent && !isResting }
+
+    /// The same track with nothing to play.
+    public var silent: Track {
+        var track = self
+        (track.notes, track.vocal, track.clip, track.isResting) = ([], nil, nil, false)
+        return track
+    }
+
+    /// What there is to hear of it: nothing, while it rests.
+    var heard: Track {
+        guard isResting else { return self }
+        var track = silent
+        track.isResting = true
+        return track
     }
 
     /// How much of an effect is heard, from 0 to 1.

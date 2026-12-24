@@ -356,7 +356,7 @@ case "voices":
         song.tracks[.vocals] = Track(name: "Vocals", Vocal(take: "lab", voice: voice))
         let mixed = timed(voice.rawValue) { SoundFile.render(Arrangement(always: song), beats: Song.beats, takes: [take]) }
         try SoundFile.write(mixed, to: folder.appending(path: "\(voice.rawValue)-with-music.wav"))
-        for lane in Lane.played { song.tracks[lane] = nil }
+        for lane in Lane.band { song.tracks[lane] = nil }
         try SoundFile.write(SoundFile.render(Arrangement(always: song), beats: Song.beats, takes: [take]), to: folder.appending(path: "\(voice.rawValue).wav"))
     }
 

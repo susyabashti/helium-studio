@@ -1,0 +1,218 @@
+import Foundation
+
+/// A sound file that somebody added to a song, such as a voice that an agent found. The song only knows what it is about.
+/// The file itself is on a shelf next to the songs, because it can be large.
+public struct Audio: Identifiable, Codable, Sendable {
+    /// Follows from what is in the file, so the same file is kept once, however often it is added.
+    public var id: String
+    public var name: String
+    /// What the name of the file ends with, such as wav.
+    public var kind: String
+    /// How long it is.
+    public var seconds: Double
+    /// Beats per minute, if anybody knows.
+    public var tempo: Double?
+    /// Where a bar begins, in seconds. The others follow from that and the tempo.
+    public var bar: Double?
+    /// The key it seems to be in, such as A minor.
+    public var key: String?
+    /// How loud it is at every moment, `loudnessRate` times a second. 0 is silence, and 255 the loudest there is.
+    public var loudness: Data
+    /// In decibels: how much it has to be turned up to be as loud as everything else.
+    public var gain: Double
+    /// Where it comes from: a link, or the name of the file it was.
+    public var source: String?
+    /// Who made it and what they allow, in the words of whoever added it.
+    public var credit: String?
+    /// The file itself. Only a copy of a song that goes somewhere else has it.
+    public var file: Data?
+
+    public static let loudnessRate = 40.0
+    /// Anything below this is silence to a listener.
+    static let quiet: UInt8 = 45
+
+    public init(id: String, name: String, kind: String, seconds: Double, tempo: Double? = nil, bar: Double? = nil, key: String? = nil, loudness: Data = Data(), gain: Double = 0, source: String? = nil, credit: String? = nil) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.seconds = seconds
+        self.tempo = tempo
+        self.bar = bar
+        self.key = key
+        self.loudness = loudness
+        self.gain = gain
+        self.source = source
+        self.credit = credit
+    }
+
+    /// How loud it is at a moment, from 0 to 1.
+    public func loudness(at second: Double) -> Double {
+        let place = second * Self.loudnessRate, index = Int(place.rounded(.down))
+        guard second >= 0, index < loudness.count else { return 0 }
+        let here = Double(loudness[loudness.startIndex + index]), next = index + 1 < loudness.count ? Double(loudness[loudness.startIndex + index + 1]) : 0
+        return (here + (next - here) * (place - Double(index))) / 255
+    }
+
+    /// The stretches with something to hear in them, in seconds. Somebody who takes a breath hasn't stopped.
+    public var sounding: [ClosedRange<Double>] {
+        var stretches: [ClosedRange<Double>] = []
+        for (index, level) in loudness.enumerated() where level >= Self.quiet {
+            let from = Double(index) / Self.loudnessRate, to = min(Double(index + 1) / Self.loudnessRate, seconds)
+            guard from < to else { continue }
+            if let last = stretches.last, from - last.upperBound < 0.8 { stretches[stretches.count - 1] = last.lowerBound...to } else { stretches.append(from...to) }
+        }
+        return stretches.count > 1 ? stretches.filter { $0.upperBound - $0.lowerBound > 0.05 } : stretches
+    }
+}
+
+// MARK: - What its name says
+
+extension Audio {
+    /// Many files say how fast they are, such as “Vocals 124 BPM Am.wav”.
+    public static func tempo(in name: String) -> Double? {
+        let found = name.firstMatch(of: /(\d{2,3}(?:[.,]\d{1,3})?)[\s_-]*bpm/.ignoresCase()) ?? name.firstMatch(of: /bpm[\s_-]*(\d{2,3}(?:[.,]\d{1,3})?)/.ignoresCase())
+        return found.flatMap { Double($0.1.replacing(",", with: ".")) }.flatMap { Song.tempos.contains($0) ? $0 : nil }
+    }
+
+    /// And some say what key they are in. The last word of “Who I Am” is no key.
+    public static func key(in name: String) -> String? {
+        for found in name.matches(of: /(?:^|[^A-Za-z0-9#♯♭])([A-G])([#♯b♭]?)[\s_-]?(minor|major|min|maj|m)(?![A-Za-z])/) {
+            if found.1 == "A", found.3 == "m", name[..<found.1.startIndex].last(where: \.isLetter) == "I" { continue }
+            return "\(found.1)\(found.2.isEmpty ? "" : "#♯".contains(found.2) ? "♯" : "♭") \(found.3.hasPrefix("maj") ? "major" : "minor")"
+        }
+        return nil
+    }
+
+    /// What a file is, from the way it begins. Its name can be wrong, and a link may not end with one.
+    public static func kind(of start: Data) -> String? {
+        let bytes = Array(start.prefix(12)), text = { (range: Range<Int>) in bytes.count >= range.upperBound ? String(decoding: bytes[range], as: UTF8.self) : "" }
+        return switch (text(0..<4), text(8..<12)) {
+        case ("RIFF", "WAVE"), ("RF64", "WAVE"): "wav"
+        case ("FORM", "AIFF"), ("FORM", "AIFC"): "aiff"
+        case ("fLaC", _): "flac"
+        case ("OggS", _): "ogg"
+        case ("caff", _): "caf"
+        case _ where text(4..<8) == "ftyp": "m4a"
+        case _ where text(0..<3) == "ID3" || bytes.count > 1 && bytes[0] == 0xFF && bytes[1] & 0xE6 == 0xE2: "mp3"
+        case _ where bytes.count > 1 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0: "aac"
+        default: nil
+        }
+    }
+}
+
+/// Everything that is said about a file can be corrected later, but it stays the same file.
+extension Audio: Hashable {
+    public static func == (a: Audio, b: Audio) -> Bool { a.id == b.id && a.name == b.name && a.tempo == b.tempo && a.bar == b.bar && a.key == b.key && a.source == b.source && a.credit == b.credit }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// What a track plays of a sound file, and when.
+public struct Clip: Hashable, Codable, Sendable {
+    public var audio: Audio.ID
+    /// The part of the file that plays, in seconds.
+    public var from: Double
+    public var to: Double
+    /// The beat it begins on, counted from where its section starts.
+    public var beat = 0.0
+    /// The speed of the file, in beats per minute. It is stretched until it goes as fast as the song. Without one it plays at its own speed.
+    public var tempo: Double?
+    /// Semitones up or down.
+    public var shift = 0.0
+    /// It starts again after this many beats. Without a number, that is when the loop is over in which it ended.
+    public var every: Double?
+    /// It carries on through the sections that follow, until it is over or the track has something else to play.
+    public var runsOn = false
+
+    public init(audio: Audio.ID, from: Double = 0, to: Double, beat: Double = 0, tempo: Double? = nil, shift: Double = 0, every: Double? = nil, runsOn: Bool = false) {
+        self.audio = audio
+        self.from = from
+        self.to = to
+        self.beat = beat
+        self.tempo = tempo
+        self.shift = shift
+        self.every = every
+        self.runsOn = runsOn
+    }
+
+    private enum CodingKeys: CodingKey { case audio, from, to, beat, tempo, shift, every, runsOn }
+
+    /// Only what is out of the ordinary is written down, and what is missing is as usual.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        audio = try values.decode(String.self, forKey: .audio)
+        from = try values.decodeIfPresent(Double.self, forKey: .from) ?? 0
+        to = try values.decode(Double.self, forKey: .to)
+        beat = try values.decodeIfPresent(Double.self, forKey: .beat) ?? 0
+        tempo = try values.decodeIfPresent(Double.self, forKey: .tempo)
+        shift = try values.decodeIfPresent(Double.self, forKey: .shift) ?? 0
+        every = try values.decodeIfPresent(Double.self, forKey: .every)
+        runsOn = try values.decodeIfPresent(Bool.self, forKey: .runsOn) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(audio, forKey: .audio)
+        if from != 0 { try values.encode(from, forKey: .from) }
+        try values.encode(to, forKey: .to)
+        if beat != 0 { try values.encode(beat, forKey: .beat) }
+        try values.encodeIfPresent(tempo, forKey: .tempo)
+        if shift != 0 { try values.encode(shift, forKey: .shift) }
+        try values.encodeIfPresent(every, forKey: .every)
+        if runsOn { try values.encode(runsOn, forKey: .runsOn) }
+    }
+
+    /// How much faster than in the file it plays.
+    public func speed(at songTempo: Double) -> Double { tempo.map { songTempo / $0 } ?? 1 }
+
+    /// How many beats it plays for, once.
+    public func length(at songTempo: Double) -> Double { max(to - from, 0) * (tempo ?? songTempo) / 60 }
+
+    /// After how many beats it starts again. One that is a hair too long for the loop still belongs in it.
+    public func period(at songTempo: Double) -> Double {
+        every ?? max(((beat + length(at: songTempo) - 0.1) / Song.beats).rounded(.up), 1) * Song.beats
+    }
+
+    /// The same sound, whenever and however often it plays.
+    public func soundsLike(_ other: Clip) -> Bool {
+        audio == other.audio && from == other.from && to == other.to && tempo == other.tempo && shift == other.shift
+    }
+}
+
+extension Audio {
+    /// A link that leads out into the web, and not to something in the person's own house. Agents read a lot of pages, and
+    /// not all of those mean well.
+    public static func isPublic(_ link: URL) -> Bool {
+        guard link.scheme?.lowercased() == "https", link.user == nil, let host = link.host()?.lowercased(), (link.port ?? 443) == 443 else { return false }
+        let names = host.split(separator: ".")
+        // A number at the end is the address of one machine, and these names only mean something at home.
+        guard names.count > 1, let last = names.last, last.allSatisfy({ $0.isLetter || $0 == "-" || $0.isNumber }), last.contains(where: \.isLetter), !last.hasPrefix("0x") else { return false }
+        return !["local", "localhost", "localdomain", "internal", "intranet", "lan", "home", "corp", "private", "arpa"].contains(String(last))
+    }
+}
+
+extension Clip {
+    /// How a file goes along with a song when nobody says otherwise: as fast as the song if its speed is known, with its bars
+    /// on the bars of the song, and from the first bar in which there is something to hear.
+    public init(_ file: Audio, at songTempo: Double) {
+        let sounding = file.sounding, first = sounding.first?.lowerBound ?? 0, last = min((sounding.last?.upperBound ?? file.seconds) + 0.15, file.seconds)
+        // A file that nobody knows anything about may still be exactly as long as a few bars of this song.
+        let loop = [1.0, 2, 4, 8, 16].map { $0 * 240 / file.seconds }.min { abs(log2($0 / songTempo)) < abs(log2($1 / songTempo)) }.flatMap { abs($0 / songTempo - 1) < 0.02 ? $0 : nil }
+        // Nobody can hear whether a song has 70 beats a minute or 140. The one that is closer needs less stretching.
+        guard let tempo = file.tempo.flatMap({ [$0 / 2, $0, $0 * 2].min { abs(log2($0 / songTempo)) < abs(log2($1 / songTempo)) } }) ?? loop else {
+            self.init(audio: file.id, from: max(first - 0.01, 0), to: last)
+            runsOn = length(at: songTempo) > Song.beats
+            return
+        }
+        let bar = 240 / tempo, bars = file.seconds / bar
+        if bars < 16.5, bars > 0.5, abs(bars - bars.rounded()) < 0.02 {
+            // It goes round by itself, and its beginning is the beginning of a bar.
+            self.init(audio: file.id, to: file.seconds, tempo: tempo)
+            if bars < 3.5, bars.rounded() != 3 { every = bars.rounded() * Song.beatsPerBar }
+        } else {
+            let line = file.bar ?? 0, from = line + ((first - line + 0.03) / bar).rounded(.down) * bar
+            // If the bar began before the file did, the song waits for the rest of it.
+            self.init(audio: file.id, from: max(from, 0), to: last, beat: max(-from, 0) * tempo / 60, tempo: tempo)
+            runsOn = length(at: songTempo) + beat > Song.beats
+        }
+    }
+}

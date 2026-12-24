@@ -2,12 +2,39 @@
 public struct Arrangement: Hashable, Sendable {
     public struct Part: Hashable, Sendable {
         public var lane: Lane
+        /// What it is while it is heard. One that rests has nothing to play.
         public var track: Track
         /// Beats since the song started. `to` is not included.
         public var from: Double
         public var to: Double
         /// This is the part before it, corrected by hand, and not another idea.
         public var isEdit = false
+        /// How the sound file runs along, if it plays one.
+        public var reel: Reel?
+    }
+
+    /// How a sound file runs along with the song. Notes go round with the loop, but a file can be longer than that.
+    public struct Reel: Hashable, Sendable {
+        /// The beat it is let go on. It can lie ahead.
+        public var start: Double
+        /// How many beats of it are over by then. Below 0 there is a pause before it begins.
+        public var passed = 0.0
+        /// After so many beats it is back at where it was let go.
+        public var period = Double.infinity
+
+        /// How many beats into it the song is at a beat. Nil before it is let go.
+        public func place(at beat: Double) -> Double? {
+            beat < start ? nil : passed + (period.isFinite ? (beat - start).truncatingRemainder(dividingBy: period) : beat - start)
+        }
+    }
+
+    /// From `from` on, this section plays.
+    public struct Stretch: Hashable, Sendable {
+        public var from: Double
+        public var section: SongForm.Section.ID
+        public var name: String
+        /// Its place in the order.
+        public var turn: Int
     }
 
     /// From `from` on, the song goes at this speed.
@@ -25,46 +52,118 @@ public struct Arrangement: Hashable, Sendable {
     public private(set) var parts: [Part] = []
     public private(set) var paces = [Pace(from: -.infinity, tempo: Song.defaultTempo)]
     public private(set) var moods = [Mood(from: -.infinity, harmony: Harmony())]
+    public private(set) var stretches: [Stretch] = []
+    /// Where the song is over. A loop has no end.
+    public private(set) var end = Double.infinity
 
     public init(tempo: Double = Song.defaultTempo) {
         paces = [Pace(from: -.infinity, tempo: tempo)]
     }
 
-    /// The whole song, playing for as long as anyone can remember.
+    /// A loop that has been playing for as long as anyone can remember.
     public init(always song: Song) {
-        parts = song.tracks.map { Part(lane: $0.key, track: $0.value, from: -.infinity, to: .infinity) }
         paces = [Pace(from: -.infinity, tempo: song.tempo)]
         moods = [Mood(from: -.infinity, harmony: song.harmony)]
+        for lane in Lane.allCases {
+            guard let track = song.tracks[lane].map(\.heard) else { continue }
+            parts.append(Part(lane: lane, track: track, from: -.infinity, to: .infinity, reel: track.clip.map { Reel(start: $0.beat, period: $0.period(at: song.tempo)) }))
+        }
     }
 
-    /// A session told from the start: its steps arrive one after another, `spacing` beats apart.
+    /// A song in its order, from the first beat to the last.
+    public init(_ form: SongForm) {
+        self.init(tempo: form.tempo)
+        play(form, since: 0, at: 0)
+    }
+
+    /// A session told from the start: its steps arrive one after another, `spacing` beats apart. The loop that goes round is
+    /// the one that the step is about.
     public init(_ session: Session, from start: Double, spacing: Double) {
         paces = [Pace(from: -.infinity, tempo: session.song(after: 1).tempo)]
-        var beat = start
+        var beat = start, section = SongForm.first
         for index in session.steps.indices where session.steps[index].isOn {
-            change(to: session.song(after: index + 1), at: beat)
+            let form = session.form(after: index + 1)
+            section = session.steps[index].changes.last?.section ?? section
+            loop(form.order.firstIndex { $0.section == section } ?? 0, of: form, at: beat)
             beat += spacing
         }
     }
 
-    /// From `beat` on, play this song instead. Tracks that stay the same carry on untouched.
-    public mutating func change(to song: Song, at beat: Double, isEdit: Bool = false) {
-        for lane in Lane.allCases { change(lane, to: song.tracks[lane], at: beat, isEdit: isEdit) }
+    // MARK: - What plays from a beat on
+
+    /// Goes round and round with one turn of a song. A sound file that is longer than the loop takes the rounds it needs.
+    public mutating func loop(_ turn: Int, of form: SongForm, at beat: Double, isEdit: Bool = false) {
+        let section = form.section(in: turn), length = form.beats(of: turn), round = (beat / Song.beats).rounded(.down) * Song.beats
+        var song = section.loop, reels: [Lane: Reel] = [:]
+        for (lane, track) in song.tracks where !track.hasContent && !track.isResting {
+            // Here it goes on in the middle of a file that began earlier in the song.
+            guard let running = form.clipRunning(on: lane, into: turn) else { continue }
+            song.tracks[lane]?.clip = running.clip
+            reels[lane] = Reel(start: round, passed: running.passed - running.clip.beat, period: length.upperBound - length.lowerBound)
+        }
+        change(to: song, at: beat, isEdit: isEdit, reels: reels)
+        note(Stretch(from: beat, section: section.id, name: section.name, turn: turn))
+        end = .infinity
+    }
+
+    /// Plays a song in its order, up to its end. Its first beat is, or was, at `start`.
+    public mutating func play(_ form: SongForm, since start: Double, at beat: Double, isEdit: Bool = false) {
+        end = start + form.beats
+        for turn in form.order.indices {
+            let beats = form.beats(of: turn), section = form.section(in: turn), from = max(start + beats.lowerBound, beat)
+            guard start + beats.upperBound > beat else { continue }
+            var song = section.loop, reels: [Lane: Reel] = [:]
+            for (lane, track) in song.tracks where !track.isResting {
+                if let clip = track.clip {
+                    reels[lane] = Reel(start: start + beats.lowerBound + clip.beat, period: clip.runsOn ? .infinity : clip.period(at: form.tempo))
+                } else if !track.hasContent, let running = form.clipRunning(on: lane, into: turn) {
+                    song.tracks[lane]?.clip = running.clip
+                    reels[lane] = Reel(start: start + beats.lowerBound - running.passed + running.clip.beat)
+                }
+            }
+            change(to: song, at: from, isEdit: isEdit && from == beat, reels: reels)
+            note(Stretch(from: from, section: section.id, name: section.name, turn: turn))
+        }
+        var silence = Song()
+        silence.tempo = form.tempo
+        change(to: silence, at: max(end, beat))
+    }
+
+    private mutating func note(_ stretch: Stretch) {
+        stretches.removeAll { $0.from >= stretch.from }
+        if stretches.last.map({ ($0.section, $0.name, $0.turn) == (stretch.section, stretch.name, stretch.turn) }) != true { stretches.append(stretch) }
+    }
+
+    /// From `beat` on, play this loop instead. Tracks that stay the same carry on untouched.
+    public mutating func change(to song: Song, at beat: Double, isEdit: Bool = false, reels: [Lane: Reel] = [:]) {
         paces.removeAll { $0.from >= beat }
         if paces.last?.tempo != song.tempo { paces.append(Pace(from: paces.isEmpty ? -.infinity : beat, tempo: song.tempo)) }
+        for lane in Lane.allCases { change(lane, to: song.tracks[lane], at: beat, isEdit: isEdit, reel: reels[lane]) }
         moods.removeAll { $0.from >= beat }
         let harmony = song.harmony
         if moods.last?.harmony != harmony { moods.append(Mood(from: moods.isEmpty ? -.infinity : beat, harmony: harmony)) }
     }
 
     /// Changes a single track, and leaves the others to what they are doing.
-    public mutating func change(_ lane: Lane, to track: Track?, at beat: Double, isEdit: Bool = false) {
+    public mutating func change(_ lane: Lane, to track: Track?, at beat: Double, isEdit: Bool = false, reel: Reel? = nil) {
         parts.removeAll { $0.lane == lane && $0.from >= beat }
-        if let playing = parts.lastIndex(where: { $0.lane == lane && $0.to >= beat }) {
-            if parts[playing].track == track { return parts[playing].to = .infinity }
+        let playing = parts.lastIndex { $0.lane == lane && $0.to >= beat }, track = track.map(\.heard)
+        let reel = track?.clip.map { clip in reel ?? self.reel(for: clip, at: beat, after: playing.map { parts[$0] }) }
+        if let playing {
+            if parts[playing].track == track, parts[playing].reel == reel { return parts[playing].to = .infinity }
             parts[playing].to = beat
         }
-        if let track { parts.append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit)) }
+        if let track { parts.append(Part(lane: lane, track: track, from: beat, to: .infinity, isEdit: isEdit, reel: reel)) }
+    }
+
+    /// A file that plays already runs on, whatever else changes about its track. Another one begins with the loop: with this
+    /// round if it fits in, and with the next one if it is longer, or its start would be lost.
+    private func reel(for clip: Clip, at beat: Double, after playing: Part?) -> Reel {
+        let period = clip.period(at: paces.last?.tempo ?? Song.defaultTempo)
+        if let reel = playing?.reel, let old = playing?.track.clip, old.audio == clip.audio, old.from == clip.from, reel.passed == 0, reel.period.isFinite {
+            return Reel(start: reel.start - old.beat + clip.beat, period: period)
+        }
+        return Reel(start: (beat / Song.beats).rounded(period > Song.beats ? .up : .down) * Song.beats + clip.beat, period: period)
     }
 
     /// Forgets what can no longer be heard or seen, so a long evening doesn't slow the song down.
@@ -73,7 +172,13 @@ public struct Arrangement: Hashable, Sendable {
         let current = paces.lastIndex { $0.from <= beat } ?? 0
         paces.removeFirst(current)
         moods.removeFirst(moods.lastIndex { $0.from <= beat } ?? 0)
+        stretches.removeFirst(stretches.lastIndex { $0.from <= beat } ?? 0)
     }
+
+    // MARK: - What plays when
+
+    /// The section that plays at one moment.
+    public func stretch(at beat: Double) -> Stretch? { stretches.last { $0.from <= beat } }
 
     /// The tracks heard at one moment.
     public func tracks(at beat: Double) -> [Lane: Track] {

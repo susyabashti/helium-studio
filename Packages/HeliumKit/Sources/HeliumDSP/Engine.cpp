@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 
 #if defined(__x86_64__)
@@ -66,7 +67,7 @@ struct HeliumEngine {
         if (Score *s = incoming.exchange(nullptr, std::memory_order_acq_rel)) {
             for (auto &t : tapes) if (t.now() && std::none_of(s->extras.begin(), s->extras.end(), [&](const auto &e) { return e.sound.get() == t.now(); })) t.letGo();
             if (score) { score->next = retired.load(std::memory_order_relaxed); while (!retired.compare_exchange_weak(score->next, score, std::memory_order_release, std::memory_order_relaxed)) {} }
-            score = s; extras.fill(nullptr);
+            score = s; extras.fill(nullptr); now.fill(nullptr);
         }
         if (to != kNowhere) { beat = to; aim(beat); hush(); lead(); } else if (go && !playing && silent.load(std::memory_order_relaxed)) lead();
         for (size_t i = 0; i < HELIUM_LANE_COUNT; ++i) level[i].target = wantLevel[i].load(std::memory_order_relaxed);
@@ -137,11 +138,11 @@ struct HeliumEngine {
     // Start every note that falls inside the next `frames`.
     void sequence(int frames) {
         aim(std::max(beat, begin));
-        const double perFrame = tempo / rate; extras.fill(nullptr); behind.fill(0);
+        const double perFrame = tempo / rate; extras.fill(nullptr); now.fill(nullptr); behind.fill(0);
         if (score) for (size_t k = 0; k < score->parts.size(); ++k) {
             const auto &p = score->parts[k]; const double early = beat + p.ahead * perFrame, until = early + frames * perFrame;
             if (p.to <= early || p.from >= until || begin >= until) continue;
-            extras[size_t(p.lane)] = &score->extras[k]; places[size_t(p.lane)] = early; behind[size_t(p.lane)] = p.ahead;
+            extras[size_t(p.lane)] = &score->extras[k]; now[size_t(p.lane)] = &p; places[size_t(p.lane)] = early; behind[size_t(p.lane)] = p.ahead;
             // Both ends give way by the same tiny bit, so a note right between two blocks is played once and not twice.
             for (int32_t i = 0; i < p.noteCount; ++i) {
                 const auto &n = p.notes[i]; const double b = std::ceil((early - n.beat) / HELIUM_LOOP_BEATS - 1e-12) * HELIUM_LOOP_BEATS + n.beat;
@@ -151,10 +152,19 @@ struct HeliumEngine {
         beat += frames * perFrame;
     }
 
+    // Where on its recording a lane is, and between which places it goes round, all as shares of the whole.
+    struct Reel { double place = 0, back = 0, turn = 0; };
+    Reel reel(size_t k) const {
+        const auto &p = *now[k]; double since = places[k] - p.soundStart;                       // a block can begin a moment before its first beat
+        if (p.soundPeriod > 0 && (since >= 0 || p.from < p.soundStart)) since -= std::floor(since / p.soundPeriod) * p.soundPeriod;
+        return { (p.soundPassed + since) / p.soundBeats, p.soundPassed / p.soundBeats, (p.soundPassed + p.soundPeriod) / p.soundBeats };
+    }
+
     void block(float *outL, float *outR, int frames) {
         if (playing) sequence(frames);
         Bus l{}, r{}; Buffer echoIn{}, roomIn{}, wetL{}, wetR{}, mono{};
-        const auto both = [&](int lane, auto &&fill) { mono.fill(0); fill(mono.data()); for (size_t i = 0; i < size_t(frames); ++i) { l[size_t(lane)][i] += mono[i]; r[size_t(lane)][i] += mono[i]; } };
+        const auto wake = [&](int lane) { if (std::exchange(awake[size_t(lane)], int(rate)) <= 0) { strip[size_t(lane)].clear(); level[size_t(lane)].value = level[size_t(lane)].target; } };
+        const auto both = [&](int lane, auto &&fill) { wake(lane); mono.fill(0); fill(mono.data()); for (size_t i = 0; i < size_t(frames); ++i) { l[size_t(lane)][i] += mono[i]; r[size_t(lane)][i] += mono[i]; } };
 
         kicks.each([&](Kick &v) { both(v.lane, [&](float *m) { v.render(m, frames, rate); }); });
         skins.each([&](Skin &v) { both(v.lane, [&](float *m) { v.render(m, frames); }); });
@@ -162,16 +172,19 @@ struct HeliumEngine {
         bass.each([&](BassNote &v) { both(v.lane, [&](float *m) { v.render(m, frames, rate); }); });
         bells.each([&](Bell &v) { both(v.lane, [&](float *m) { v.render(m, frames); }); });
         for (int k = 0; k < HELIUM_LANE_COUNT; ++k) if (leads[size_t(k)].awake()) both(k, [&](float *m) { leads[size_t(k)].render(m, frames); });
-        pads.each([&](SynthPad &v) { v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
-        piano.each([&](PianoKey &v) { v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
+        pads.each([&](SynthPad &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
+        piano.each([&](PianoKey &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
         bursts.each([&](Burst &b) {
-            mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
+            wake(b.lane); mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
             for (size_t i = 0; i < size_t(frames); ++i) { l[lane][i] += mono[i] * b.pan.left; r[lane][i] += mono[i] * b.pan.right; late[(from + i) % kLate] += mono[i] * send; }
         });
 
+        // A lane that nothing has played on for a second is left alone.
         for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) {
-            const double loops = places[k] / HELIUM_LOOP_BEATS;
-            tapes[k].render(playing && extras[k] ? extras[k]->sound.get() : nullptr, loops - std::floor(loops), l[k].data(), r[k].data(), frames);
+            const Samples *sound = playing && extras[k] ? extras[k]->sound.get() : nullptr;
+            if (sound || !tapes[k].silent() || (extras[k] && extras[k]->insert)) wake(int(k));
+            if (awake[k] <= 0) continue;
+            const auto [place, back, turn] = sound ? reel(k) : Reel{}; awake[k] -= frames; tapes[k].render(sound, place, back, turn, l[k].data(), r[k].data(), frames);
             strip[k].render(l[k].data(), r[k].data(), frames); const float g = level[k].value;
             if (extras[k] && extras[k]->insert) extras[k]->insert->render(extras[k]->insert->context, l[k].data(), r[k].data(), frames, places[k], tempo, playing);
             for (size_t i = 0; i < size_t(frames); ++i) { l[k][i] *= strip[k].left.next(); r[k][i] *= strip[k].right.next(); echoIn[i] += (l[k][i] + r[k][i]) * .5f * g * strip[k].echo.next(); }
@@ -182,7 +195,7 @@ struct HeliumEngine {
         for (size_t i = 0; i < size_t(frames); ++i) {
             if (duckHold > 0) { if (duckAt > 0) --duckAt; else { duck.target = .40f; duck.k = duckDown; if (--duckHold == 0) { duck.target = 1; duck.k = duckUp; } } }
             const float d = duck.next(), under = (1 - d) / .6f; float a = wetL[i] * d, b = wetR[i] * d, s = 0;
-            for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) {
+            for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) if (awake[k] > 0) {
                 const float g = level[k].next(), x = l[k][i] * g, y = r[k][i] * g, m = 1 - strip[k].pump.next() * under;
                 a += x * m; b += y * m; s += (x + y) * .5f * strip[k].reverb.next();
             }
@@ -242,13 +255,15 @@ struct HeliumEngine {
     std::atomic<float> wantVolume{1}, wantAway{0}; std::array<std::atomic<float>, HELIUM_LANE_COUNT> wantLevel;
     std::atomic<uint32_t> version{0}; std::atomic<double> clockBeat{0}, clockTempo{kStart}; std::atomic<uint64_t> clockHost{0}; std::atomic<bool> clockPlaying{false}, silent{true};
 
-    std::array<const Score::Extras *, HELIUM_LANE_COUNT> extras{}; std::array<double, HELIUM_LANE_COUNT> places{}; std::array<Tape, HELIUM_LANE_COUNT> tapes;
+    // What plays on each lane in this block, where in the song that is, and for how many more frames there may be something to hear.
+    std::array<const Score::Extras *, HELIUM_LANE_COUNT> extras{}; std::array<const HeliumPart *, HELIUM_LANE_COUNT> now{}; std::array<double, HELIUM_LANE_COUNT> places{}; std::array<int, HELIUM_LANE_COUNT> awake{};
+    std::array<Tape, HELIUM_LANE_COUNT> tapes;
     Score *score = nullptr; double beat = 0, begin = kNowhere, tempo = kStart; bool playing = false;     // it began to play at `begin`
     // What reaches the room later, because the sound it belongs to is still in an insert.
     static constexpr size_t kLate = 1 << 16; std::array<float, kLate> late{}; size_t lateAt = 0; std::array<int, HELIUM_LANE_COUNT> behind{};
     std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
     Random noise{0x9E3779B9u};
-    Pool<Burst, 64> bursts; Pool<Kick, 4> kicks; Pool<Skin, 12> skins; Pool<SynthPad, 28> pads; Pool<OrganKey, 20> organ; Pool<BassNote, 8> bass; Pool<PianoKey, 28> piano; Pool<Bell, 24> bells;
+    Pool<Burst, 96> bursts; Pool<Kick, 8> kicks; Pool<Skin, 24> skins; Pool<SynthPad, 64> pads; Pool<OrganKey, 40> organ; Pool<BassNote, 16> bass; Pool<PianoKey, 56> piano; Pool<Bell, 48> bells;
     std::array<Lead, HELIUM_LANE_COUNT> leads; std::array<Strip, HELIUM_LANE_COUNT> strip; Echo echo; Room room; Biquad airL, airR; Limiter limiter;
 };
 
@@ -261,7 +276,12 @@ void helium_engine_set_song(HeliumEngine *engine, const HeliumPart *parts, int32
     score->parts.assign(parts, parts + partCount); score->paces.assign(paces, paces + paceCount);
     size_t count = 0; for (const auto &p : score->parts) count += size_t(p.noteCount);
     score->notes.reserve(count);                 // so the notes stay where they are while the parts point at them
-    for (auto &p : score->parts) { const auto *first = score->notes.data() + score->notes.size(); score->notes.insert(score->notes.end(), p.notes, p.notes + p.noteCount); p.notes = first; }
+    std::unordered_map<const HeliumNote *, const HeliumNote *> known;                     // parts that share their notes go on sharing them
+    for (auto &p : score->parts) if (p.noteCount > 0) {
+        const auto [found, isNew] = known.try_emplace(p.notes, score->notes.data() + score->notes.size());
+        if (isNew) score->notes.insert(score->notes.end(), p.notes, p.notes + p.noteCount);
+        p.notes = found->second;
+    }
     for (auto &p : score->parts) { score->extras.push_back({ p.sound ? p.sound->samples : nullptr, p.insert ? p.insert->insert : nullptr }); p.sound = nullptr; p.insert = nullptr; }
     delete engine->incoming.exchange(score.release(), std::memory_order_acq_rel);        // one the audio thread never picked up
 }

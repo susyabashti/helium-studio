@@ -22,11 +22,15 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     case brightLead = "bright lead"
     /// A recording of somebody who sings. The track says which one.
     case vocals
+    /// A sound file that somebody added. The track says which one, and what it plays of it.
+    case audio
 
     public var name: String { rawValue }
 
+    /// Plays notes, and not something that was recorded.
+    public var playsNotes: Bool { self != .vocals && self != .audio }
     /// Everything that plays notes.
-    public static let played = allCases.filter { $0 != .vocals }
+    public static let played = allCases.filter(\.playsNotes)
 
     /// What it is good for, for an agent that has to choose one.
     public var about: String {
@@ -52,6 +56,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .softLead: "one voice that glides, like singing"
         case .brightLead: "one voice that glides, with an edge"
         case .vocals: "a recorded voice"
+        case .audio: "a sound file"
         }
     }
 
@@ -61,12 +66,12 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     public var isPercussion: Bool { self == .tambourine || self == .shaker }
 
     /// Plays notes that are higher and lower.
-    public var hasPitch: Bool { !isKit && !isPercussion && self != .vocals }
+    public var hasPitch: Bool { !isKit && !isPercussion && playsNotes }
 
     /// Plays one note at a time.
     public var isSolo: Bool { self == .softLead || self == .brightLead }
 
-    /// The rings it likes best. Any other free ring will do when these are taken.
+    /// The rings it likes best.
     public var lanes: [Lane] {
         switch self {
         case .discoKit, .eightOhEightKit: [.drums]
@@ -77,6 +82,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .glassPluck, .marimba, .bell: [.arpeggiator, .piano, .chords]
         case .softLead, .brightLead: [.lead, .arpeggiator]
         case .vocals: [.vocals, .lead, .arpeggiator, .piano]
+        case .audio: [.vocals, .arpeggiator, .piano, .chords]
         }
     }
 
@@ -94,7 +100,18 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .marimba, .bell: [.pump: 0.6, .reverb: 0.3, .echo: 0.15]
         case .softLead, .brightLead: [.pump: 0.6, .reverb: 0.34, .echo: 0.22]
         case .vocals: [.pump: 0.25, .reverb: 0.24, .echo: 0.1]
+        case .audio: [:]                                                      // somebody has mixed it already
         }
+    }
+}
+
+extension Song {
+    /// A ring for one more track: one that its instrument likes, or a relative of those, or else any that is free. Nil if
+    /// all of them are taken.
+    public func freeLane(for instrument: Instrument) -> Lane? {
+        // The rings for a lead draw a single line, so they are kept for the voices that sing one.
+        let liked = instrument.lanes, rest = Lane.allCases.filter { $0.family != .lead } + Lane.lead.relatives
+        return (liked + liked.flatMap(\.relatives) + rest).first { tracks[$0] == nil }
     }
 }
 

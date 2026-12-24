@@ -12,14 +12,42 @@ final class Insert: @unchecked Sendable {
 }
 
 extension Arrangement {
-    /// The pieces of a part, and what its voice sounds like in each. It is sung anew where the speed changes, or what it sings along to.
-    func recipes(for part: Part) -> [(from: Double, to: Double, recipe: Recipe?)] {
-        guard let vocal = part.track.vocal else { return [(part.from, part.to, nil)] }
-        let changes = Set(paces.map(\.from) + moods.map(\.from)).filter { $0 > part.from && $0 < part.to }.sorted()
-        return zip([part.from] + changes, changes + [part.to]).map { from, to in
-            let pace = paces.last { $0.from <= from }?.tempo ?? Song.defaultTempo, harmony = moods.last { $0.from <= from }?.harmony ?? Harmony()
-            return (from, to, Recipe(vocal, tempo: pace, harmony: harmony))
+    /// A stretch of a part in which its sound stays the same.
+    struct Piece {
+        var from, to: Double
+        /// What its voice sounds like, if somebody sings.
+        var recipe: Recipe?
+        /// What it needs of a sound file, if it plays one, and how that runs along.
+        var cut: Cut?
+        var reel: Reel?
+        /// How many beats the sound takes.
+        var length = Song.beats
+    }
+
+    /// The pieces of a part. A voice is sung anew where the speed changes, or what it sings along to, and a file is only
+    /// stretched anew.
+    func pieces(of part: Part) -> [Piece] {
+        let track = part.track
+        func pace(at beat: Double) -> Double { paces.last { $0.from <= beat }?.tempo ?? Song.defaultTempo }
+        func split(at beats: [Double]) -> [(from: Double, to: Double)] {
+            let changes = Set(beats).filter { $0 > part.from && $0 < part.to }.sorted()
+            return Array(zip([part.from] + changes, changes + [part.to]))
         }
+        if let vocal = track.vocal {
+            return split(at: paces.map(\.from) + moods.map(\.from)).map { from, to in
+                let harmony = moods.last { $0.from <= from }?.harmony ?? Harmony()
+                return Piece(from: from, to: to, recipe: Recipe(vocal, tempo: pace(at: from), harmony: harmony))
+            }
+        }
+        if let clip = track.clip, let reel = part.reel {
+            return split(at: paces.map(\.from) + [reel.start]).map { from, to in
+                guard to > reel.start else { return Piece(from: from, to: to) }
+                // One that starts again the moment it ends is made to fit exactly.
+                let tempo = pace(at: from), length = clip.length(at: tempo), isLoop = abs(reel.period - length) < 0.1
+                return Piece(from: from, to: to, cut: Cut(clip, tempo: tempo, beats: isLoop ? reel.period : nil), reel: reel, length: isLoop ? reel.period : length)
+            }
+        }
+        return [Piece(from: part.from, to: part.to)]
     }
 }
 
@@ -40,20 +68,27 @@ final class Synth: @unchecked Sendable {
 
     // MARK: Control thread
 
-    /// `sound` answers with a recorded voice, or nil as long as it isn't ready. `insert` finds the plug-ins of a track.
-    func setArrangement(_ arrangement: Arrangement, sound: (Recipe) -> Sound? = { _ in nil }, insert: (Track) -> Insert? = { _ in nil }) {
+    /// `sound` answers with a recorded voice, or nil as long as it isn't ready, and `file` does the same for sound files.
+    /// `insert` finds the plug-ins of a track.
+    func setArrangement(_ arrangement: Arrangement, sound: (Recipe) -> Sound? = { _ in nil }, file: (Cut) -> Sound? = { _ in nil }, insert: (Track) -> Insert? = { _ in nil }) {
         let paces = arrangement.paces.map { HeliumPace(from: $0.from, beatsPerSecond: $0.tempo / 60) }
         var notes: [HeliumNote] = [], parts: [(part: HeliumPart, first: Int)] = [], held: [AnyObject] = []
+        // A section that comes back has the same notes again, and they are only handed over once.
+        var known: [Lane: [(notes: [Note], first: Int)]] = [:]
         for part in arrangement.parts {
-            let first = notes.count, insert = insert(part.track)
-            notes += part.track.notes.map {
-                HeliumNote(beat: $0.beat, length: $0.length, pitch: Float($0.pitch), velocity: Float($0.velocity), drum: Int32($0.drum?.rawValue ?? 0))
+            let insert = insert(part.track), first = known[part.lane]?.first { $0.notes == part.track.notes }?.first ?? notes.count
+            if first == notes.count {
+                known[part.lane, default: []].append((part.track.notes, first))
+                notes += part.track.notes.map {
+                    HeliumNote(beat: $0.beat, length: $0.length, pitch: Float($0.pitch), velocity: Float($0.velocity), drum: Int32($0.drum?.rawValue ?? 0))
+                }
             }
-            for (from, to, recipe) in arrangement.recipes(for: part) {
+            for piece in arrangement.pieces(of: part) {
                 var next = HeliumPart(part)
-                (next.from, next.to) = (from, to)
-                if let recipe, let sound = sound(recipe) {
-                    next.sound = sound.pointer
+                (next.from, next.to) = (piece.from, piece.to)
+                if let sound = piece.recipe.flatMap(sound) ?? piece.cut.flatMap(file) {
+                    (next.sound, next.soundBeats, next.soundPeriod) = (sound.pointer, piece.length, Song.beats)
+                    if let reel = piece.reel { (next.soundStart, next.soundPassed, next.soundPeriod) = (reel.start, reel.passed, reel.period.isFinite ? reel.period : 0) }
                     held.append(sound)
                 }
                 if let insert {

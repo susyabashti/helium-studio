@@ -46,7 +46,7 @@ struct SoundTests {
         return Arrangement(always: only)
     }
 
-    @Test(arguments: Lane.played) func everyTrackCanBeHeard(lane: Lane) {
+    @Test(arguments: Lane.band) func everyTrackCanBeHeard(lane: Lane) {
         let sound = SoundFile.render(only(lane), beats: 16)
         #expect(loudness(sound.left) > -36)
         #expect(loudness(sound.right) > -36)
@@ -187,6 +187,74 @@ struct SoundTests {
     }
 }
 
+struct ListeningTests {
+    private let rate = 44_100.0
+
+    @Test func aMeterFindsTheSilence() {
+        // Half a second of nothing, one of a loud tone, and one that is 24 decibels quieter.
+        let left = (0..<Int(rate * 2.5)).map { index -> Float in
+            let time = Double(index) / rate
+            return time < 0.5 ? 0 : Float(sin(time * 2 * .pi * 440) * (time < 1.5 ? 0.5 : 0.5 / 15.85))
+        }
+        let meter = Meter(left: left, right: left, rate: rate)
+        #expect(meter.loudness.count == 100 && meter.loudness.prefix(20).allSatisfy { $0 == 0 })
+        #expect(meter.loudness[20..<60].allSatisfy { $0 > 250 } && meter.loudness[60...].allSatisfy { (120...135).contains($0) })
+        let file = Audio(id: "", name: "", kind: "", seconds: 2.5, loudness: meter.loudness)
+        #expect(file.sounding == [0.5...2.5])
+
+        // Twice as loud needs 6 decibels less, and silence stays silent.
+        let louder = Meter(left: left.map { $0 * 2 }, right: left.map { $0 * 2 }, rate: rate)
+        #expect(abs(meter.gain - louder.gain - 6.02) < 0.05 && abs(louder.gain + 13.5) < 1.5)
+        #expect(Meter(left: [0, 0, 0], right: [0, 0, 0], rate: rate).gain == 0 && Meter(left: [], right: [], rate: rate).loudness.isEmpty)
+    }
+
+    /// The beats of a file as they are heard: a little early or late, some not at all, and some that aren't there.
+    private func beats(_ tempo: Double, from start: Double, count: Int) -> [Double] {
+        var beats = (0..<count).filter { $0 % 11 != 7 }.map { start + (Double($0) + sin(Double($0) * 3.7) * 0.03) * 60 / tempo }
+        beats.append(start + 20.4 * 60 / tempo)
+        return beats.sorted()
+    }
+
+    @Test(arguments: [(122.0, 0.37), (90, 0), (174, 1.2), (98.5, 0.5)]) func aPulseIsExact(tempo: Double, start: Double) throws {
+        let beats = beats(tempo, from: start, count: 200), bars = stride(from: 2, to: 200, by: 4).map { start + $0 * 60 / tempo + 0.01 }
+        let pulse = try #require(Pulse(beats: beats, bars: bars)), bar = 240 / tempo
+        #expect(pulse.tempo == tempo)
+        // The bars begin on the third beat, so the first one is two beats in, unless there is room for another before it.
+        let wanted = (start + bar / 2 + 0.03).truncatingRemainder(dividingBy: bar) - 0.03
+        #expect(abs(pulse.bar - wanted) < 0.012, "\(pulse.bar) and not \(wanted)")
+    }
+
+    @Test func whatTheFileSaysIsTrusted() throws {
+        let heard = beats(61, from: 0, count: 60)
+        #expect(try #require(Pulse(beats: heard, bars: [], tempo: 122)).tempo == 122, "Whoever listened heard every other beat")
+        #expect(try #require(Pulse(beats: heard, bars: [])).tempo == 61)
+        #expect(Pulse(beats: heard, bars: [], tempo: 100) == nil, "Nobody can say where the bars are")
+        #expect(try #require(Pulse(beats: beats(117.3, from: 0, count: 400), bars: [])).tempo.rounded(.toNearestOrEven) == 117)
+    }
+
+    @Test func musicWithoutTimeHasNoPulse() {
+        #expect(Pulse(beats: [], bars: []) == nil && Pulse(beats: [1, 2, 3], bars: [1]) == nil)
+        #expect(Pulse(beats: [0, 0.4, 1.3, 1.5, 2.6, 2.9, 4.1, 4.4, 5.9, 6.1, 7.7, 7.9], bars: [0]) == nil)
+    }
+
+    /// Two beats of a tone that doesn't fit into them, so both ends are in the middle of a wave.
+    @Test func cutsDoNotClick() {
+        let rate = 48_000.0, margin = 4800, tone = (0..<Int(rate)).map { Float(sin(Double($0 - margin) / rate * 2 * .pi * 100.6 + 1) * 0.5) }
+        let most = tone.indices.dropFirst().map { abs(tone[$0] - tone[$0 - 1]) }.max()!
+        func jumps(_ samples: [Float]) -> Float { zip(samples.dropFirst(), samples).map { abs($0 - $1) }.max()! }
+        var cut = Cut(Clip(audio: "", from: 4, to: 4.8, tempo: 150), tempo: 150)
+        let once = cut.trim(tone, margin: margin, rate: rate)
+        #expect(once.count == tone.count - 2 * margin && jumps([0] + once + [0]) < 3 * most)
+        #expect(once[2000] == tone[margin + 2000])
+        // What goes round leads into its own beginning, which stays as it is.
+        cut = Cut(Clip(audio: "", from: 4, to: 4.8, tempo: 150), tempo: 150, beats: 2)
+        let round = cut.trim(tone, margin: margin, rate: rate)
+        #expect(jumps(round + round) < 1.6 * most && round[0] == tone[margin])
+        #expect(abs(cut.speed - 1) < 1e-9 && cut.isLoop)
+        #expect(cut.trim([1, 2, 3], margin: 2, rate: rate).isEmpty)
+    }
+}
+
 struct SingingTests {
     private let rate = 48_000.0, song = DiscoSession.session.song
 
@@ -278,6 +346,62 @@ struct SingingTests {
         }
         func step(_ sound: ArraySlice<Float>) -> Float { zip(sound, sound.dropFirst()).map { abs($1 - $0) }.max() ?? 0 }
         #expect(step(sound[...]) < step(sound[Int(13 * beat)..<Int(14 * beat)]) * 1.5, "no clicks")
+    }
+
+    /// A file with a click right after every beat, each a little louder than the one before, so that it's clear which one is heard.
+    private func clicks(_ beats: Int, tempo: Double = 120) -> Sound {
+        let beat = Int(rate * 60 / tempo)
+        var samples = [Float](repeating: 0, count: beats * beat)
+        for index in 0..<beats { samples[index * beat + 100] = 0.1 + Float(index) * 0.01 }
+        return Sound(helium_sound_create(samples, samples, Int32(samples.count)))
+    }
+
+    /// The loudest moment of each beat of the song, which starts one beat before, so that its volume is up.
+    private func peaks(_ arrangement: Arrangement, beats: Range<Int>, _ sound: Sound) -> [Float] {
+        let synth = Synth(sampleRate: rate), beat = Int(rate * 60 / 120)
+        synth.setArrangement(arrangement, file: { _ in sound })
+        synth.seek(to: Double(beats.lowerBound) - 1)
+        synth.play()
+        var left = [Float](repeating: 0, count: beat), right = left
+        return (beats.lowerBound - 1..<beats.upperBound).map { _ in
+            synth.render(left: &left, right: &right, frames: beat, hostTime: 1)
+            return left.max()!
+        }.dropFirst().map(\.self)
+    }
+
+    /// Which click of the file is heard on each beat of the song. Nil is silence.
+    private func heard(_ arrangement: Arrangement, beats: Range<Int>, _ sound: Sound) -> [Int?] {
+        let first = peaks(Arrangement(always: playing(Clip(audio: "", to: 0.5, tempo: 120))), beats: 0..<1, clicks(1))[0]
+        return peaks(arrangement, beats: beats, sound).map { $0 < first / 4 ? nil : Int((($0 / first - 1) * 10).rounded()) }
+    }
+
+    private func playing(_ clip: Clip) -> Song {
+        var song = Song()
+        song.tempo = 120
+        song.tracks[.vocals] = Track(name: "File", clip)
+        return song
+    }
+
+    @Test func aFileCanBeLongerThanTheLoop() {
+        let long = Arrangement(always: playing(Clip(audio: "", to: 15, tempo: 120)))
+        #expect(heard(long, beats: 0..<36, clicks(30)) == Array(0..<30) + [nil, nil] + Array(0..<4), "30 beats take two rounds")
+        #expect(heard(long, beats: 20..<24, clicks(30)) == [20, 21, 22, 23], "It can start in the middle")
+    }
+
+    @Test func aFileCanBeShorterThanTheLoop() {
+        #expect(heard(Arrangement(always: playing(Clip(audio: "", to: 2, tempo: 120, every: 4))), beats: 0..<9, clicks(4)) == [0, 1, 2, 3, 0, 1, 2, 3, 0])
+        #expect(heard(Arrangement(always: playing(Clip(audio: "", to: 1, beat: 3, tempo: 120))), beats: 0..<20, clicks(2)) == [nil, nil, nil, 0, 1] + Array(repeating: nil, count: 14) + [0])
+    }
+
+    @Test func aFileRunsOnThroughTheSong() {
+        var form = SongForm(tempo: 120)
+        form.apply(.add(.vocals, Track(name: "File", Clip(audio: "", to: 10, tempo: 120, runsOn: true))))
+        form.apply(.addSection(2, name: "Chorus", like: nil))
+        form.apply(.order([.init(1), .init(2), .init(1)]))
+        #expect(heard(Arrangement(form), beats: 0..<34, clicks(20)) == Array(0..<20) + Array(repeating: nil, count: 12) + [0, 1])
+        var loop = Arrangement(tempo: 120)
+        loop.loop(1, of: form, at: 0)
+        #expect(heard(loop, beats: 0..<18, clicks(20)) == Array(16..<20) + Array(repeating: nil, count: 12) + [16, 17])
     }
 
     @Test func aRecordingThatIsNotReadyIsSilent() {

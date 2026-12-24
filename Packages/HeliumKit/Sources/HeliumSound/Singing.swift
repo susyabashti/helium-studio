@@ -2,15 +2,18 @@ import Foundation
 import HeliumDSP
 import HeliumSong
 
-/// A recording that is ready to play: exactly one time round the loop.
+/// A recording that is ready to play. A voice lasts exactly one time round the loop.
 final class Sound: @unchecked Sendable {
     let pointer: OpaquePointer
 
     init(_ pointer: OpaquePointer) { self.pointer = pointer }
     deinit { helium_sound_destroy(pointer) }
 
+    /// How many samples it has on each side.
+    var length: Int { Int(helium_sound_length(pointer)) }
+
     var samples: (left: [Float], right: [Float]) {
-        let count = Int(helium_sound_length(pointer))
+        let count = length
         var left = [Float](repeating: 0, count: count), right = left
         helium_sound_read(pointer, &left, &right)
         return (left, right)

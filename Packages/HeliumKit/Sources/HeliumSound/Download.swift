@@ -1,0 +1,77 @@
+import AVFoundation
+import HeliumSong
+
+/// Fetches a sound file from the web, for an agent that has found one.
+public final class Download: NSObject, URLSessionDownloadDelegate {
+    /// In bytes. Ten minutes in the best quality fit into this.
+    static let largest: Int64 = 250_000_000
+
+    private let link: URL
+    private var answer: CheckedContinuation<(file: URL, name: String), any Error>?
+    private var problem: AudioFile.Problem?
+
+    private init(_ link: URL) { self.link = link }
+
+    /// The file is in a folder for things that nobody needs for long, and the name is what the server calls it.
+    public static func fetch(_ link: URL) async throws -> (file: URL, name: String) {
+        guard Audio.isPublic(link) else { throw AudioFile.Problem("Helium only fetches files from https links on the web, and \(link.absoluteString) is not one.") }
+        // No cookies and no passwords: a file that everybody may have needs neither.
+        let settings = URLSessionConfiguration.ephemeral, queue = OperationQueue()
+        (settings.timeoutIntervalForRequest, settings.timeoutIntervalForResource) = (30, 300)
+        settings.httpAdditionalHeaders = ["Accept": "audio/*, */*;q=0.5"]
+        queue.maxConcurrentOperationCount = 1
+        let download = Download(link), session = URLSession(configuration: settings, delegate: download, delegateQueue: queue), task = session.downloadTask(with: link)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.addOperation {
+                    download.answer = continuation
+                    task.resume()
+                }
+            }
+        } onCancel: { task.cancel() }
+    }
+
+    // MARK: - All of these are called one after another
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        let isAllowed = request.url.map(Audio.isPublic) == true
+        if !isAllowed { problem = AudioFile.Problem("\(link.absoluteString) leads to a place that Helium doesn’t fetch files from.") }
+        completionHandler(isAllowed ? request : nil)
+    }
+
+    public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytes: Int64, totalBytesWritten sum: Int64, totalBytesExpectedToWrite all: Int64) {
+        guard max(sum, all) > Self.largest else { return }
+        problem = AudioFile.Problem("The file at \(link.absoluteString) is larger than \(Self.largest / 1_000_000) MB.")
+        downloadTask.cancel()
+    }
+
+    public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo place: URL) {
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        guard problem == nil, let answer else { return }
+        guard status == 200 else { return problem = AudioFile.Problem("The server answered \(status) for \(link.absoluteString).") }
+        let start = (try? FileHandle(forReadingFrom: place).read(upToCount: 512)) ?? Data()
+        guard Audio.kind(of: start) != nil else {
+            let isPage = String(decoding: start, as: UTF8.self).lowercased().contains("<html") || downloadTask.response?.mimeType == "text/html"
+            return problem = AudioFile.Problem(isPage ? "\(link.absoluteString) is a web page and not a sound file. Look for the link to the file itself." : "\(link.absoluteString) is not a sound file that Helium can read. \(AudioFile.kinds) work.")
+        }
+        // The system deletes the file as soon as this returns.
+        let mine = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)")
+        do {
+            try FileManager.default.moveItem(at: place, to: mine)
+            let name = downloadTask.response?.suggestedFilename ?? link.lastPathComponent
+            self.answer = nil
+            answer.resume(returning: (mine, (name as NSString).deletingPathExtension.removingPercentEncoding ?? name))
+        } catch {
+            problem = AudioFile.Problem("The file could not be kept: \(error.localizedDescription)")
+        }
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        answer?.resume(throwing: problem ?? error ?? URLError(.badServerResponse))
+        answer = nil
+    }
+}
+
+/// Its properties are only touched on the queue of its session.
+extension Download: @unchecked Sendable {}

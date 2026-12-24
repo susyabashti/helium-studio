@@ -1,29 +1,47 @@
 import AVFAudio
 import HeliumSong
 
-/// Makes the sound of recorded voices, away from the main thread, and keeps the last ones.
+/// Makes the sound of recorded voices and sound files, away from the main thread, and keeps what the song needs.
 @MainActor
 final class Booth {
-    /// Another voice is ready to be heard.
+    /// Something that has to be made before anybody can hear it.
+    enum Order: Hashable {
+        case voice(Recipe), cut(Cut)
+
+        /// The other one would do until this one is ready.
+        func isCloseTo(_ other: Order) -> Bool {
+            switch (self, other) {
+            case (.voice(let a), .voice(let b)): a.isCloseTo(b)
+            case (.cut(let a), .cut(let b)): a.isCloseTo(b)
+            default: false
+            }
+        }
+    }
+
+    /// Something else is ready to be heard.
     var onReady: () -> Void = {}
 
-    private let rate: Double
+    private let rate: Double, shelf: Shelf
     private var takes: [Take.ID: Take] = [:]
     private var recordings: [Take.ID: Recording] = [:]
+    private var files: [Audio.ID: Audio] = [:]
     /// The one that was used last is at the end.
-    private var ready: [(recipe: Recipe, sound: Sound)] = []
-    private var making: [Recipe: Task<Void, Never>] = [:]
+    private var ready: [(order: Order, sound: Sound)] = []
+    private var making: [Order: Task<Void, Never>] = [:]
+    /// What was asked for since the booth was tidied up.
+    private var wanted: Set<Order> = []
 
     /// A recording without its packaging, and the same with nothing but the voice.
     private struct Recording {
         var plain, clean: Task<[Float], any Error>?
     }
 
-    init(rate: Double) { self.rate = rate }
+    init(rate: Double, shelf: Shelf = Shelf()) { (self.rate, self.shelf) = (rate, shelf) }
 
-    func keep(_ all: [Take]) {
+    func keep(_ all: [Take], _ audio: [Audio]) {
         takes = Dictionary(all.map { ($0.id, $0) }) { $1 }
         recordings = recordings.filter { takes[$0.key] != nil }
+        files = Dictionary(audio.map { ($0.id, $0) }) { $1 }
     }
 
     /// One that was recorded just now, so that nobody has to unpack it again.
@@ -34,32 +52,63 @@ final class Booth {
         recordings[take.id] = Recording(plain: ready(samples), clean: clean.map(ready))
     }
 
-    /// Nil as long as it isn't there. Then it is on its way, unless the recording is gone.
-    func sound(for recipe: Recipe) -> Sound? {
-        if let index = ready.firstIndex(where: { $0.recipe == recipe }) {
+    func keep(_ file: Audio) { files[file.id] = file }
+
+    func sound(for recipe: Recipe) -> Sound? { sound(for: .voice(recipe)) }
+    func sound(for cut: Cut) -> Sound? { sound(for: .cut(cut)) }
+
+    /// Nil as long as it isn't there. Then it is on its way, unless the recording or the file is gone.
+    private func sound(for order: Order) -> Sound? {
+        wanted.insert(order)
+        if let index = ready.firstIndex(where: { $0.order == order }) {
             ready.append(ready.remove(at: index))
             return ready.last?.sound
         }
-        if making[recipe] == nil, let task = make(recipe) { making[recipe] = task }
-        return ready.last { $0.recipe.isCloseTo(recipe) }?.sound
+        if making[order] == nil, let task = make(order) { making[order] = task }
+        return ready.last { $0.order.isCloseTo(order) }?.sound
     }
 
-    /// Returns once the sound is there.
-    func prepare(_ recipe: Recipe) async {
-        _ = sound(for: recipe)
-        await making[recipe]?.value
+    /// Returns once everything in an arrangement can be heard without a gap.
+    func prepare(_ arrangement: Arrangement) async {
+        let pieces = arrangement.parts.flatMap(arrangement.pieces(of:)), orders = pieces.compactMap { $0.recipe.map(Order.voice) ?? $0.cut.map(Order.cut) }
+        for order in orders { _ = sound(for: order) }
+        for order in orders { await making[order]?.value }
     }
 
-    private func make(_ recipe: Recipe) -> Task<Void, Never>? {
-        guard let take = takes[recipe.vocal.take] else { return nil }
-        let samples = samples(of: take, isClean: recipe.vocal.isClean), rate = rate
+    /// The song has asked for all it needs, and that stays, however much it is. Of the rest only the last few are kept, for
+    /// somebody who changes their mind.
+    func tidy() {
+        let others = ready.filter { !wanted.contains($0.order) }.suffix(8), minutes = 60 * Int(rate)
+        var room = 5 * minutes, kept = Set<Order>()
+        for other in others.reversed() where other.sound.length < room {
+            room -= other.sound.length
+            kept.insert(other.order)
+        }
+        ready.removeAll { !wanted.contains($0.order) && !kept.contains($0.order) }
+        wanted = []
+    }
+
+    private func make(_ order: Order) -> Task<Void, Never>? {
+        guard let work = work(for: order) else { return nil }
         return Task {
-            let singing = Task.detached(priority: .userInitiated) { take.sing(recipe, samples: try await samples.value, rate: rate) }
-            let sound = try? await singing.value
-            making[recipe] = nil
+            let sound = try? await work.value
+            making[order] = nil
             guard let sound else { return }
-            ready = ready.suffix(15) + [(recipe, sound)]
+            ready.append((order, sound))
             onReady()
+        }
+    }
+
+    private func work(for order: Order) -> Task<Sound, any Error>? {
+        let rate = rate
+        switch order {
+        case .voice(let recipe):
+            guard let take = takes[recipe.vocal.take] else { return nil }
+            let samples = samples(of: take, isClean: recipe.vocal.isClean)
+            return Task.detached(priority: .userInitiated) { take.sing(recipe, samples: try await samples.value, rate: rate) }
+        case .cut(let cut):
+            guard let file = files[cut.audio], let place = shelf.place(of: file), shelf.has(file) else { return nil }
+            return Task.detached(priority: .userInitiated) { try AudioFile.sound(of: cut, in: file, at: place, rate: rate) }
         }
     }
 
