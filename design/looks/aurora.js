@@ -65,9 +65,22 @@ void main(){
   o=vec4(min(c0*fold*far*top*part,vec3(24.)),1.);
 }`;
 
+  // Water draws a reflection out downward: a hair by the horizon, more and more toward your feet.
+  const DRAWN = `float drawn(vec2 q){ return .0022+.055*smoothstep(0.,.5,-q.y/sqrt(1.+dot(q,q))); }`;
+  // The first of two passes fills in between the steps of the second, so even a thin bright line melts instead of repeating.
+  const DRAW_F = `#version 300 es
+precision highp float; uniform sampler2D uDeep; uniform vec4 uRay; in vec2 vT; out vec4 o;
+${DRAWN}
+void main(){
+  float e=.05*drawn((vT*2.-1.)*uRay.xy+uRay.zw), l=log2(max(1.,e*float(textureSize(uDeep,0).y))); vec3 s=vec3(0.);
+  for(int i=-4;i<5;i++) s+=textureLod(uDeep,vT+vec2(0.,float(i)*e),l).rgb*(5.-abs(float(i)));
+  o=vec4(s/25.,1.);
+}`;
+
   // Black water: the curtain upside down, broken by slow ripples and by a ring from every kick.
   const WATER_F = `#version 300 es
 precision highp float; uniform sampler2D uSky,uDeep; uniform vec3 uEye,uR,uB; uniform vec4 uRay,uKick[${KICKS}]; uniform float uTime,uWet; in vec2 vT; out vec4 o;
+${DRAWN}
 void main(){
   vec3 c=textureLod(uSky,vT,0.).rgb; vec2 q=(vT*2.-1.)*uRay.xy+uRay.zw; vec3 d=normalize(uR*q.x+vec3(0.,q.y,0.)-uB);
   if(d.y<-.0012){
@@ -75,9 +88,9 @@ void main(){
     n+=vec2(.55,.83)*cos(dot(W.xz,vec2(.55,.83))*9.+uTime*.9)*.30+vec2(-.7,.71)*cos(dot(W.xz,vec2(-.7,.71))*15.-uTime*1.2)*.22+vec2(.2,.98)*cos(dot(W.xz,vec2(.2,.98))*27.+uTime*1.7)*.16;
     n*=.018;
     for(int i=0;i<${KICKS};i++){ vec4 k=uKick[i]; if(k.y<1e-4) continue; vec2 e=W.xz-k.zw; float r=length(e)+1e-4, x=(r-k.x)/(.06+k.x*.05); n+=e/r*k.y*exp(-x*x)*cos(x*3.4); }
-    float f=.03+.97*pow(1.-clamp(-d.y,0.,1.),5.), wide=.0022+.055*smoothstep(0.,.5,-d.y); vec3 s=vec3(0.); float w=0.;
+    float f=.03+.97*pow(1.-clamp(-d.y,0.,1.),5.), wide=drawn(q), l=log2(2.+.10*wide*float(textureSize(uDeep,0).y)); vec3 s=vec3(0.); float w=0.;
     vec2 off=vec2(n.x*.9,n.y*1.5)*near;
-    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=1.-.8*e*e; s+=textureLod(uDeep,vT+off+vec2(e*wide*.10,e*wide),1.+wide*34.).rgb*k; w+=k; }
+    for(int i=0;i<9;i++){ float e=(float(i)-4.)/4., k=1.-.8*e*e; s+=textureLod(uDeep,vT+off+vec2(0.,e*wide),l).rgb*k; w+=k; }
     c+=s/w*f*uWet;
   }
   o=vec4(c,1.);
@@ -111,7 +124,7 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
   function stage(canvas) {
     const g = H.gpu.open(canvas); if (!g) return null; const { gl } = g;
     const { springs, clamp, mix, smooth } = H.ear, { BEATS, LANES } = H.song, LANE = Object.fromEntries(LANES.map(l => [l.id, l]));
-    const P = { note: g.program(NOTE_V, NOTE_F), line: g.program(H.gpu.QUAD, LINE_F), cloth: g.program(CLOTH_V, CLOTH_F), water: g.program(H.gpu.QUAD, WATER_F), voice: g.program(VOICE_V, VOICE_F) };
+    const P = { note: g.program(NOTE_V, NOTE_F), line: g.program(H.gpu.QUAD, LINE_F), cloth: g.program(CLOTH_V, CLOTH_F), draw: g.program(H.gpu.QUAD, DRAW_F), water: g.program(H.gpu.QUAD, WATER_F), voice: g.program(VOICE_V, VOICE_F) };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches);
 
     const quad = g.buffer(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]));
@@ -134,12 +147,12 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
       const t = g.texture(W, R, { mips: true, format: gl.RGBA8, wrapS: gl.REPEAT, wrapT: gl.REPEAT }); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, R, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D); return t;
     })();
 
-    let W = 0, Hh = 0, soft, sky, deepSoft, deep, all, bloom, time = 0, cam = null; const touches = [];
+    let W = 0, Hh = 0, soft, sky, deepSoft, deep, drawn, all, bloom, time = 0, cam = null; const touches = [];
     function resize(w, h) {
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
-      if (sky) [soft, sky, deepSoft, deep, all, bloom].forEach(t => t.free());
+      if (sky) [soft, sky, deepSoft, deep, drawn, all, bloom].forEach(t => t.free());
       W = canvas.width = w; Hh = canvas.height = h; const a = w >> 1, b = h >> 1;
-      soft = g.smooth(w, h); sky = g.target(w, h); deepSoft = g.smooth(a, b); deep = g.target(a, b, { mips: true }); all = g.target(w, h); bloom = g.chain(w, h);
+      soft = g.smooth(w, h); sky = g.target(w, h); deepSoft = g.smooth(a, b); deep = g.target(a, b, { mips: true }); drawn = g.target(a, b, { mips: true }); all = g.target(w, h); bloom = g.chain(w, h);
     }
 
     // The path of the cloth is a direction that wanders, added up step by step. Cloth bends but never stretches.
@@ -214,12 +227,13 @@ void main(){ float d=abs(vQ.y), e=pow(max(0.,1.-vQ.x*vQ.x),1.5); o=vec4(vec3(.86
         sheet({ uCol: [0, 0, 0], uAt: [.05, -1.15, .02, 0], uGain: .17 * dim, uDelay: .22, uSoft: 2.6, uPulse: 0 });
         if (listen > .01) { gl.bindVertexArray(voiceVao); P.voice.set({ uVP: vp, uV: [time * 1.2, .012 + .085 * level, Math.min(1.05, .62 * a), listen * (.55 + .7 * level)], uFlip: flip, uPx: a }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 522); }
       };
-      cloth(soft, 1); soft.resolve(sky); cloth(deepSoft, -1); deepSoft.resolve(deep); g.add(false); gl.bindTexture(gl.TEXTURE_2D, deep.t); gl.generateMipmap(gl.TEXTURE_2D);
+      const lens = [fov * a, fov, 0, up * fov], mips = t => { gl.bindTexture(gl.TEXTURE_2D, t.t); gl.generateMipmap(gl.TEXTURE_2D); };
+      cloth(soft, 1); soft.resolve(sky); cloth(deepSoft, -1); deepSoft.resolve(deep); g.add(false); mips(deep); g.fill(P.draw, drawn, { uDeep: deep, uRay: lens }); mips(drawn);
 
       const rings = new Float32Array(KICKS * 4); let r = 0;
       for (const t of touches) if (r < 2) rings.set([t.age * .62, .10 * smooth(0, .08, t.age) * Math.exp(-t.age * 1.3), t.x, t.z], r++ * 4);
       for (const [age, v] of kicks) if (r < KICKS) rings.set([.05 + age * .66, .055 * v * motion * smooth(0, .08, age) * Math.exp(-age * 1.15), 0, .02], r++ * 4);
-      g.fill(P.water, all, { uSky: sky, uDeep: deep, uEye: eye, uR: R, uB: B, uRay: [fov * a, fov, 0, up * fov], uKick: rings, uTime: time, uWet: 1.0 });
+      g.fill(P.water, all, { uSky: sky, uDeep: drawn, uEye: eye, uR: R, uB: B, uRay: lens, uKick: rings, uTime: time, uWet: 1.0 });
       g.show(all, bloom.run(all, .84), { bloom: .055, bleach: .25, exposure: st.exposure * 1.12, feather: st.feather, time });
       gl.bindVertexArray(null);
     }
