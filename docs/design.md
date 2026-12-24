@@ -41,6 +41,31 @@ The background is pure black. A projector shows black as no light at all, so on 
 
 The stage goes to the projector as its own full-screen picture. You drag its four corners until it fits the wall, and set brightness and motion there.
 
+## Looks
+
+The song can be drawn in more than one way. The ring is the approved look. The Orb and the Aurora are two proposals beside it, waiting for a decision. All three play the same session from the same tracks, and nothing else about the studio changes with them.
+
+| Look | What the song is | While you talk |
+| --- | --- | --- |
+| Ring | An object: strips of glass lying over black water | The ring rises to face you |
+| Orb | A drop of liquid glass, lit from all around | The drop calms down to one clean band of colour, and a white band inside it trembles with your voice |
+| Aurora | A curtain of light hanging over black water | The curtain parts, and your voice is a white line on the water |
+
+| In the music | Orb | Aurora |
+| --- | --- | --- |
+| A track | A lamp at its own place around the drop. The colours come from the glass splitting its light. | Light at its own height in the cloth, low notes at the hem and high notes at the top |
+| The kick | Waves climb through the glass, one step for each beat | A swell runs through the cloth and a ring spreads on the water |
+| The melody | A thread inside the drop, with a bright bead at the note you hear now | A line drawn across the cloth |
+| Time | Turns past the front | Flows out from the middle to both sides |
+| The agent at work | A white lamp circles the drop | A white pulse runs along the hem |
+| A new track | Its lamp flares, and a ripple crosses from that side | Its light starts in the middle and spreads outward |
+
+Studio shows the ring's timeline in every look, because editing needs a timeline.
+
+On an M3 Max at 2048 by 1536, one frame took 3.3 ms for the Ring, 2.8 ms for the Orb and 3.3 ms for the Aurora. A 120 Hz display leaves 8.3 ms. The Aurora was measured before the last change to its reflection.
+
+To compare them, serve the `design` folder and open `looks.html`. The switch is at the top, and the left and right arrow keys work too.
+
 ## Keys
 
 | Key | What it does |
@@ -73,3 +98,13 @@ The stage goes to the projector as its own full-screen picture. You drag its fou
 | `js/commands.js` | The phrases it understands by itself |
 | `js/room.js` | The projector view and fitting the corners |
 | `js/app.js` | The session, the movement between poses, and the controls |
+
+The two proposed looks are in `design/looks` and leave the preview's files as they are.
+
+| File | What it holds |
+| --- | --- |
+| `looks/gpu.js` | The pieces of WebGL both looks share, such as bloom and the last pass to the screen |
+| `looks/ear.js` | What a look can hear: which notes are ringing and how hard each track is playing |
+| `looks/orb.js` | The Orb |
+| `looks/aurora.js` | The Aurora |
+| `looks/looks.js` | The switch, and the crossfade between looks |
