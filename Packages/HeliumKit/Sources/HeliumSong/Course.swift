@@ -14,7 +14,7 @@ public struct Course: Sendable {
 
     /// The beat the song would have begun on, if it had been played up to here in its order.
     private var start = 0.0
-    /// The beat on which a turn that somebody chose takes over. Whatever else changes before that has to wait for it.
+    /// The beat on which another section takes over, unless the song just goes on to it. Whatever else changes before that has to wait.
     private var arrival = -Double.infinity
     /// While the session is told step by step, the beat on which the last step arrives.
     private var ending: Double?
@@ -31,7 +31,11 @@ public struct Course: Sendable {
     /// The beat the present turn began on.
     private var since: Double { start + form.beats(of: turn).lowerBound }
 
-    private static func round(at beat: Double) -> Double { (beat / Song.beats).rounded(.down) * Song.beats }
+    /// The beat on which a round began. The count-in belongs to the first one.
+    private static func round(at beat: Double) -> Double { max((beat / Song.beats).rounded(.down), 0) * Song.beats }
+
+    /// The place in the order that the song has reached, if it is played to its end.
+    private func turn(at beat: Double) -> Int { form.turn(at: max(beat, arrival, 0) - start) }
 
     /// How many beats of the present turn are over. Round and round, it begins again when they are all over.
     public func passed(at beat: Double) -> Double {
@@ -65,7 +69,7 @@ public struct Course: Sendable {
     }
 
     private mutating func layOut(at beat: Double, isEdit: Bool = false) {
-        let isEdit = isEdit && beat >= arrival, beat = max(beat, arrival)
+        let isEdit = isEdit && beat >= arrival, beat = max(beat, arrival, 0)   // nothing is heard in the count-in
         if !isUnderWay {
             arrangement = Arrangement(always: section.loop)
         } else if isLooping {
@@ -86,7 +90,7 @@ public struct Course: Sendable {
             }
             if beat >= ending { self.ending = nil }
         } else if !isLooping {
-            turn = form.turn(at: max(beat, arrival) - start)
+            turn = turn(at: beat)
         }
     }
 
@@ -114,7 +118,7 @@ public struct Course: Sendable {
     /// Moves the needle to a beat of the round that plays, and answers with the beat that it has to be put on. It finds everything as
     /// it is now, as if the round had begun like that. Nobody goes back to hear once more what they have just changed.
     public mutating func jump(to beat: Double, at now: Double) -> Double {
-        let round = max(Self.round(at: now), 0)
+        let round = Self.round(at: now)
         if isUnderWay, !isTelling {
             start -= max(since - round, 0)
             arrival = -.infinity
@@ -141,14 +145,27 @@ public struct Course: Sendable {
     /// From `beat` on, the song is another one. What plays is still the same turn, wherever it is in the order by now. Round
     /// and round, it goes to `section` if there is one to go to.
     public mutating func change(to new: SongForm, at beat: Double, goingTo section: SongForm.Section.ID? = nil, isEdit: Bool = false) {
-        let began = since, before = form
+        // What plays right before that. By then, the song may have gone on to it.
+        let last = min(isEdit ? beat : beat - 0.001, arrangement.end - 0.001)
+        if isUnderWay, !isLooping { turn = turn(at: last) }
+        let before = form, began = since, old = self.section.id, heard = arrangement.stretch(at: last)?.section
+        let round = isLooping || last >= start + form.beats ? began : Self.round(at: last)
         form = new
         if new.isLoop { isLooping = true }
-        turn = new.turn(like: turn, of: before)
-        if isLooping, let section, self.section.id != section, let other = new.order.firstIndex(where: { $0.section == section }) {
-            (turn, start, arrival) = (other, Self.round(at: beat) - new.beats(of: other).lowerBound, beat)
+        let place = new.turn(like: turn, of: before, isLooping: isLooping)
+        turn = clamped(place)
+        // One that was taken out before it came leaves the loop where it is.
+        if isLooping, let section = section ?? (new[old] == nil ? heard : nil), self.section.id != section, let other = new.order.firstIndex(where: { $0.section == section }) { turn = other }
+        let beats = new.beats(of: turn)
+        if !isLooping, place == new.order.count {
+            (start, arrival) = (began - new.beats, beat)                      // nothing comes after what was taken out
+        } else if self.section.id != old {
+            (start, arrival) = (Self.round(at: beat) - beats.lowerBound, beat)
         } else {
-            start = began - new.beats(of: turn).lowerBound
+            // The round that plays is one of those that the turn has in the song.
+            let begin = max(began, round + Song.beats - (beats.upperBound - beats.lowerBound))
+            if begin > began { arrival = max(arrival, begin) }
+            start = begin - beats.lowerBound
         }
         ending = nil
         layOut(at: beat, isEdit: isEdit)
@@ -163,12 +180,13 @@ public struct Course: Sendable {
 }
 
 extension SongForm {
-    /// Where a turn of another song is in this one: the same section, the same time it comes. If the section is gone, it is
-    /// what took its place.
-    func turn(like turn: Int, of other: SongForm) -> Int {
+    /// Where a turn of another song is in this one: the same section, the same time it comes. If it was taken out, that is what
+    /// took its place, or the end. Whoever stays with a section doesn't mind which of its turns it is, as long as there is one.
+    func turn(like turn: Int, of other: SongForm, isLooping: Bool) -> Int {
         guard other.order.indices.contains(turn) else { return 0 }
-        let section = other.order[turn].section, times = other.order.prefix(turn).count { $0.section == section }
-        let places = order.indices.filter { order[$0].section == section }
-        return places.isEmpty ? min(other.order.prefix(turn).count { self[$0.section] != nil }, order.count - 1) : places[min(times, places.count - 1)]
+        var rest = other.order
+        let section = rest.remove(at: turn).section, times = other.order.prefix(turn).count { $0.section == section }
+        let places = !isLooping && order == rest ? [] : order.indices.filter { order[$0].section == section }
+        return places.isEmpty ? other.order.prefix(turn).count { self[$0.section] != nil } : places[min(times, places.count - 1)]
     }
 }

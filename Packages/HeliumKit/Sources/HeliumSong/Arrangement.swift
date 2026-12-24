@@ -118,9 +118,9 @@ public struct Arrangement: Hashable, Sendable {
         end = .infinity
     }
 
-    /// Plays a song in its order, up to its end. Its first beat is, or was, at `start`.
+    /// Plays a song in its order, up to its end. Its first beat is, or was, at `start`. If it is over already, it ends on `beat`.
     public mutating func play(_ form: SongForm, since start: Double, at beat: Double, isEdit: Bool = false) {
-        end = start + form.beats
+        end = max(start + form.beats, min(beat, end))
         for turn in form.order.indices {
             let beats = form.beats(of: turn), section = form.section(in: turn), begin = start + beats.lowerBound, from = max(begin, beat)
             guard start + beats.upperBound > beat else { continue }

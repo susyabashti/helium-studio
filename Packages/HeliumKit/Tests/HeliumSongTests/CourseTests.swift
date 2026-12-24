@@ -78,9 +78,28 @@ struct CourseTests {
         course.setLooping(false, at: 33)
         #expect(heard(course, 47, 48, 63, 64) == [1, 1, 1, 2])
         // Before the first beat, everything is still ahead.
-        course = begun(isLooping: true)
-        course.setLooping(false, at: 0)
-        #expect(heard(course, 0, 31, 32) == [1, 1, 2])
+        for beat in [0, -1.5] {
+            course = begun(isLooping: true)
+            course.setLooping(false, at: beat)
+            #expect(heard(course, 0, 31, 32) == [1, 1, 2] && course.arrangement.end == 112)
+        }
+    }
+
+    /// Nothing that happens in the count-in brings the song to another place.
+    @Test func theCountInBelongsToTheFirstRound() {
+        for isLooping in [true, false] {
+            var course = begun(at: 3, isLooping: isLooping)
+            course.follow(to: -2)
+            #expect(course.turn == 3 && course.passed(at: -2) == 0)
+            let before = course.arrangement
+            course.change(to: form, at: -1.5, isEdit: true)
+            course.change(to: form, at: 0)
+            course.follow(to: -1)
+            #expect(course.turn == 3 && course.arrangement == before && course.jump(to: 2, at: -1) == 2)
+            course.setLooping(!isLooping, at: -1)
+            course.setLooping(isLooping, at: -0.5)
+            #expect(course.turn == 3 && heard(course, 0, 15.9, 16) == [3, 3, isLooping ? 3 : 2])
+        }
     }
 
     @Test func itStaysWithWhatPlays() {
@@ -113,6 +132,20 @@ struct CourseTests {
         course.change(to: form, at: 24, goingTo: chorus)
         course.change(to: form, at: 22, isEdit: true)
         #expect(heard(course, 23.9, 24) == [1, 2])
+        // Or because the one that plays is taken out.
+        course = begun(at: 3, isLooping: true)
+        var form = form
+        for change in form.removing(3) { form.apply(change) }
+        course.change(to: form, at: 24)
+        course.change(to: form, at: 22, isEdit: true)
+        #expect(course.section.id != bridge && heard(course, 23.9, 24) == [3, course.section.id])
+        // If it is taken out before it comes, the loop stays where it is.
+        for (beat, isEdit) in [(22.0, true), (24, false)] {
+            course = begun(isLooping: true)
+            _ = course.go(to: 3, at: 24)
+            course.change(to: form, at: beat, isEdit: isEdit)
+            #expect(course.section.id == verse && heard(course, 21, 22, 24, 500) == [1, 1, 1, 1])
+        }
     }
 
     /// A needle that is moved finds everything as it is now, and not as it was when the round began.
@@ -193,6 +226,80 @@ struct CourseTests {
         new.apply(.removeSection(verse))
         course.change(to: new, at: 56)
         #expect(course.turn == 2 && course.section.name == "Chorus" && heard(course, 55, 56, 63) == [1, 2, 2], "What took its place")
+    }
+
+    /// Without the turn that plays, or with fewer rounds of it, the song goes on with the next one, and that has all of its rounds.
+    @Test func whatIsTakenOutMakesWayForTheNext() {
+        func without(_ turn: Int, now: Double, at beat: Double) -> Course {
+            var course = begun(isLooping: false), new = form
+            course.follow(to: now)
+            for change in form.removing(turn) { new.apply(change) }
+            course.change(to: new, at: beat)
+            course.follow(to: now)
+            return course
+        }
+        // Verse, chorus, verse, bridge, chorus. In its second round, the first verse is taken out.
+        var course = without(0, now: 22, at: 24)
+        #expect(course.turn == 0 && course.section.id == chorus && heard(course, 23, 24, 31, 32, 48, 64, 95, 96) == [1, 2, 2, 1, 3, 2, 2, nil])
+        // A moment before the chorus comes, that is too late for it to begin again.
+        course = without(0, now: 31.5, at: 36)
+        #expect(course.turn == 0 && heard(course, 31.9, 32, 36, 47, 48, 64) == [1, 2, 2, 2, 1, 3])
+        // The verse in the middle isn't the first one once more.
+        course = without(2, now: 50, at: 52)
+        #expect(course.turn == 2 && heard(course, 51, 52, 63, 64) == [1, 3, 3, 2])
+        // After the last one, the song is over.
+        course = without(4, now: 90, at: 92)
+        #expect(course.turn == 3 && heard(course, 91, 92) == [2, nil] && course.arrangement.end == 92 && !course.isOver(at: 91) && course.isOver(at: 92))
+        // It stays that way, whatever is changed in its last echo, but if the last one comes back, it is where it was.
+        course.change(to: course.form, at: 94, isEdit: true)
+        #expect(heard(course, 91, 92, 94) == [2, nil, nil] && course.arrangement.end == 92)
+        course.change(to: form, at: 95, isEdit: true)
+        course.follow(to: 95)
+        #expect(course.turn == 4 && heard(course, 95, 111, 112) == [2, 2, nil] && course.passed(at: 95) == 15)
+        // Whoever stays with a section stays with it, as long as it is somewhere in the song.
+        var loop = begun(isLooping: true), new = form
+        for change in form.removing(0) { new.apply(change) }
+        loop.change(to: new, at: 24)
+        #expect(loop.turn == 1 && heard(loop, 23, 24, 500) == [1, 1, 1])
+
+        func times(_ times: Int, now: Double, at beat: Double) -> Course {
+            var course = begun(isLooping: false), new = form, order = form.order
+            course.follow(to: now)
+            order[0].times = times
+            new.apply(.order(order))
+            course.change(to: new, at: beat)
+            course.follow(to: now)
+            return course
+        }
+        course = times(1, now: 5, at: 8)
+        #expect(course.turn == 0 && heard(course, 8, 15, 16, 32, 48) == [1, 1, 2, 1, 3])
+        course = times(1, now: 14, at: 16)
+        #expect(course.turn == 0 && heard(course, 15, 16, 32) == [1, 2, 1])
+        course = times(1, now: 15.5, at: 20)
+        #expect(course.turn == 0 && heard(course, 15.5, 20, 31, 32, 48) == [1, 1, 1, 2, 1], "The second round has begun, so it is played to its end")
+        course = times(1, now: 22, at: 24)
+        #expect(course.turn == 0 && heard(course, 24, 31, 32, 48, 64) == [1, 1, 2, 1, 3])
+        course = times(3, now: 30, at: 32)
+        #expect(course.turn == 0 && heard(course, 32, 47, 48) == [1, 1, 2])
+        // Too late for a third one, because the chorus has begun by then.
+        course = times(3, now: 31.5, at: 36)
+        #expect(course.turn == 0 && heard(course, 31.9, 32, 36, 47, 48) == [1, 2, 2, 2, 1])
+        course.follow(to: 33)
+        #expect(course.turn == 1)
+        // Wherever the needle was put before, what plays goes on up to the bar on which its place has changed.
+        course = begun(at: 2, isLooping: false)
+        course.follow(to: 13)
+        var moved = form, order = form.order
+        order.swapAt(1, 2)
+        moved.apply(.order(order))
+        course.change(to: moved, at: 16)
+        course.follow(to: 13)
+        #expect(course.turn == 1 && heard(course, 13, 15.9, 16, 32, 48) == [1, 1, 2, 3, 2])
+        // A song that is over stays that way.
+        course = begun(isLooping: false)
+        course.follow(to: 113)
+        course.change(to: form, at: 116)
+        #expect(course.isOver(at: 113) && heard(course, 111, 112, 116) == [2, nil, nil])
     }
 
     @Test func aLoopGoesWhereSomethingChanges() {

@@ -390,6 +390,7 @@ final class Studio: Desk {
         landing = bar ?? Arrangement.nextBar(after: clock.now.beat)
         let before = course.section.id
         course.change(to: heard(form), at: landing, goingTo: room == nil ? section : nil)
+        course.follow(to: clock.now.beat)
         if !isPlaying, course.section.id != before { head(for: course.turn) }
         tell(did, from: landing, for: Song.beats)
         apply()
