@@ -203,12 +203,13 @@ protocol Painter: AnyObject {
 private extension Look {
     func painter(_ workshop: Workshop) throws -> any Painter {
         switch self {
+        case .ring: throw StageError.missing("a painter for the ring")
         case .orb: try OrbPainter(workshop)
+        case .aurora: try AuroraPainter(workshop)
         case .bloom: try BloomPainter(workshop)
         case .pixel: try PixelPainter(workshop)
         case .cell: try CellPainter(workshop)
         case .dream: try DreamPainter(workshop)
-        default: throw StageError.missing("a painter for \(name)")
         }
     }
 }

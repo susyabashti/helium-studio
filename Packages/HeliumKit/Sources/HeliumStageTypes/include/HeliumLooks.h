@@ -243,4 +243,65 @@ typedef struct {
     int touchCount, lampCount, lineCount;
 } OrbUniforms;
 
+// MARK: - Aurora
+
+#define AURORA_REACH 4.6f                               // seconds from the middle of the curtain to its ends
+#define AURORA_TALL 1.3f                                // how high it is
+#define AURORA_LONG 6.0f                                // and how long each half of it, along the cloth
+
+/// The picture in the water is only drawn where the water can show it, plus a margin below the frame, so nothing is cut off there.
+/// These are parts of the height of the whole picture.
+#define AURORA_BELOW_FROM -0.12f
+#define AURORA_BELOW_TALL 0.58f
+
+enum { AuroraLightWidth = 1024, AuroraLightHeight = 256 };  // the light on the cloth: across is time, and up is pitch
+enum { AuroraRaysWidth = 2048, AuroraRaysHeight = 32 };
+enum { AuroraStripCount = 1280, AuroraRows = 14 };      // the cloth is made of strips
+enum { AuroraSheetCount = 4, AuroraRingCount = 16, AuroraVoiceLength = 260 };
+
+/// A note as light on the cloth.
+typedef struct {
+    simd_float3 color, cooled;              // where it begins, and on its way up
+    float age, length;                      // seconds since it was struck, and for how long it is held
+    float height, tail;                     // where it begins, and how tall its rays are
+    float flash;                            // how much brighter it is while it is struck
+    float rise, fall;                       // how many seconds it takes to come and to go
+    float held;                             // how much it gives way while it is held, from 0 to 1
+} AuroraNote;
+
+/// An edge between two strips of cloth. It stands on the water in one place and leans to another. The third number is the way it faces.
+typedef struct {
+    simd_float3 foot, top;
+} AuroraEdge;
+
+/// The cloth hangs in a few layers, one behind the other.
+typedef struct {
+    float forward, back, up;                // where it hangs
+    float light, soft;                      // how bright, and how much the notes on it melt into each other
+    float late;                             // how far behind the music it is, as a part of its length
+    float lines, agent;                     // how much there is of melodies, and of the light of the agent
+} AuroraSheet;
+
+typedef struct {
+    simd_float3 eye;
+    simd_float2 facing;                     // the sine and the cosine of the way it looks
+    simd_float2 lens;                       // how far it sees to the side and up, at a distance of 1
+    float raised;                           // how far the lens is shifted up
+    float isBelow;                          // 1 for the picture in the water
+
+    AuroraSheet sheets[AuroraSheetCount];
+    simd_float3 cool;                       // the cloth has a little light of its own
+    simd_float2 wander;                     // how far the two sets of rays have moved along it
+    float loop;                             // how many seconds a melody takes
+    float open, edge;                       // how far it is drawn aside, and how softly it ends there
+    float head;                             // where the light of the agent is
+
+    simd_float3 hums;                       // the three waves in the voice between its halves
+    float loud, wide, voice;                // how high they go, how far to each side, and how bright
+
+    simd_float3 ripples;                    // how far the ripples on the water have come
+    simd_float4 rings[AuroraRingCount];     // how far out, how strong, and where
+    int ringCount, lineCount;
+} AuroraUniforms;
+
 #endif
