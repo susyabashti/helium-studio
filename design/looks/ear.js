@@ -27,6 +27,27 @@
     return out;
   }
 
+  // The chords of the song, in order, each with what gives it its character. Read from the notes, so any chord will do.
+  const read = new WeakMap();
+  function chords(notes) {
+    if (read.has(notes)) return read.get(notes);
+    const all = [...new Set(notes.map(n => n.b))].sort((a, b) => a - b).map(b => {
+      const pitch = notes.filter(n => n.b === b).map(n => n.m).sort((a, b) => a - b), root = pitch[0], over = new Set(pitch.map(m => (m - root) % 12));
+      return { b, pitch, root: root % 12, third: over.has(3) ? 3 : over.has(4) ? 4 : 5, seventh: over.has(10) ? 10 : over.has(11) ? 11 : 0, voices: over.size };
+    });
+    all.forEach((c, i) => { const next = all[(i + 1) % all.length]; c.i = i; c.d = (next.b - c.b + BEATS - .001) % BEATS + .001; });
+    read.set(notes, all); return all;
+  }
+  // The chord under the music now, the ones on either side of it, and how many beats ago it came and is still to go.
+  function harmony(st) {
+    const tr = st.tracks.chords; if (!tr || !tr.notes.length) return null;
+    const all = chords(tr.notes), b = ((st.beat % BEATS) + BEATS) % BEATS; let i = all.length - 1; while (i > 0 && all[i].b > b) i--;
+    if (all[i].b > b) i = all.length - 1; const now = all[i], age = (b - now.b + BEATS) % BEATS;
+    return { now, was: all[(i + all.length - 1) % all.length], next: all[(i + 1) % all.length], age, left: now.d - age };
+  }
+  // From 0 to 1 the way a thing with weight arrives: quick, a little too far, and back. Worked out from the clock, so it always lands on the beat.
+  const land = (x, speed = 8, damp = .6) => { if (x <= 0) return 0; const w = speed * Math.sqrt(1 - damp * damp), k = damp * speed; return 1 - Math.exp(-k * x) * (Math.cos(w * x) + k / w * Math.sin(w * x)); };
+
   // Springs for everything that should move like a thing with weight.
   function springs(still) {
     const all = {};
@@ -47,5 +68,5 @@
     return line;
   }
 
-  H.ear = { hear, stroke, springs, swell, clamp, mix, smooth };
+  H.ear = { hear, harmony, chords, land, stroke, springs, swell, clamp, mix, smooth };
 })(window.Helium = window.Helium || {});

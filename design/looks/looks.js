@@ -6,6 +6,7 @@
     { id: 'ring', name: 'Ring', about: 'The song as a ring of glass. Every track is a strip, and every note is light inside it.' },
     { id: 'orb', name: 'Orb', about: 'The song as a drop of liquid glass. Every track is a lamp around it, and the beat moves its surface.' },
     { id: 'aurora', name: 'Aurora', about: 'The song as a curtain of light. Low notes glow at the hem, high notes at the top, and time flows out from the middle.' },
+    { id: 'bloom', name: 'Bloom', about: 'The song as a flower woven from light. Every chord has its own shape, and grows through it from the heart.' },
   ];
   const $ = id => document.getElementById(id), draw = H.stage.create, build = H.scene.build;
   const store = { get() { try { return localStorage.getItem('helium-look'); } catch (e) { return null; } }, set(v) { try { localStorage.setItem('helium-look', v); } catch (e) { /* not remembered */ } } };
