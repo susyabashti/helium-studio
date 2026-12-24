@@ -25,30 +25,30 @@ vec2 drift(vec2 z,out float s){ vec2 n=z-uDrift, d=vec2(1.-dot(uDrift,z),-(uDrif
 vec3 scene(vec2 z,float px,float soft_){
   float s; vec2 w=drift(z,s); px*=s; float r=length(w); if(r>.9985) return vec3(0.); float th=atan(w.y,w.x);
   r+=uVoice*(.6*sin(th*7.+uTime*5.1)+.4*sin(th*13.-uTime*7.3))*exp(-pow((r-.70)/.16,2.));
-  float A=-log2(1.-r)-uOpen; int near=int(floor(A-uAge+.5)); vec3 c=vec3(0.); float best=1e3; vec4 hit=vec4(0.); vec2 q=vec2(0.), face=vec2(0.), twin=vec2(0.); int who=-1; float size=1., turn=0., life=0., halfway=0.;
+  float A=-log2(1.-r)-uOpen; int near=int(floor(A-uAge+.5)); vec3 c=vec3(0.); float best=1e3; vec4 hit=vec4(0.); float clear=1.; vec2 q=vec2(0.), face=vec2(0.), twin=vec2(0.); int who=-1; float size=1., turn=0., life=0., halfway=0.;
   for(int k=-1;k<=1;k++){
     int i=near+k; if(i<0||i>=${RINGS}) continue; vec4 R=uRing[i]; float a=uAge+float(i), e=exp2(-(a+uOpen)), rc=1.-e, g=floor(a), f=a-g, D=TAU/(R.x*exp2(g));
     float p=g<1.?smoothstep(.50,.98,f):smoothstep(.02,.50,f), born=R.y+.5*TAU/R.x*(1.-exp2(-g)), rho=uCell*e*smoothstep(-.02,.45,a)*mix(1.28,1.,g<1.?0.:p*smoothstep(1.,.5,f)), room=rc*D*mix(.5,.25,p)*.95; rho=mix(rho,min(rho,room),smoothstep(.30,.80,a)*(1.-min(1.,uOpen)))*mix(1.,uDots,smoothstep(1.6,3.4,a)); float t=th-born, j=floor(t/D+.5), b=t-j*D, del=D*.25*p, v=abs(b), wide=mix(1.,clamp(.44*D*rc/rho*mix(1.,.5,p),1.,3.2),min(1.,uOpen));
     vec2 m=vec2(r*cos(v-del)-rc,r*sin(v-del)/wide); float d=length(m)-rho; vec2 m2=vec2(r*cos(v+del)-rc,r*sin(v+del)/wide), m3=vec2(r*cos(v-D+del)-rc,r*sin(v-D+del)/wide);
-    float neck=rho*1.3*pow(max(0.,4.*p*(1.-p)),.6), d2=length(m2)-rho, two=neck>1e-5?clamp(.5-.5*(d2-d)/neck,0.,1.):0., sg=b<0.?-1.:1., one=born+j*D+sg*del, other=one-2.*sg*del; d=smin(smin(d,d2,neck),length(m3)-rho,rho*1.6*smoothstep(.80,.25,a));
+    float neck=rho*1.3*pow(max(0.,4.*p*(1.-p)),.6), d2=length(m2)-rho, two=neck>1e-5?clamp(.5-.5*(d2-d)/neck,0.,1.):0., sg=b<0.?-1.:1., one=born+j*D+sg*del, other=one-2.*sg*del; d=smin(smin(d,d2,neck),length(m3)-rho,rho*1.6*smoothstep(.80,.25,a)*mix(1.,smoothstep(0.,.36,a),min(1.,uOpen)));
     c+=tone(i,th)*(.16*exp(-max(d,0.)/(rho*.30+.002))+.035*exp(-max(d,0.)/(rho*.9+.004)))*(.55+.75*R.w)*smoothstep(0.,.35,a);
     if(d<best){
       best=d; who=i; size=rho; turn=R.z; life=a; halfway=f; hit=vec4(one,mix(D*.5,D*.25,p),R.w,mix(one,other,two)); twin=vec2(other,two); q=vec2(m.x,m.y*sg)/rho;
-      vec2 e1=vec2(cos(one)*q.x-sin(one)*q.y,sin(one)*q.x+cos(one)*q.y), k2=vec2(m2.x,m2.y*sg)/rho, e2=vec2(cos(other)*k2.x-sin(other)*k2.y,sin(other)*k2.x+cos(other)*k2.y); face=mix(vec2(cos(th),sin(th))*r/(rc+rho),mix(e1,e2,two),smoothstep(.62,.95,a));
+      vec2 e1=vec2(cos(one)*q.x-sin(one)*q.y,sin(one)*q.x+cos(one)*q.y), k2=vec2(m2.x,m2.y*sg)/rho, e2=vec2(cos(other)*k2.x-sin(other)*k2.y,sin(other)*k2.x+cos(other)*k2.y); face=mix(vec2(cos(th),sin(th))*r/(rc+rho),mix(e1,e2,two),smoothstep(.62,.95,a)); clear=abs(1.-2.*smoothstep(.62,.95,a));
     }
   }
   if(who>=0){
     float a=life, lit=0., own=smoothstep(.70,.96,a), turned=hit.w-th; turned-=TAU*floor(turned/TAU+.5); vec3 t=mix((uTone[who*4]+uTone[who*4+1])*.5,tone(who,th+turned*own),smoothstep(.0,.16,r)); // the drop is one colour flowing round, a cell has its own
     for(int i=0;i<${SPARKS};i++){ if(int(uSpark[i].x)!=who) continue; vec2 e=vec2(hit.x,twin.x)-uSpark[i].y; e=smoothstep(1.06,.86,abs(e-TAU*floor(e/TAU+.5))/hit.y); lit+=uSpark[i].z*mix(e.x,e.y,twin.y); }
-    float e=th-uLamp.x; e-=TAU*floor(e/TAU+.5); float lamp=uLamp.y*exp(-e*e*(e>0.?1.8:30.))*smoothstep(3.4,.8,a); float cover=smoothstep(px*.75,-px*.75,best), u=clamp(1.+best/size,0.,1.), far=smoothstep(1.4,2.7,a), glow=(.55+.75*hit.z);
+    float e=th-uLamp.x; e-=TAU*floor(e/TAU+.5); float lamp=uLamp.y*exp(-e*e*(e>0.?1.8:30.))*smoothstep(3.4,.8,a); float cover=smoothstep(px*.75,-px*.75,best)*smoothstep(-.02,.12,a), u=clamp(1.+best/size,0.,1.), far=smoothstep(1.4,2.7,a), glow=(.55+.75*hit.z);
     // Glass near the middle, plain light further out.
     float l=length(face), bend=smoothstep(.45,1.,mix(l,u,.5)); vec2 n=face/max(l,1e-3)*bend*.95+face*.10;
     float shine=smoothstep(.52,.60,n.y-abs(n.x)*.22)*smoothstep(.86,.76,n.y)*.85+smoothstep(.30,.9,n.y)*.05;
-    vec3 body=t*(.10+.85*exp(-u*u*3.4))+mix(t,vec3(1.),.35)*.20*exp(-u*u*11.)+t*1.10*exp((u-1.)*size/(.006+size*.055)); body=body*glow+vec3(1.,1.03,1.1)*shine*.42*(1.-far);
+    vec3 body=t*(.10+.85*exp(-u*u*3.4))+mix(t,vec3(1.),.35)*.20*exp(-u*u*11.)+t*1.10*exp((u-1.)*size/(.006+size*.055)); body=body*glow+vec3(1.,1.03,1.1)*shine*clear*.42*(1.-far);
     // Channels open once a cell has come apart and heal before it divides again.
     float hi=smoothstep(.40,.70,halfway), lo=smoothstep(.76,.98,halfway), show=uGlass*smoothstep(.95,1.2,a)*smoothstep(3.2,2.6,a)*step(.01,hi-lo);
     if(show>0.){ float cs=cos(turn), sn=sin(turn); vec2 k=vec2(cs*q.x+sn*q.y,cs*q.y-sn*q.x); float wire=cut(k,lo,hi), gap=smoothstep(.13+px/size,.13-px/size,wire)*show, edge=exp(-max(wire-.13,0.)/.07)*show; body=body*(1.+.5*edge)+uWire*edge*.35; body=mix(body,uWire*(exp(-wire*wire/(.0009+px*px/size/size*.5))*1.5+.16*exp(-wire/.05)),gap); }
-    vec3 dot_=t*(.75+1.5*exp(-u*u*3.))*glow; c=(mix(body,dot_,far)*smoothstep(-.02,.16,a)+mix(t,vec3(1.),.42)*lit*(.16+1.45*exp(-u*u*4.2)))*cover+c*(1.-cover)*(1.+lamp*2.)+t*.50*lit*exp(-max(best,0.)/(size*.085+.002))+vec3(.90,.95,1.1)*lamp*(cover*(.16+1.1*exp(-u*u*3.4)+1.2*exp((u-1.)*size/(.006+size*.055)))+.10*exp(-max(best,0.)/(size*.5+.004)));
+    vec3 dot_=t*(.75+1.5*exp(-u*u*3.))*glow; c=(mix(body,dot_,far)+mix(t,vec3(1.),.42)*lit*(.16+1.45*exp(-u*u*4.2)))*cover+c*(1.-cover)*(1.+lamp*2.)+t*.50*lit*exp(-max(best,0.)/(size*.085+.002))+vec3(.90,.95,1.1)*lamp*(cover*(.16+1.1*exp(-u*u*3.4)+1.2*exp((u-1.)*size/(.006+size*.055)))+.10*exp(-max(best,0.)/(size*.5+.004)));
   }
   // The melody runs from the heart to the rim, three times over.
   if(uLine.w>.003&&A>-.2){
@@ -86,7 +86,7 @@ void main(){
     const { hear, harmony, land, blow, springs, stroke, hue, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
     const P = { dream: g.program(H.gpu.QUAD, DREAM), lens: g.program(H.gpu.QUAD, LENS) };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), taps = [];
-    let W = 0, Hh = 0, scene, bent, bloom, time = 0, idle = 0, pose = { newest: 0, age: 0, open: 0, drift: [0, 0] };
+    let W = 0, Hh = 0, scene, bent, bloom, time = 0, pose = { newest: 0, age: 0, open: 0, drift: [0, 0] };
     function resize(w, h) {
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
       if (scene) [scene, bent, bloom].forEach(t => t.free()); W = canvas.width = w; Hh = canvas.height = h; scene = g.target(w, h); bent = g.target(w, h); bloom = g.chain(w, h);
@@ -101,8 +101,8 @@ void main(){
       const chord = ease('chord', now.chords.on * Math.min(1, now.chords.env / 2.2), 8, dt), low = ease('low', now.bass.on * Math.min(1, now.bass.env), 12, dt);
 
       // Time, counted in divisions. Every kick pushes it on, and it glides in between.
-      idle += dt * motion * .22; const push = ease('push', drums.on, 3, dt) * move, steps = beat => { const n = Math.floor(beat), f = beat - n, e = (1 - (1 + 7 * f) * Math.exp(-7 * f)) / .9927; return (n + mix(f, e, push * .85)) / PER; };
-      const tau = (move ? steps(st.beat) + 64 : 64.62) + (any > .01 ? 0 : idle), newest = Math.floor(tau), age = tau - newest;
+      const push = ease('push', drums.on, 3, dt) * move, steps = beat => { const n = Math.floor(beat), f = beat - n, e = (1 - (1 + 5 * f) * Math.exp(-5 * f)) / .9596; return (n + mix(f, e, push * .85)) / PER; };
+      const tau = move ? steps(st.beat) + 64 : 64.62, newest = Math.floor(tau), age = tau - newest;
       const s = st.tracks.lead ? stroke(stagePath) : null, lead = st.tracks.lead, ld = lead ? lead.presence * lead.dim * (1 - listen) : 0, raw = lead && lead.raw ? 1 - lead.snap : 0, N = H.stage.PATH, bend = beat => { if (!s) return 0; const i = ((Math.round(beat / BEATS * N) % N) + N) % N; return s[i * 4] / row * .085 * Math.min(1, s[i * 4 + 2] * 1.5); };
       const tr = st.tracks.chords, known = beat => tr && beat >= tr.birth - 1e-3 ? harmony(Object.assign({}, st, { beat })) : null, strikes = [...new Set(now.piano.hits.map(v => v.age.toFixed(3)))].map(Number);
       const rings = [], tones = [], calmly = harmony(st);
