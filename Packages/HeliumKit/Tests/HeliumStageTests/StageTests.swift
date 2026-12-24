@@ -355,6 +355,18 @@ struct TimelineTests {
         }
     }
 
+    /// Notes can be edited before the needle has come by for the first time, so an open track shows all of them.
+    @Test(arguments: [nil, Lane.bass]) func anOpenTrackShowsWhatIsYetToBeWritten(lane: Lane?) {
+        var arrangement = Arrangement(tempo: song.tempo)
+        arrangement.change(to: DiscoSession.session.song(after: 3), at: 0)
+        arrangement.change(to: song, at: 12)
+        let director = unroll(open: lane, then: { [arrangement] in $0.arrangement = arrangement })
+        let bass = (director.frame.shortNotes + director.frame.longNotes).filter { $0.color == Lane.bass.look.color }, new = bass.filter { $0.written > 0 }, old = bass.filter { $0.written < 0 }
+        #expect(new.count >= song.tracks[.bass]!.notes.count && !old.isEmpty)
+        #expect(new.allSatisfy { lane == nil ? $0.written < 1 : $0.written > 100 && $0.strength > 0.9 })
+        #expect(old.allSatisfy { lane == nil ? $0.strength > 0.9 : $0.strength < 0.01 })
+    }
+
     @Test func rowsHaveRoomForEveryNote() {
         let bass = song.tracks[.bass]!, rows = NoteRows(for: bass, on: .bass)
         #expect(rows.range.count == 25 && bass.notes.allSatisfy { rows.range.contains($0.pitch) })

@@ -35,9 +35,10 @@ struct TimelineOverlay: View {
                 }
                 ForEach(Lane.allCases, id: \.self) { lane in
                     let singer = studio.stage.singer?.lane == lane, track = studio.song.tracks[lane], rect = layout.lane(lane)
+                    let head = CGRect(x: 20, y: rect.minY, width: layout.frame.minX - 40, height: rect.height)
                     if studio.here.contains(lane) || singer {
-                        TrackHead(studio: studio, editor: editor, lane: lane, track: track, isOpen: lane == open && editor.lane == lane, height: rect.height)
-                            .place(CGRect(x: 20, y: rect.minY, width: layout.frame.minX - 40, height: rect.height))
+                        TrackHead(studio: studio, editor: editor, lane: lane, track: track, isOpen: lane == open && editor.lane == lane, size: head.size)
+                            .place(head)
                             .transition(.opacity.animation(.smooth(duration: 0.6)))
                     }
                 }
@@ -130,13 +131,15 @@ private struct TrackHead: View {
     let lane: Lane
     let track: Track?
     let isOpen: Bool
-    let height: CGFloat
+    let size: CGSize
 
     /// The level while it is being moved.
     @State private var level: Double?
 
     var body: some View {
-        let isSmall = height < 44, isAlone = studio.alone.contains(lane)
+        let isSmall = size.height < 44, isAlone = studio.alone.contains(lane)
+        // In a small window, a closed lane only has room for its name.
+        let hasButtons = isOpen || size.height >= 28 && size.width >= 120
         let row = isOpen ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         VStack(alignment: .leading, spacing: isOpen ? 12 : 5) {
             row {
@@ -155,14 +158,14 @@ private struct TrackHead: View {
                 .accessibilityLabel("\(track?.name ?? "Lead"), \(track?.instrument.name ?? "")")
                 .accessibilityHint(isOpen ? "Closes the track" : "Opens the track to edit its notes")
 
-                if let track {
+                if let track, hasButtons {
                     HStack(spacing: 6) {
                         MixButton(letter: "M", name: "Mute \(track.name)", isOn: isMuted) { toggleMute(track) }
                         MixButton(letter: "S", name: "Play only \(track.name)", isOn: isAlone) { studio.setAlone(!isAlone, lane) }
                     }
                 }
             }
-            if let track, height >= 64 {
+            if let track, size.height >= 64 {
                 LevelSlider(level: level ?? track.mix.level, tint: lane.tint, name: track.name) {
                     level = $0
                     studio.rehearse(.level(lane, $0))
@@ -170,6 +173,7 @@ private struct TrackHead: View {
                     if let level, level != track.mix.level { studio.edit(.level(lane, level)) } else { studio.stopRehearsing() }
                     level = nil
                 }
+                .frame(maxWidth: isOpen ? size.width - 42 : .infinity)              // next to the names of the rows
                 .opacity(isSilent ? 0.4 : 1)
             }
         }

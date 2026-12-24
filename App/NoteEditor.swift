@@ -8,6 +8,8 @@ import Observation
 final class NoteEditor {
     private let studio: Studio
     private(set) var lane: Lane?
+    /// The same, once it is there. While the demo tells its story, an open track may still be on its way.
+    var shown: Lane? { lane.flatMap { studio.here.contains($0) ? $0 : nil } }
     private(set) var rows: NoteRows?
     /// The notes of the track, or what they are being turned into.
     private(set) var notes: [Note] = []

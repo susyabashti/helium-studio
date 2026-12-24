@@ -33,6 +33,7 @@ struct ContentView: View {
                         if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
                     }
                 }
+                .padding(.horizontal, isTimeline && hasRoomForSteps ? 318 : 16)
                 .padding(.bottom, 28)
                 .opacity(isResting ? 0 : 1)
                 .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
@@ -82,13 +83,13 @@ struct ContentView: View {
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.5) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.85) : .smooth(duration: 0.2), value: isTimeline)
     }
 
     /// The lane somebody hums on grows in the timeline too.
     private var open: StageInput.OpenTrack? {
         if conversation.humming.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
-        return editor.lane.map { .init(lane: $0, rows: editor.rows) }
+        return editor.shown.map { .init(lane: $0, rows: editor.rows) }
     }
 
     @ToolbarContentBuilder
@@ -97,7 +98,7 @@ struct ContentView: View {
             Menu {
                 SongMenu(studio: studio)
             } label: {
-                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(maxWidth: 230)
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -121,6 +122,7 @@ struct ContentView: View {
             .opacity(isTimeline && !hasRoomForSteps ? 1 : 0)
             .allowsHitTesting(isTimeline && !hasRoomForSteps)
             .accessibilityHidden(!isTimeline || hasRoomForSteps)
+            .padding(.trailing, 11)
         }
         .sharedBackgroundVisibility(.hidden)
     }
@@ -235,7 +237,7 @@ private struct Pill: View {
             } else {
                 Text(line)
                     .contentTransition(.opacity)
-                    .fixedSize()
+                    .lineLimit(2)
                     .padding(.leading, 6)
                     .padding(.trailing, conversation.isWorking ? 4 : 16)
             }
@@ -314,7 +316,7 @@ private struct TypeField: View {
         TextField("Say it in writing", text: $text, prompt: Text("Mute the drums"))
             .textFieldStyle(.plain)
             .focused($isFocused)
-            .frame(width: 280)
+            .frame(maxWidth: 280)
             .padding(.leading, 6)
             .padding(.trailing, 16)
             .onAppear { isFocused = true }

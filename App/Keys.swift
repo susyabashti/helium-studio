@@ -71,7 +71,7 @@ final class Keys {
             studio.view = view
             return true
         }
-        guard studio.view == .timeline, let rows = editor.rows, editor.lane != nil else { return false }
+        guard studio.view == .timeline, let rows = editor.rows, editor.shown != nil else { return false }
         if modifiers == .command, event.charactersIgnoringModifiers == "a" {
             editor.selectAll()
             return true

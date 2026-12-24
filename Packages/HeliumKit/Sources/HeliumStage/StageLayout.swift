@@ -26,7 +26,7 @@ public struct TimelineLayout: Equatable, Sendable {
     /// `shares` says how much of the height each lane has.
     public init(in size: CGSize, shares: [Double]) {
         let isLow = size.height < 560, isNarrow = size.width <= 660
-        let left: CGFloat = isNarrow ? 104 : size.width < 900 ? 196 : 226, right: CGFloat = StageLayout.hasRoomForSteps(in: size) ? 326 : isNarrow ? 12 : 24
+        let left: CGFloat = isNarrow ? 150 : size.width < 900 ? 196 : 226, right: CGFloat = StageLayout.hasRoomForSteps(in: size) ? 326 : isNarrow ? 12 : 24
         let top: CGFloat = isLow ? 96 : 118, bottom: CGFloat = isLow ? 88 : 106
         frame = CGRect(x: left, y: top, width: max(size.width - left - right, 120), height: max(size.height - top - bottom, 70))
         (self.size, self.shares) = (size, shares)

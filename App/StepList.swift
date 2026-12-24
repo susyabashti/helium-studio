@@ -14,7 +14,6 @@ struct StepList: View {
                 Button("Replay", action: studio.startOver)
                     .buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .background(.white.opacity(0.09), in: .capsule)
@@ -40,6 +39,7 @@ struct StepList: View {
                         .padding(.vertical, 6)
                     }
                     .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(.top, for: .alignment)
                     .scrollIndicators(.never)
                     .onChange(of: steps.last?.id) { withAnimation(.smooth) { list.scrollTo(steps.last?.id, anchor: .bottom) } }
                 }

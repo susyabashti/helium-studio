@@ -222,7 +222,7 @@ public struct StageDirector {
     }
 
     private mutating func add(_ note: Note, of track: TrackState, isPrevious: Bool, at moment: Moment, _ place: LanePlace, height: Float, strength: Float) {
-        let noteLook = track.lane.noteLook(of: note), velocity = Float(note.velocity)
+        let noteLook = track.lane.noteLook(of: note), velocity = Float(note.velocity), open = timeline.openness(of: track.lane)
         let since = (moment.beat - note.beat).wrapped(to: Song.beats), wasPlayed = moment.beat - since >= track.arrival - 0.001
         let age = since / moment.beatsPerSecond, written = Float(min(track.age, 1e4))
         let position = (note.beat + note.length / 2 - moment.beat) / Song.beats + needle, halfLength = Float(note.length / 2 / Song.beats)
@@ -233,10 +233,11 @@ public struct StageDirector {
             offset: place.offset, height: height, row: place.height(of: note),
             radius: place.radius(noteLook.radius),
             flash: wasPlayed && !isPrevious ? noteLook.flash * velocity * Float(exp(-age * 7.5) * live.value) : 0,
-            written: isPrevious ? -max(written, 1e-3) : written,
+            // An open track shows the notes that the needle has yet to write, because they can be edited already.
+            written: isPrevious ? -max(written, 1e-3) : open > 0 ? 1e4 : written,
             spin: track.turning.map { Float(min($0, 1e4)) } ?? -1,
             cool: noteLook.cool * (0.5 + 0.5 * velocity), hot: noteLook.hot * velocity,
-            strength: strength
+            strength: strength * (isPrevious ? 1 - open : open > 0 && !wasPlayed ? open : 1)
         )
         if !isPrevious { shine(instance) }
         show(instance)
@@ -267,7 +268,7 @@ public struct StageDirector {
     /// Glass is lit by the notes in and next to it, at each angle.
     private mutating func lightLane(_ track: TrackState) {
         let look = track.look, noteLook = track.lane.noteLook, u = frame.uniforms
-        let width = Int(StageLightWidth), row = track.lane.rawValue * width, written = Float(min(track.age, 1e4))
+        let width = Int(StageLightWidth), row = track.lane.rawValue * width, written = timeline.openness(of: track.lane) > 0 ? .infinity : Float(min(track.age, 1e4))
         frame.light.withUnsafeMutableBufferPointer { light in
             for x in 0..<width where cover[x] > 0 {
                 let turns = u.needle + 0.5 - (Float(x) + 0.5) / Float(width), age = (turns - turns.rounded(.down)) * u.loop
