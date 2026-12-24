@@ -301,7 +301,8 @@ final class Studio: Desk {
         case .level(_, let level): "\(track.name) \(level < before.mix.level ? "quieter" : "louder")"
         case .mute(_, let isMuted): "\(track.name) \(isMuted ? "muted" : "is back")"
         case .vocal(_, let vocal): "\(track.name), now \(vocal.voice.rawValue)"
-        case .plugIns(_, let plugIns): "\(track.name) \(plugIns.isEmpty ? "without plug-ins" : "through \(plugIns.map(\.name).formatted(.list(type: .and)))")"
+        case .plugIns(_, let plugIns):
+            { on in "\(track.name) \(on.isEmpty ? "without plug-ins" : "through \(on.map(\.name).formatted(.list(type: .and)))")" }(plugIns.filter(\.isOn))
         default: "\(track.name), edited by hand"
         }
         remember(did)
@@ -381,7 +382,7 @@ final class Studio: Desk {
     private(set) var room: Lane?
 
     /// The recorded voice that was sung or changed last.
-    var lastVoice: Lane? { session.steps.reversed().lazy.filter(\.isOn).flatMap(\.changes).compactMap(\.lane).first { self.song.tracks[$0]?.vocal != nil } }
+    var lastVoice: Lane? { session.lastVoice }
 
     /// The timeline has a lane for vocals.
     var hasVocals: Bool { song.tracks[.vocals] != nil || here.contains(.vocals) || room == .vocals }

@@ -12,6 +12,8 @@ struct Timeline {
     /// How much of the height each lane has, how open it is, and which of its rows are in view.
     private var shares = TimelineLayout.shares(open: nil).map(Spring.init)
     private var openness = Lane.allCases.map { _ in Spring(0) }
+    /// The controls of an open voice stand at the bottom of its lane, and the line keeps clear of them.
+    private var feet = Lane.allCases.map { _ in Spring(0) }
     private var hasVocals = false
     private var views: [Lane: RowView] = [:]
 
@@ -43,7 +45,10 @@ struct Timeline {
             if let seconds { spring.move(to: goal, speed: TimelineLayout.speed, over: seconds) } else { spring = Spring(goal) }
         }
         for (index, share) in TimelineLayout.shares(open: open?.lane, hasVocals: hasVocals).enumerated() { move(&shares[index], to: share) }
-        for lane in Lane.allCases { move(&openness[lane.rawValue], to: open?.lane == lane && open?.rows != nil ? 1 : 0) }
+        for lane in Lane.allCases {
+            move(&openness[lane.rawValue], to: open?.lane == lane && open?.rows != nil ? 1 : 0)
+            move(&feet[lane.rawValue], to: open?.lane == lane && open?.rows == nil ? 1 : 0)
+        }
         if let open, let goal = open.rows {
             // A track that opens shows its own rows from the start. Later, the view glides to the ones that are added.
             var view = views[open.lane] ?? RowView(goal)
@@ -58,6 +63,12 @@ struct Timeline {
 
     /// How much of a lane's open self is to be seen.
     func openness(of lane: Lane) -> Float { min(max(Float(openness[lane.rawValue].value), 0), 1) * flat }
+
+    /// The part of a lane's glass that the controls of an open voice take up.
+    func foot(of lane: Lane) -> Float {
+        let share = (TimelineLayout.foot / max(layout.lane(lane).height, 1) - (1 - TimelineLayout.glass) / 2) / TimelineLayout.glass
+        return Float(min(max(feet[lane.rawValue].value, 0), 1) * min(max(share, 0), 0.5)) * flat
+    }
 
     /// Where a lane is, on the way from a ring with this radius to its place in the timeline.
     func place(_ look: LaneLook, on lane: Lane, radius: Float) -> LanePlace {
@@ -83,6 +94,8 @@ struct LanePlace {
     let flatRow: Float
     /// How much smaller the notes are while another lane is open.
     var squeeze: Float = 1
+    /// The part at the bottom that a voice keeps clear of.
+    var foot: Float = 0
     var open: Open?
 
     struct Open {
@@ -104,6 +117,7 @@ struct LanePlace {
         guard flat > 0 else { return bent }
         var straight = bent / look.rowHeight * flatRow
         if let open, let row { straight += ((row + 0.5 - open.middle) * open.row - straight) * open.way }
+        straight += (halfHeight - straight) * foot
         return bent + (straight - bent) * flat
     }
 

@@ -98,6 +98,19 @@ import Testing
         #expect(voice("Make the bass a robot", in: session) == nil)
         session.add(did: "Added another voice", [.add(.lead, Track(name: "Backing vocals", Vocal(take: "two")))])
         #expect(voice("Make it a choir", in: session) == "Backing vocals choir")
+        // With two of them, my voice is the last one.
+        #expect(voice("Make my voice a choir", in: session) == "Backing vocals choir")
+        #expect(use("mute my voice", in: session) == "mix_set track=Backing vocals mute=true")
+        #expect(use("mute the vocals", in: session) == "mix_set track=Vocals mute=true")
+    }
+
+    @Test(arguments: ["Sing it again", "Let me sing it again", "I want to sing it again", "sing my part again", "let me record that again"])
+    func onceMoreMeansWhatWasSungBefore(_ sentence: String) {
+        #expect(Phrases.order(for: sentence, in: disco) == .hum(track: nil))
+        var session = disco
+        session.add(did: "Added your voice", [.add(.vocals, Track(name: "Vocals", Vocal(take: "one")))])
+        #expect(Phrases.order(for: sentence, in: session) == .sing(track: nil, isAnother: false))
+        #expect(Phrases.order(for: "let me hum it again", in: session) == .hum(track: nil))
     }
 
     @Test func theBassIsNoBase() {

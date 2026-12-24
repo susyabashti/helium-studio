@@ -74,6 +74,12 @@ public struct Session: Hashable, Codable, Sendable {
     /// All that the steps come to.
     public var form: SongForm { form(after: steps.count) }
 
+    /// The recorded voice that was sung or changed last. It is who somebody means who says “my voice”.
+    public var lastVoice: Lane? {
+        let sections = form.sections
+        return steps.reversed().lazy.filter(\.isOn).flatMap(\.changes).compactMap(\.lane).first { lane in sections.contains { $0.loop.tracks[lane]?.vocal != nil } }
+    }
+
     /// The same as it was after the first `count` steps.
     public func form(after count: Int) -> SongForm {
         var form = SongForm(tempo: tempo)

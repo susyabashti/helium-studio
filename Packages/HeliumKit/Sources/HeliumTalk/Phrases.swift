@@ -22,7 +22,7 @@ public enum Phrases {
         var words = words(in: sentence)
         while true {
             for (pattern, meaning) in patterns {
-                if let match = match(words[...], pattern[...], in: session.song), let order = meaning(match, session) { return order }
+                if let match = match(words[...], pattern[...], in: session), let order = meaning(match, session) { return order }
             }
             guard let politer = withoutPoliteness(words) else { return nil }
             words = politer
@@ -49,8 +49,9 @@ public enum Phrases {
         (anotherVoice, openings(["record|sing|add a? another|second|backing voice|vocal|vocals|singer"])),
         (sing, openings([
             "sing", "sing vocals|something", "sing something? over|along|with|on to? it|this|top|song|music?", "record me|myself|singing? singing?", "record|sing my|some|new? vocals|vocal|voice|singing",
-            "record|sing my? vocals|vocal|voice again", "record another|new take",
+            "record|sing|redo my? vocals|vocal|voice|singing again?", "record another|new take",
         ])),
+        (singAgain, openings(["sing|record it|that|this|mine again", "sing|record my part|line|melody|bit again", "sing it one more time", "sing it once more"])),
         (singTrack, openings(["record|sing TRACK again?", "record TRACK over? again"])),
         (hum, openings(["hum|sing it|this|something? to? you?", "hum|sing you? a|my new? melody|tune|line|part|solo?", "hum|sing you? a|my? new? TRACK"])),
         (changeVoice, ["make|turn|change TRACK", "make|turn|change it|that"].flatMap { opening in
@@ -100,15 +101,14 @@ public enum Phrases {
     private static let hum: Meaning = { match, _ in .hum(track: match.track?.name) }
     private static let sing: Meaning = { _, _ in .sing(track: nil, isAnother: false) }
     private static let anotherVoice: Meaning = { _, _ in .sing(track: nil, isAnother: true) }
+    /// It was a voice that was sung, if there is one. Otherwise it was a melody.
+    private static let singAgain: Meaning = { _, session in session.lastVoice == nil ? .hum(track: nil) : .sing(track: nil, isAnother: false) }
     /// The notes of an instrument can be sung too, but that is humming.
     private static let singTrack: Meaning = { match, _ in match.track.flatMap { $0.vocal == nil ? nil : .sing(track: $0.name, isAnother: false) } }
 
     /// Without a name it is the only voice there is, or the one that was changed last.
     private static let changeVoice: Meaning = { match, session in
-        guard let voice = match.voice else { return nil }
-        let singers = Lane.allCases.compactMap { lane in session.song.tracks[lane].flatMap { $0.vocal == nil ? nil : (lane, $0) } }
-        let last = session.steps.last(where: \.isOn)?.changes.last?.lane
-        guard let track = match.track ?? singers.first(where: { $0.0 == last })?.1 ?? (singers.count == 1 ? singers[0].1 : nil), track.vocal != nil else { return nil }
+        guard let voice = match.voice, let track = match.track ?? session.lastVoice.flatMap({ session.song.tracks[$0] }), track.vocal != nil else { return nil }
         return .use(tool: "vocals_set", ["track": .text(track.name), "voice": .text(voice.rawValue)])
     }
 
@@ -190,7 +190,7 @@ public enum Phrases {
 
     // MARK: - Matching
 
-    private static func match(_ words: ArraySlice<String>, _ pattern: ArraySlice<String>, in song: Song, so far: Match = Match()) -> Match? {
+    private static func match(_ words: ArraySlice<String>, _ pattern: ArraySlice<String>, in session: Session, so far: Match = Match()) -> Match? {
         guard var next = pattern.first else { return words.isEmpty ? far : nil }
         let rest = pattern.dropFirst()
         let isOptional = next.hasSuffix("?")
@@ -198,35 +198,36 @@ public enum Phrases {
 
         switch next {
         case "TRACK":
+            let song = session.song
             for count in stride(from: min(4, words.count), to: 0, by: -1) {
-                guard let track = find(words.prefix(count).joined(separator: " "), in: song) else { continue }
+                guard let track = find(words.prefix(count).joined(separator: " "), in: song, lastVoice: session.lastVoice) else { continue }
                 var match = far
                 match.track = track
-                if let found = Self.match(words.dropFirst(count), rest, in: song, so: match) { return found }
+                if let found = Self.match(words.dropFirst(count), rest, in: session, so: match) { return found }
             }
         case "NUMBER":
             if let word = words.first, let number = Double(word) {
                 var match = far
                 match.number = number
-                if let found = Self.match(words.dropFirst(), rest, in: song, so: match) { return found }
+                if let found = Self.match(words.dropFirst(), rest, in: session, so: match) { return found }
             }
         case "VOICE":
             for (name, voice) in voices where words.starts(with: name) {
                 var match = far
                 match.voice = voice
-                if let found = Self.match(words.dropFirst(name.count), rest, in: song, so: match) { return found }
+                if let found = Self.match(words.dropFirst(name.count), rest, in: session, so: match) { return found }
             }
         case "SOME":
             for (amount, size) in amounts where words.starts(with: amount) {
                 var match = far
                 match.size = size
-                if let found = Self.match(words.dropFirst(amount.count), rest, in: song, so: match) { return found }
+                if let found = Self.match(words.dropFirst(amount.count), rest, in: session, so: match) { return found }
             }
-            return Self.match(words, rest, in: song, so: far)
+            return Self.match(words, rest, in: session, so: far)
         default:
-            if let word = words.first, next.split(separator: "|").contains(Substring(word)), let found = Self.match(words.dropFirst(), rest, in: song, so: far) { return found }
+            if let word = words.first, next.split(separator: "|").contains(Substring(word)), let found = Self.match(words.dropFirst(), rest, in: session, so: far) { return found }
         }
-        return isOptional ? Self.match(words, rest, in: song, so: far) : nil
+        return isOptional ? Self.match(words, rest, in: session, so: far) : nil
     }
 
     private static let amounts: [([String], Size)] = [
@@ -285,12 +286,13 @@ public enum Phrases {
 
     // MARK: - Tracks
 
-    /// The one track somebody can mean by this. Nil if there is none, or more than one.
-    public static func find(_ spoken: String, in song: Song) -> Track? {
+    /// The one track somebody can mean by this. Nil if there is none, or more than one. Of several voices, it is the last one.
+    public static func find(_ spoken: String, in song: Song, lastVoice: Lane? = nil) -> Track? {
         let wanted = plain(spoken), tracks = Lane.allCases.compactMap { lane in song.tracks[lane].map { (lane, $0) } }
         let named = tracks.filter { plain($0.1.name) == wanted }
         if !named.isEmpty { return named.count == 1 ? named[0].1 : nil }
         let known = tracks.filter { nicknames($0.0, $0.1.instrument).contains { plain($0) == wanted } }
+        if known.count > 1, known.allSatisfy({ $0.1.vocal != nil }) { return known.first { $0.0 == lastVoice }?.1 }
         return known.count == 1 ? known[0].1 : nil
     }
 

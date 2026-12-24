@@ -247,6 +247,23 @@ struct VocalTests {
         #expect(zip(distances, distances.dropFirst()).allSatisfy { a, b in a.flatMap { a in b.map { abs($0 - a) < 0.75 } } ?? true }, "It doesn't jump")
     }
 
+    /// The recording starts a moment before the loop, and so do they. There is no music in it any more to compare them with.
+    @Test func whoComesInEarlyIsHeard() {
+        let take = Hum(stride(from: -0.5, to: 8, by: 0.02).map { Hum.Reading(beat: $0, pitch: 57, loudness: -20) })
+        #expect(take.sung(during: -0.5..<16.5).allSatisfy { $0.pitch == 57 })
+        // Before the count, the same loudness was the room.
+        #expect(take.sung(during: 0..<16).allSatisfy { $0.pitch == nil })
+    }
+
+    @Test func aSpeckIsNoNote() {
+        let line = Hum((0..<200).map { (index: Int) -> Hum.Reading in
+            let pitch: Double? = switch index { case 40, 41: 43; case 61..<120, 198...: 57; default: nil }
+            return Hum.Reading(beat: Double(index) * 0.02, pitch: pitch, loudness: -20)
+        })
+        let sung = line.sung(during: 0..<16)
+        #expect(sung[40].pitch == nil && sung[61].pitch == 57 && sung[119].pitch == 57 && sung[199].pitch == 57)
+    }
+
     @Test func nobodySingsInTheBreaths() {
         for voice in Voice.allCases { #expect(Vocal(take: "", voice: voice).lines(from: line, in: harmony).allSatisfy { $0.pitches[Int(3.8 / 0.02)] == nil }, "\(voice)") }
     }

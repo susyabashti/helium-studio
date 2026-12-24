@@ -105,7 +105,7 @@ struct ContentView: View {
     private var controls: some View {
         GlassEffectContainer {
             VStack(spacing: 10) {
-                if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice) { conversation.sing(on: $0) }.transition(.blurReplace) }
+                if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice, width: size.width - 32) { conversation.sing(on: $0) }.transition(.blurReplace) }
                 HStack(spacing: 10) {
                     Pill(studio: studio, conversation: conversation)
                     if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
@@ -336,6 +336,7 @@ private struct Pill: View {
         .buttonStyle(PillButton())
         .padding(.horizontal, 5)
         .frame(height: 50)
+        .clipShape(.capsule)                                                  // words that are on their way out would reach over the edge
         .glassEffect(.regular, in: .capsule)
         .animation(.smooth(duration: 0.35), value: line)
         .animation(.smooth(duration: 0.35), value: conversation.isTyping)
