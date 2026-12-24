@@ -56,7 +56,7 @@ struct ConnectView: View {
             Section {
                 row(.other)
             } footer: {
-                Text("Copy the settings, and paste them where your agent keeps its MCP servers.")
+                Text("Copy the settings into your agent’s list of MCP servers.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -65,8 +65,11 @@ struct ConnectView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Not a LabeledContent, which measures its row from the text at the top but from the button at the bottom.
     private func row(_ agent: Agent) -> some View {
-        LabeledContent(agent.rawValue) {
+        HStack {
+            Text(agent.rawValue)
+            Spacer()
             switch agent.way {
             case .copy(let text):
                 button(copied == agent ? "Copied" : "Copy") { copy(text, for: agent) }
@@ -80,6 +83,7 @@ struct ConnectView: View {
                     .accessibilityLabel("Add to \(agent.rawValue)")
             }
         }
+        .padding(.vertical, -2)
     }
 
     /// One width for every button, so that they line up and stay in place when the word changes.

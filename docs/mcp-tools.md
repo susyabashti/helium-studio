@@ -69,13 +69,13 @@ For drums and chords, it has beats and pitches. All of the pitches play together
 }
 ```
 
-For melodies and bass lines, it has a line: one pitch for each step of a grid, `null` for a rest and `"-"` to hold the note before it. This is a bar of eighth notes with a held note and a rest:
+For melodies and bass lines, it has a line: one pitch for each step of a grid, `"."` for a rest and `"-"` to hold the note before it. This is a bar of eighth notes with a held note, a rest and an accent on every beat:
 
 ```json
 {
   "track": "Lead",
   "notes": [
-    { "line": ["A4", "-", "C5", "D5", null, "C5", "A4", "G4"], "grid": 0.5, "from": 0 }
+    { "line": ["A4", "-", "C5", "D5", ".", "C5", "A4", "G4"], "grid": 0.5, "velocities": [0.9, 0.6] }
   ]
 }
 ```

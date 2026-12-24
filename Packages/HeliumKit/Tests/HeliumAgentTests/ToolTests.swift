@@ -112,23 +112,31 @@ struct ToolTests {
     }
 
     @Test func linesAreWrittenStepByStep() {
-        _ = succeed("track_add", #"{"name":"Lead","instrument":"soft lead","level":-2,"pan":0.3,"effects":{"Echo":0.5},"notes":[{"line":["A4","-",null,"C5"],"from":2},{"line":["E5",["A5","C6"]],"grid":0.5,"from":8,"velocity":0.5}]}"#)
+        _ = succeed("track_add", #"{"name":"Lead","instrument":"soft lead","level":-2,"pan":0.3,"effects":{"Echo":0.5},"notes":[{"line":["A4","-",".","C5"],"from":2},{"line":["E5","A5 C6"],"grid":0.5,"from":8,"velocity":0.5}]}"#)
         let track = desk.session.song.tracks[.lead]
         #expect(track?.notes == [
             Note(beat: 2, length: 0.5, pitch: 69, velocity: 0.8), Note(beat: 2.75, length: 0.25, pitch: 72, velocity: 0.8),
             Note(beat: 8, length: 0.5, pitch: 76, velocity: 0.5), Note(beat: 8.5, length: 0.5, pitch: 81, velocity: 0.5), Note(beat: 8.5, length: 0.5, pitch: 84, velocity: 0.5),
         ])
         #expect(track?.mix == Mix(level: -2, pan: 0.3) && track?.effects == [.echo: 0.5])
+        #expect(succeed("session_get", #"{"track":"lead"}"#).contains(#"{"beats":[2],"pitches":["A4"],"length":0.5,"velocity":0.8}"#))
+
+        // A single voice comes back as a line.
+        let line = #"{"line":["A4","-",".",".","C5","-","-","D5"],"grid":0.25,"velocities":[0.9,0.9,0.9,0.9,0.4,0.4,0.4,1]}"#
+        _ = succeed("notes_write", #"{"track":"lead","notes":[\#(line)]}"#)
+        #expect(desk.session.song.tracks[.lead]?.notes.map(\.velocity) == [0.9, 0.4, 1])
+        #expect(succeed("session_get", #"{"track":"lead"}"#).contains("notes: [\(line)]"))
+        refuse("notes_write", #"{"track":"lead","notes":[{"line":["A4"],"beats":[0],"pitches":["C4"]}]}"#, "Make two entries")
         refuse("notes_write", #"{"track":"lead","notes":[{"line":["A4","H4"]}]}"#, "step 2 of line: H4 is not a pitch")
         refuse("notes_write", #"{"track":"lead","notes":[{"line":["A4","B4"],"from":15.75}]}"#, "a note on beat 16")
         refuse("track_add", #"{"name":"Pad","instrument":"warm pad","notes":[{"line":["A4"]}],"effects":{"leslie":1}}"#, "effects has no leslie")
     }
 
     @Test func entriesRepeatOnTheirOwn() {
-        _ = succeed("track_add", #"{"name":"Drums","instrument":"disco kit","notes":[{"pitches":["kick"],"beats":[0],"repeat_every":1},{"pitches":["snare"],"beats":[15.5]},{"line":["hat",null],"repeat_every":0.5}]}"#)
+        _ = succeed("track_add", #"{"name":"Drums","instrument":"disco kit","notes":[{"pitches":["kick"],"beats":[0],"repeat_every":1},{"pitches":["snare"],"beats":[15.5]},{"line":["open hat",null],"repeat_every":0.5}]}"#)
         let notes = desk.session.song.tracks[.drums]?.notes ?? []
         #expect(notes.filter { $0.drum == .kick }.map(\.beat) == (0..<16).map(Double.init))
-        #expect(notes.filter { $0.drum == .hat }.count == 32 && notes.filter { $0.drum == .snare }.count == 1)
+        #expect(notes.filter { $0.drum == .openHat }.count == 32 && notes.filter { $0.drum == .snare }.count == 1)
         refuse("notes_write", #"{"track":"drums","notes":[{"pitches":["ride"],"beats":[0]}]}"#, "there is no drum called ride")
     }
 
