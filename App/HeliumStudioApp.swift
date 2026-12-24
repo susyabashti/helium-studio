@@ -4,30 +4,37 @@ import SwiftUI
 @main
 struct HeliumStudioApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var isConnecting = false
-
-    private var studio: Studio { delegate.studio }
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
-            ContentView(studio: studio, isConnecting: $isConnecting)
+            ContentView(studio: delegate.studio, conversation: delegate.conversation)
                 .frame(minWidth: 560, minHeight: 360)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
-        .commands { StudioCommands(studio: studio, isConnecting: $isConnecting) }
+        .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let studio = Studio()
+    let studio: Studio
+    let conversation: Conversation
+    private let spaceKey: SpaceKey
 
+    override init() {
+        studio = Studio()
+        conversation = Conversation(with: studio)
+        spaceKey = SpaceKey(studio: studio, conversation: conversation)
+        super.init()
+    }
+
+    /// The agent and the music each get a moment to come to an end.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        studio.stopListening()
-        guard studio.isPlaying else { return .terminateNow }
         Task {
+            async let goodbye: Void = conversation.close()
             await studio.fallSilent()
+            await goodbye
             app.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -36,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct StudioCommands: Commands {
     @Bindable var studio: Studio
-    @Binding var isConnecting: Bool
+    let conversation: Conversation
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -74,7 +81,17 @@ struct StudioCommands: Commands {
                 .keyboardShortcut("0")
         }
         CommandMenu("Agent") {
-            Button("Connect an Agent…") { isConnecting = true }
+            Button(conversation.isListening ? "Stop Listening" : "Talk") {
+                conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
+            }
+            .keyboardShortcut("t")
+            Button("Type Instead") { conversation.isTyping = true }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Never Mind") { conversation.stopWorking() }
+                .keyboardShortcut(".")
+                .disabled(!conversation.isWorking)
+            Divider()
+            Button("Choose an Agent…") { conversation.isChoosing = true }
                 .keyboardShortcut("k")
         }
     }

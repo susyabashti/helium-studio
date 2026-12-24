@@ -39,6 +39,8 @@ final class Synth: @unchecked Sendable {
     func setLevel(_ level: Double, of lane: Lane) { helium_engine_set_level(engine, Int32(lane.rawValue), Float(level)) }
     func setVolume(_ volume: Double) { helium_engine_set_volume(engine, Float(volume)) }
 
+    func setAway(_ isAway: Bool) { helium_engine_set_away(engine, isAway ? 1 : 0) }
+
     // MARK: Any thread
 
     var clock: HeliumClock { helium_engine_clock(engine) }

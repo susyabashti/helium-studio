@@ -5,7 +5,7 @@ let package = Package(
     name: "HeliumKit",
     platforms: [.macOS(.v26)],
     products: [
-        .library(name: "HeliumKit", targets: ["HeliumSong", "HeliumSound", "HeliumStage", "HeliumAgent"]),
+        .library(name: "HeliumKit", targets: ["HeliumSong", "HeliumSound", "HeliumStage", "HeliumAgent", "HeliumTalk"]),
         // All that the helper needs, without the sound and the pictures.
         .library(name: "HeliumAgent", targets: ["HeliumAgent"]),
         .executable(name: "helium-lab", targets: ["HeliumLab"]),
@@ -25,13 +25,17 @@ let package = Package(
         // The tools agents play with, and the way their calls reach the app.
         .target(name: "HeliumAgent", dependencies: ["HeliumSong"]),
 
+        // Hearing the person, and handing what they say to an agent that Helium starts.
+        .target(name: "HeliumTalk", dependencies: ["HeliumSong", "HeliumAgent"]),
+
         // Draws frames and renders sound to files, for looking and listening without the app.
-        .executableTarget(name: "HeliumLab", dependencies: ["HeliumSong", "HeliumSound", "HeliumStage"]),
+        .executableTarget(name: "HeliumLab", dependencies: ["HeliumSong", "HeliumSound", "HeliumStage", "HeliumTalk"]),
 
         .testTarget(name: "HeliumSongTests", dependencies: ["HeliumSong"]),
         .testTarget(name: "HeliumSoundTests", dependencies: ["HeliumSound", "HeliumDSP"]),
         .testTarget(name: "HeliumStageTests", dependencies: ["HeliumStage"]),
         .testTarget(name: "HeliumAgentTests", dependencies: ["HeliumAgent"]),
+        .testTarget(name: "HeliumTalkTests", dependencies: ["HeliumTalk"]),
     ],
     swiftLanguageModes: [.v6],
     cxxLanguageStandard: .cxx20

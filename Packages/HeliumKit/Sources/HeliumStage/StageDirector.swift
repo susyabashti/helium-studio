@@ -15,8 +15,10 @@ public struct StageDirector {
     private var last: (input: StageInput, moment: Moment)?
     private var fading: (arrangement: Arrangement, moment: Moment, seconds: Double)?
 
-    private var pitch = Spring(38), yaw = Spring(-50)
+    /// The first picture looks from higher up and further round, and settles from there.
+    private var pose = PoseSprings(.lying, pitch: 38, yaw: -50)
     private var live = Spring(0), exposure = Spring(0), headroom = Spring(1)
+    private var voice = VoiceSprings()
     private var turned = SIMD2<Double>.zero, rest = 0.0
     private var dim = [Double](repeating: 1, count: Lane.allCases.count)
     private var sparks: [Spark] = []
@@ -25,12 +27,6 @@ public struct StageDirector {
     private var cover = [Float](repeating: 0, count: Int(StageLightWidth))
 
     public init() {}
-
-    /// The ring leans toward you a little and turns a little to the left.
-    private enum Pose {
-        static let pitch = 22.0, yaw = -14.0, width = 2.44, height = 1.98
-        static let aim = 0.07, lift: Float = 0.24, wet: Float = 0.40, fog: Float = 0.62
-    }
 
     /// `seconds` is the time since the picture before this one, and `size` is in pixels.
     public mutating func update(_ input: StageInput, clock: Moment, seconds: Double, size: SIMD2<Double>) {
@@ -68,10 +64,12 @@ public struct StageDirector {
         frame.uniforms.loop = Float(Song.beats / moment.beatsPerSecond)
         frame.uniforms.live = Float(live.value)
         frame.uniforms.rest = 0.034
+        frame.uniforms.wet = 0.40
         ripple(kicks, strength: 0.26 * (input.isCalm ? 0.4 : 1) * dim[Lane.drums.rawValue])
 
         for track in tracks { add(track, at: moment, thump: thump, fade: 1) }
         fadeOut(seconds: seconds)
+        addVoice(input, isEmpty: tracks.isEmpty, seconds: seconds)
 
         if let last, last.input.take == input.take, moment.isPlaying, !input.isCalm {
             strike(tracks, from: last.moment.beat, to: moment.beat, muted: input.muted)
@@ -91,28 +89,22 @@ public struct StageDirector {
         if let last { turned += input.drag - last.input.drag }
         if input.isDragging { rest = 1.4 } else { rest -= seconds }
         if rest < 0 { turned = .zero }
-        turned.y = min(max(turned.y, 1 - Pose.pitch), 86 - Pose.pitch)
+        var goal = input.attention == .voice ? Pose.standing : .lying
+        turned.y = min(max(turned.y, 1 - goal.pitch), 86 - goal.pitch)
+        goal.pitch += turned.y
+        goal.yaw += turned.x
+        pose.move(to: goal, turning: rest > 0 ? 9 : 3.4, over: input.isCalm ? nil : seconds)
 
-        let speed = rest > 0 ? 9 : 3.4
-        if input.isCalm {
-            (pitch.value, yaw.value) = (Pose.pitch + turned.y, Pose.yaw + turned.x)
-        } else {
-            pitch.move(to: Pose.pitch + turned.y, speed: speed, over: seconds)
-            yaw.move(to: Pose.yaw + turned.x, speed: speed, over: seconds)
-        }
-
-        let camera = Camera(
-            pitch: (pitch.value + sin(time * 0.16 + 1) * 1.1 * motion) * .pi / 180,
-            yaw: (yaw.value + sin(time * 0.21) * 3.2 * motion) * .pi / 180,
-            aim: Pose.aim, width: Pose.width, height: Pose.height, rise: 0.022
-        )
+        let now = pose.value
+        var camera = now.camera
+        camera.pitch += sin(time * 0.16 + 1) * 1.1 * motion * .pi / 180
+        camera.yaw += sin(time * 0.21) * 3.2 * motion * .pi / 180
         let view = camera.view(aspect: size.x / size.y)
         frame.uniforms.viewProjection = view.viewProjection
         frame.uniforms.eye = view.eye
-        frame.uniforms.ring = simd_float3x3([1, 0, 0], [0, 0, -1], [0, 1, 0])
-        frame.uniforms.lift = [0, Pose.lift, 0]
-        frame.uniforms.fog = [view.distance - 1, Pose.fog]
-        frame.uniforms.wet = Pose.wet
+        frame.uniforms.ring = now.ring
+        frame.uniforms.lift = [0, Float(now.lift), 0]
+        frame.uniforms.fog = [view.distance - 1, Float(now.fog)]
         frame.uniforms.length = 2 * .pi * STAGE_RADIUS
         frame.uniforms.thickness = 0.0042
         frame.uniforms.sheen = 1
@@ -143,9 +135,14 @@ public struct StageDirector {
 
     // MARK: - Tracks
 
+    /// The rings draw aside to make room for words.
+    private func radius(of look: LaneLook) -> Float {
+        look.radius + (0.80 + (look.radius - 0.49) * 0.392 - look.radius) * Float(pose.value.open)
+    }
+
     /// Where a lane's strip is. A new lane's ring grows out of the middle, and every ring dips a little on the kick.
     private func strip(_ track: TrackState, thump: Double) -> (radius: Float, height: Float) {
-        let radius = track.look.radius
+        let radius = radius(of: track.look)
         return (0.42 + (radius - 0.42) * Float(track.growth), -Float(thump) * 0.030 * (1.15 - radius))
     }
 
@@ -237,13 +234,45 @@ public struct StageDirector {
         let phase = (moment.beat / Song.beats).wrapped(to: 1)
         frame.lines.append(StageLine(
             color: look.color, offset: radius - STAGE_RADIUS, height: height, radius: track.lane.noteLook.radius,
-            gain: strength, phase: Float(phase), row: Float(row / count)
+            gain: strength, phase: Float(phase), row: Float(row / count), sideways: 0
         ))
         let width = Int(StageLightWidth), first = track.lane.rawValue * width
         for x in 0..<width {
             let at = ((Double(x) + 0.5) / Double(width) - 0.5 + phase).wrapped(to: 1), point = frame.path[row + min(Int(at * Double(count)), count - 1)]
             frame.light[first + x] += SIMD4(look.color * (point.light + point.heat) * strength, 0)
         }
+    }
+
+    /// The voice: a circle of white light that moves as you speak, or a comet on its way round while an agent works. An
+    /// empty song has nothing else to show, so there it waits for you.
+    private mutating func addVoice(_ input: StageInput, isEmpty: Bool, seconds: Double) {
+        var goal = VoiceSprings.Goal(level: min(max(input.voice(), 0), 1))
+        switch input.attention {
+        case .music: (goal.radius, goal.glow) = (isEmpty ? 0.705 : 0.43, isEmpty ? 1 : 0)
+        case .voice: (goal.radius, goal.glow) = (0.705, 1)
+        case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map { Double(radius(of: $0.look)) } ?? (isEmpty ? 0.705 : 0.43), 1, 1)
+        }
+        voice.move(to: goal, over: seconds, isCalm: input.isCalm)
+        guard voice.glow.value > 0.002 else { return }
+
+        let count = Int(StagePathLength), row = frame.path.count / count, comet = voice.comet.value, level = voice.level.value
+        let swing = 0.012 * (1 - comet) + level * 0.050
+        func blend(_ a: Double, _ b: Double) -> Float { Float(a + (b - a) * comet) }
+        for index in 0..<count {
+            let s = Double(index) / Double(count), angle = 2 * .pi * s
+            let wave = 0.5 * sin(3 * angle + time * 2.3) + 0.3 * sin(5 * angle - time * 3.7) + 0.2 * sin(9 * angle + time * 5.9)
+            let behind = (voice.head - s).wrapped(to: 1), edge = min(behind / 0.012, 1), rise = edge * edge * (3 - 2 * edge)
+            frame.path.append(StagePathPoint(
+                height: Float(swing * wave),
+                light: blend(0.9 + level * 1.3, 0.07 + 2.4 * exp(-behind * 7) * rise),
+                width: blend(0.8 + level * 0.5, 0.15 + exp(-behind * 7) * rise),
+                heat: blend(0.35 + level * 0.8, 1.9 * exp(-behind * 26) * rise)
+            ))
+        }
+        frame.lines.append(StageLine(
+            color: [0.80, 0.84, 0.95], offset: Float(voice.radius.value) - STAGE_RADIUS, height: 0, radius: 0.0052,
+            gain: Float(voice.glow.value), phase: 0.5, row: Float(row), sideways: 1
+        ))
     }
 
     /// The song that was here before keeps turning while it goes dark.
@@ -276,7 +305,7 @@ public struct StageDirector {
             for note in track.track.notes {
                 let since = (to - note.beat).wrapped(to: Song.beats)
                 guard since < to - from, to - since >= track.arrival - 0.001 else { continue }
-                let origin = SIMD3(0, height + look.height(of: note) + Pose.lift, radius)
+                let origin = frame.uniforms.ring * SIMD3(0, -radius, height + look.height(of: note)) + frame.uniforms.lift
                 for _ in 0..<(isNew ? 4 : note.velocity > 0.9 ? 2 : 1) where sparks.count < StageFrame.maximumSparks {
                     let angle = random.next(in: 0...(2 * .pi)), speed = random.next(in: 0.04...(isNew ? 0.24 : 0.14))
                     sparks.append(Spark(

@@ -49,7 +49,6 @@ final class Studio: Desk {
             show(DiscoSession.session, from: nil)
         }
         if UserDefaults.standard.bool(forKey: "playOnLaunch") { startOver() }
-        listenForAgents()
     }
 
     // MARK: - Playing
@@ -72,7 +71,7 @@ final class Studio: Desk {
         } else {
             var whole = Arrangement(tempo: session.song.tempo)
             whole.change(to: session.song, at: 0)
-            start(whole, captions: session.song.tracks.isEmpty ? [(Self.countIn, "Ask your agent for a beat")] : [])
+            start(whole, captions: session.song.tracks.isEmpty ? [(Self.countIn, "\(Self.howToTalk) ask for a beat")] : [])
         }
     }
 
@@ -81,7 +80,7 @@ final class Studio: Desk {
         let steps = session.steps.filter(\.isOn)
         start(
             Arrangement(session, from: 0, spacing: Song.beats),
-            captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, session.title)],
+            captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, "\(Self.howToTalk) say what to change")],
             isComplete: steps.count < 2
         )
     }
@@ -116,6 +115,11 @@ final class Studio: Desk {
         sound.pause()
         follower?.cancel()
     }
+
+    /// The music makes room for somebody who talks.
+    func stepBack(_ isBack: Bool) { sound.stepBack(isBack) }
+
+    private static var howToTalk: String { "Hold Space and" }
 
     /// For quitting in the middle of a song.
     func fallSilent() async {
@@ -153,8 +157,11 @@ final class Studio: Desk {
 
     // MARK: - Changing the song
 
+    /// The words that ask for the changes being made right now.
+    var saying: String?
+
     func add(did: String, _ changes: [Change]) -> Step {
-        let step = session.add(did: did, changes)
+        let step = session.add(said: saying, did: did, changes)
         songChanged(did)
         return step
     }
@@ -258,36 +265,5 @@ final class Studio: Desk {
     func setHeard(_ isHeard: Bool, _ lane: Lane) {
         if isHeard { stage.muted.remove(lane) } else { stage.muted.insert(lane) }
         sound.setLevel(isHeard ? 1 : 0, of: lane)
-    }
-
-    // MARK: - Agents
-
-    /// The agent that played last, by the name people know it by.
-    private(set) var agent: String?
-    /// Why agents can't reach the app.
-    private(set) var agentFailure: String?
-    private var server: BridgeServer?
-
-    private func listenForAgents() {
-        do {
-            server = try BridgeServer { [weak self] call in
-                await self?.answer(call) ?? ToolAnswer("Helium Studio is closing.", isError: true)
-            }
-        } catch {
-            agentFailure = error.localizedDescription
-        }
-    }
-
-    private func answer(_ call: ToolCall) -> ToolAnswer {
-        let name = Agent.name(call.agent)
-        if agent != name {
-            agent = name
-            Self.settings.set(true, forKey: "hasMetAgent")
-        }
-        return Tools.run(call, on: self)
-    }
-
-    func stopListening() {
-        server?.stop()
     }
 }

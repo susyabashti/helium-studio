@@ -50,6 +50,15 @@ public enum Change: Hashable, Codable, Sendable {
     case tempo(Double)
     case chords([Chord])
 
+    /// The track it is about. The chords and the tempo belong to the whole song.
+    public var lane: Lane? {
+        switch self {
+        case .add(let lane, _), .remove(let lane), .instrument(let lane, _), .timbre(let lane, _), .write(let lane, _, _, _),
+             .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _): lane
+        case .tempo, .chords: nil
+        }
+    }
+
     // What the parts are called in a song file.
     private enum AddCodingKeys: String, CodingKey { case _0 = "lane", _1 = "track" }
     private enum RemoveCodingKeys: String, CodingKey { case _0 = "lane" }

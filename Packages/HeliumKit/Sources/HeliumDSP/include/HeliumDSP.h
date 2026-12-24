@@ -102,6 +102,7 @@ void helium_engine_pause(HeliumEngine *engine);
 void helium_engine_seek(HeliumEngine *engine, double beat);
 void helium_engine_set_level(HeliumEngine *engine, int32_t lane, float level);
 void helium_engine_set_volume(HeliumEngine *engine, float volume);
+void helium_engine_set_away(HeliumEngine *engine, float away);      // 0 is here, 1 is in the next room
 
 // Any thread.
 HeliumClock helium_engine_clock(const HeliumEngine *engine);

@@ -106,7 +106,7 @@ struct ToolTests {
         #expect(desk.session.song.tracks[.bass]?.notes == [Note(beat: 0, length: 0.25, pitch: 38, velocity: 100 / 127)])
         _ = succeed("mix_set", #"{"track":"house piano","level":"-6","mute":"false"}"#)
         #expect(desk.session.song.tracks[.piano]?.mix.level == -6)
-        #expect(desk.session.steps.last?.did == "Piano is quieter")
+        #expect(desk.session.steps.last?.did == "Piano quieter")
         _ = succeed("notes_write", #"{"track":"tambourine","notes":[{"beats":[0,1]}]}"#)
         #expect(desk.session.song.tracks[.tambourine]?.notes.count == 2)
     }
@@ -168,12 +168,12 @@ struct ToolTests {
         }
     }
 
-    @Test func everyToolHasASchemaThatIsValidJSON() throws {
+    @Test func everyToolHasASchemaThatIsValidJSON() async throws {
         for tool in Tools.all {
             let schema = try #require(try JSONSerialization.jsonObject(with: Data(tool.schema.utf8)) as? [String: Any], "\(tool.name)")
             let properties = try #require(schema["properties"] as? [String: Any]), required = try #require(schema["required"] as? [String])
             #expect(required.allSatisfy { properties[$0] != nil })
-            #expect(!desk.call(tool.name).text.contains("There is no tool"))
+            #expect(await !Tools.answer(ToolCall(tool: tool.name, [:]), on: desk) { _ in nil }.text.contains("There is no tool"))
         }
     }
 
@@ -189,6 +189,37 @@ struct ToolTests {
         desk.session = DiscoSession.session
         desk.pause()
         #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("paused"))
+    }
+}
+
+@MainActor
+struct VoiceTests {
+    let desk = TestDesk()
+
+    @Test func anAgentCanWaitForASentence() async {
+        desk.session = DiscoSession.session
+        var asked: [Double] = []
+        let answer = await Tools.answer(ToolCall(tool: "voice_next", ["wait_seconds": 20]), on: desk) {
+            asked.append($0)
+            return "make the bass livelier"
+        }
+        #expect(asked == [20])
+        #expect(!answer.isError && answer.text.contains("“make the bass livelier”") && answer.text.contains("- Bass: analog bass"))
+        #expect(await Tools.answer(ToolCall(tool: "voice_next", [:]), on: desk) { _ in nil }.text.contains("Call voice_next again"))
+        #expect(await Tools.answer(ToolCall(tool: "voice_next", ["wait_seconds": 90]), on: desk) { _ in nil }.isError)
+    }
+
+    @Test func everythingElseIsDoneAtOnce() async {
+        desk.session = DiscoSession.session
+        let answer = await Tools.answer(ToolCall(tool: "mix_set", ["track": "Bass", "level": -3]), on: desk) { _ in nil }
+        #expect(!answer.isError)
+        #expect(desk.session.song.tracks[.bass]?.mix.level == -3)
+    }
+
+    /// It is handed every sentence, so waiting for one would keep it from answering.
+    @Test func ourOwnAgentDoesNotWait() {
+        #expect(Tools.forPartner.count == Tools.all.count - 1)
+        #expect(!Tools.forPartner.contains { $0.name == "voice_next" })
     }
 }
 

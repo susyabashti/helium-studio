@@ -72,49 +72,6 @@ struct Arguments {
     static func simple(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 }
 
-enum JSON: Decodable, Equatable {
-    case null, bool(Bool), number(Double), text(String), list([JSON]), object([String: JSON])
-
-    init(from decoder: any Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        if value.decodeNil() { self = .null }
-        else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
-        else if let number = try? value.decode(Double.self) { self = .number(number) }
-        else if let text = try? value.decode(String.self) { self = .text(text) }
-        else if let list = try? value.decode([JSON].self) { self = .list(list) }
-        else { self = .object(try value.decode([String: JSON].self)) }
-    }
-
-    var text: String? {
-        switch self {
-        case .text(let text): text
-        case .number(let number): number.plain
-        default: nil
-        }
-    }
-
-    var number: Double? {
-        switch self {
-        case .number(let number): number
-        case .text(let text): Double(text)
-        default: nil
-        }
-    }
-
-    var list: [JSON]? {
-        switch self {
-        case .list(let list): list
-        case .text(let text) where text.hasPrefix("["): try? JSONDecoder().decode([JSON].self, from: Data(text.utf8))
-        default: nil
-        }
-    }
-
-    subscript(name: String) -> JSON? {
-        guard case .object(let values) = self, let value = values[name], value != .null else { return nil }
-        return value
-    }
-}
-
 extension Double {
     /// Without a needless `.0`, and never more than three decimals.
     var plain: String {

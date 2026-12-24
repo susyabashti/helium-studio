@@ -62,7 +62,10 @@ let studio = Studio()
 let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 let server = Server(info: Implementation(name: "helium-studio", version: version, title: "Helium Studio"), instructions: Tools.instructions)
 
-for tool in Tools.all {
+/// Helium started the agent itself.
+let isPartner = ProcessInfo.processInfo.environment[Tools.partnerVariable] != nil
+
+for tool in isPartner ? Tools.forPartner : Tools.all {
     let schema = try JSONDecoder().decode(Value.self, from: Data(tool.schema.utf8))
     let definition = MCP.Tool(
         name: tool.name, description: tool.about, inputSchema: schema, title: tool.title,
@@ -70,7 +73,7 @@ for tool in Tools.all {
     )
     await server.addTool(definition) { arguments, context in
         let text = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
-        let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name))
+        let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name, isPartner: isPartner))
         return answer.isError ? .error(answer.text) : .text(answer.text)
     }
 }

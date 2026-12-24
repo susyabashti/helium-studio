@@ -1,0 +1,88 @@
+import HeliumAgent
+import HeliumSong
+import Testing
+@testable import HeliumTalk
+
+@Suite struct PhraseTests {
+    private var disco: Session { DiscoSession.session }
+
+    private func use(_ sentence: String, in session: Session? = nil) -> String? {
+        guard case .use(let tool, let arguments) = Phrases.order(for: sentence, in: session ?? disco) else { return nil }
+        let words = ["track", "action", "level", "bpm", "mute", "solo", "step", "on"].compactMap { name -> String? in
+            guard let value = arguments[name] else { return nil }
+            if case .bool(let flag) = value { return "\(name)=\(flag)" }
+            return "\(name)=\(value.text ?? "?")"
+        }
+        return ([tool] + words).joined(separator: " ")
+    }
+
+    @Test(arguments: [
+        ("Mute the drums.", "mix_set track=Drums mute=true"),
+        ("Hey Helium, could you mute the drums, please?", "mix_set track=Drums mute=true"),
+        ("Turn the tambourine off", "mix_set track=Tambourine mute=true"),
+        ("no drums for now", "mix_set track=Drums mute=true"),
+        ("Without the base", "mix_set track=Bass mute=true"),
+        ("Solo the bass line", "mix_set track=Bass solo=true"),
+        ("just the drums", "mix_set track=Drums solo=true"),
+        ("Just mute the drums", "mix_set track=Drums mute=true"),
+        ("drums only", "mix_set track=Drums solo=true"),
+        ("Everything back in", "mix_set track=Drums solo=false"),
+        ("bring it all back", "mix_set track=Drums solo=false"),
+        ("Make the bass a bit louder", "mix_set track=Bass level=2"),
+        ("Turn up the piano", "mix_set track=Piano level=3"),
+        ("Turn the arp down a lot", "mix_set track=Arpeggiator level=-6"),
+        ("more bass", "mix_set track=Bass level=3"),
+        ("a little less organ", "mix_set track=Chords level=-2"),
+        ("Lose the tambourine", "track_remove track=Tambourine"),
+        ("Take the lead out", "track_remove track=Lead"),
+        ("A bit faster, please.", "tempo_set bpm=126"),
+        ("Slow it down", "tempo_set bpm=113"),
+        ("make it much slower", "tempo_set bpm=104"),
+        ("Set the tempo to 128", "tempo_set bpm=128"),
+        ("Make it 118 BPM", "tempo_set bpm=118"),
+        ("120 beats per minute", "tempo_set bpm=120"),
+        ("stop", "playback_set action=pause"),
+        ("Stop the music!", "playback_set action=pause"),
+        ("Play", "playback_set action=play"),
+        ("Play it from the top", "playback_set action=start_over"),
+        ("play it again", "playback_set action=start_over"),
+        ("Undo that", "undo"),
+    ])
+    func itKnows(_ sentence: String, _ wanted: String) {
+        #expect(use(sentence) == wanted)
+    }
+
+    /// These need ears, taste, or a guess, so they are for the agent.
+    @Test(arguments: [
+        "Make the bass livelier", "Add a house piano on the off-beats", "Mute the drums and add a clap", "Mute the violin", "Drop the bass", "Play something sad", "128", "Make it 300 BPM",
+        "What's playing right now?", "Undo the piano", "louder", "the drums", "", "Bring back the drums", "More reverb on the piano", "Stop the piano after two bars",
+    ])
+    func itLeavesTheRest(_ sentence: String) {
+        #expect(Phrases.order(for: sentence, in: disco) == nil)
+    }
+
+    @Test func itKnowsWhatIsMutedAndWhatWasUndone() {
+        var session = disco
+        session.add(did: "Muted Drums", [.mute(.drums, true)])
+        #expect(use("Bring back the drums", in: session) == "mix_set track=Drums mute=false")
+        #expect(use("drums back in", in: session) == "mix_set track=Drums mute=false")
+        #expect(use("Mute the drums", in: session) == nil)
+        #expect(use("Redo", in: session) == nil)
+        let last = session.steps.last!.id
+        session.setStep(last, isOn: false)
+        #expect(use("Put that back", in: session) == "undo step=\(last) on=true")
+        #expect(Phrases.order(for: "Never mind", in: session) == .neverMind)
+    }
+
+    @Test func itHearsWhichTracksASentenceIsAbout() {
+        let song = disco.song
+        #expect(Phrases.tracks(in: "Make the bass line follow the kick, and thin out the organ", of: song).map(\.name) == ["Bass", "Chords"])
+        #expect(Phrases.tracks(in: "Add strings", of: song).isEmpty)
+        var two = song
+        two.apply(.add(.lead, Track(name: "Rhodes", instrument: .electricPiano)))
+        two.apply(.remove(.piano))
+        two.apply(.add(.piano, Track(name: "Stabs", instrument: .housePiano)))
+        #expect(Phrases.find("piano", in: two) == nil)
+        #expect(Phrases.find("house piano", in: two)?.name == "Stabs")
+    }
+}

@@ -133,7 +133,19 @@ public enum Tools {
                 ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),
             ])
         ),
+        Tool(
+            name: "voice_next", title: "Listen to the person",
+            about: "Waits for the next thing the person says to Helium Studio, and returns it as text with the song as it is by then. Use it when they want to talk to you while they play: make the change they ask for, then call it again. It returns without a sentence when nobody has spoken for a while.",
+            schema: object([("wait_seconds", #"{"type":"number","description":"How long to wait, 1 to 50. 50 if you leave it out."}"#)]),
+            isReadOnly: true
+        ),
     ]
+
+    /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
+    public static let forPartner = all.filter { $0.name != "voice_next" }
+
+    /// Set for the helper when Helium starts the agent. Its value doesn't matter.
+    public static let partnerVariable = "HELIUM_PARTNER"
 
     // MARK: - Arguments that several tools share
 

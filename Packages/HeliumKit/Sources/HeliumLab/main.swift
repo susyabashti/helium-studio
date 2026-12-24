@@ -1,7 +1,9 @@
 // helium-lab frames <folder> <width> <height> <beat> [<beat> ...]    pictures of the session at those beats
 // helium-lab idle <folder> <width> <height> <seconds>                the finished song, turning in silence
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
+// helium-lab poses <folder> <width> <height>                         while somebody talks, and while an agent works
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
+// helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
 //
 // All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
 
@@ -10,6 +12,7 @@ import Foundation
 import HeliumSong
 import HeliumSound
 import HeliumStage
+import HeliumTalk
 import Metal
 
 let given = Array(CommandLine.arguments.dropFirst())
@@ -127,11 +130,57 @@ case "speed":
     }
     print("\(Int(stage.size.x)) × \(Int(stage.size.y))\ngraphics: \(summary(gpu))\nprocessor: \(summary(cpu))")
 
+case "poses":
+    /// Plays the finished song, and takes pictures at these times after `attention` changes.
+    func pictures(_ name: String, of arrangement: Arrangement, _ attention: StageInput.Attention, at times: [Double]) throws {
+        var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3)))
+        stage.input.arrangement = arrangement
+        stage.input.isIdle = false
+        var frame = 0
+        func play(_ seconds: Double) {
+            for _ in 0..<Int(seconds * Rehearsal.rate) {
+                stage.advance(to: Double(frame) * beatsPerFrame)
+                frame += 1
+            }
+        }
+        play(3)
+        stage.input.attention = attention
+        stage.input.voice = { 0.6 }
+        var now = 0.0
+        for time in times {
+            play(time - now)
+            now = time
+            stage.draw()
+            try stage.save(URL(filePath: arguments[1]).appending(path: "\(name)-\(time).png"))
+        }
+        stage.input.attention = .music
+        play(0.4)
+        stage.draw()
+        try stage.save(URL(filePath: arguments[1]).appending(path: "\(name)-back.png"))
+    }
+    try pictures("talking", of: finished, .voice, at: [0.2, 0.5, 2.5])
+    try pictures("working", of: finished, .agent(.bass), at: [0.3, 1.5])
+    try pictures("empty", of: Arrangement(), .music, at: [1.5])
+
+case "hear":
+    for path in arguments.dropFirst() {
+        let ear = Ear(.file(URL(filePath: path)))
+        try await ear.getReady()
+        let start = ContinuousClock.now
+        @Sendable func time() -> String { String(format: "%5d ms", Int(start.duration(to: .now) / .milliseconds(1))) }
+        print(path)
+        // As if the key was let go at the end of the recording, and then as if the microphone was clicked.
+        let held = try await ear.hear(until: .when { false }) { print(time(), $0) }
+        print(time(), "= \(held)")
+        let clicked = try await ear.hear(until: .quiet { false }) { _ in }
+        print(time(), "= \(clicked) (clicked)")
+    }
+
 case "sound":
     guard arguments.count > 1 else { fail("Which file?") }
     let beats = arguments.count > 2 ? number(2) : Double(played.steps.count + 1) * Song.beats
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
-    fail("Use: helium-lab frames | idle | speed | sound")
+    fail("Use: helium-lab frames | idle | speed | poses | sound | hear")
 }

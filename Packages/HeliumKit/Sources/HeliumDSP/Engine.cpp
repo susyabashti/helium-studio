@@ -49,7 +49,7 @@ struct HeliumEngine {
         for (auto &l : wantLevel) l.store(1);
         volume.k = approach(.015, rate); duck.value = duck.target = 1; duckDown = approach(.004, rate); duckUp = approach(.085, rate); duck.k = duckUp;
         airL.highShelf(2200, 5.5, rate); airR.highShelf(2200, 5.5, rate); for (auto &v : leads) v.prepare(waves, rate); echo.time(.75 * rate / tempo);
-        publish(0);
+        away.k = approach(.09, rate); publish(0);
     }
     ~HeliumEngine() { delete score; delete incoming.load(); sweep(); }
 
@@ -65,7 +65,7 @@ struct HeliumEngine {
         }
         if (to != kNowhere) { beat = to; aim(beat); hush(); }
         for (size_t i = 0; i < HELIUM_LANE_COUNT; ++i) level[i].target = wantLevel[i].load(std::memory_order_relaxed);
-        playing = go; volume.target = go ? wantVolume.load(std::memory_order_relaxed) : 0;
+        playing = go; volume.target = go ? wantVolume.load(std::memory_order_relaxed) : 0; away.target = wantAway.load(std::memory_order_relaxed);
     }
     void hush() {
         bursts.clear(); kicks.clear(); skins.clear(); pads.clear(); organ.clear(); bass.clear(); piano.clear(); bells.clear();
@@ -171,8 +171,18 @@ struct HeliumEngine {
         }
         room.render(roomIn.data(), outL, outR, frames, .30f);
         for (int i = 0; i < frames; ++i) { outL[i] = airL.run(outL[i]) * .92f; outR[i] = airR.run(outR[i]) * .92f; }
-        limiter.render(outL, outR, frames);
+        limiter.render(outL, outR, frames); stepBack(outL, outR, frames);
         for (int i = 0; i < frames; ++i) { const float v = volume.next(); outL[i] *= v; outR[i] *= v; }
+    }
+
+    // Quieter, and as if heard from the next room. What is left stays out of the way of speech.
+    void stepBack(float *l, float *r, int frames) {
+        if (away.target == 0 && away.value < 1e-4f) { if (away.value > 0) { away.value = 0; farL.clear(); farR.clear(); } return; }
+        const double hz = 19000 * std::pow(1300.0 / 19000, double(away.value)); farL.tune(hz, .6, rate); farR.tune(hz, .6, rate);
+        for (int i = 0; i < frames; ++i) {
+            const float a = away.next(), in = std::min(1.0f, a * 20), g = 1 - .78f * a;       // fades in while the filters fill up
+            const float x = farL.run(l[i]).low, y = farR.run(r[i]).low; l[i] = (l[i] + (x - l[i]) * in) * g; r[i] = (r[i] + (y - r[i]) * in) * g;
+        }
     }
 
     void render(float *l, float *r, int frames, uint64_t hostTime) {
@@ -210,11 +220,11 @@ struct HeliumEngine {
     const double rate; const Waves waves;
     // What the control thread asks for. Only the latest value matters, so nothing can pile up while the sound is off.
     std::atomic<Score *> incoming{nullptr}, retired{nullptr}; std::atomic<bool> wantPlaying{false}; std::atomic<double> wantBeat{kNowhere};
-    std::atomic<float> wantVolume{1}; std::array<std::atomic<float>, HELIUM_LANE_COUNT> wantLevel;
+    std::atomic<float> wantVolume{1}, wantAway{0}; std::array<std::atomic<float>, HELIUM_LANE_COUNT> wantLevel;
     std::atomic<uint32_t> version{0}; std::atomic<double> clockBeat{0}, clockTempo{kStart}; std::atomic<uint64_t> clockHost{0}; std::atomic<bool> clockPlaying{false}, silent{true};
 
     Score *score = nullptr; double beat = 0, tempo = kStart; bool playing = false;
-    std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
+    std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
     Random noise{0x9E3779B9u};
     Pool<Burst, 64> bursts; Pool<Kick, 4> kicks; Pool<Skin, 12> skins; Pool<SynthPad, 28> pads; Pool<OrganKey, 20> organ; Pool<BassNote, 8> bass; Pool<PianoKey, 28> piano; Pool<Bell, 24> bells;
     std::array<Lead, HELIUM_LANE_COUNT> leads; std::array<Strip, HELIUM_LANE_COUNT> strip; Echo echo; Room room; Biquad airL, airR; Limiter limiter;
@@ -237,6 +247,7 @@ void helium_engine_pause(HeliumEngine *engine) { engine->wantPlaying.store(false
 void helium_engine_seek(HeliumEngine *engine, double beat) { engine->wantBeat.store(beat, std::memory_order_release); }
 void helium_engine_set_level(HeliumEngine *engine, int32_t lane, float level) { if (lane >= 0 && lane < HELIUM_LANE_COUNT) engine->wantLevel[size_t(lane)].store(level, std::memory_order_relaxed); }
 void helium_engine_set_volume(HeliumEngine *engine, float volume) { engine->wantVolume.store(volume, std::memory_order_relaxed); }
+void helium_engine_set_away(HeliumEngine *engine, float away) { engine->wantAway.store(away, std::memory_order_relaxed); }
 HeliumClock helium_engine_clock(const HeliumEngine *engine) {
     const double to = engine->wantBeat.load(std::memory_order_acquire); HeliumClock clock = engine->clock();
     if (to != kNowhere) { clock.beat = to; clock.hostTime = 0; }                         // already there, as far as anyone can tell

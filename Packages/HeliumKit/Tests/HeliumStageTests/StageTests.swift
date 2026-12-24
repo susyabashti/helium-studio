@@ -1,7 +1,10 @@
+import CoreGraphics
 import HeliumSong
 @testable import HeliumStage
+import HeliumStageTypes
 import Metal
 import Testing
+import simd
 
 struct TrackStateTests {
     let session = Arrangement(DiscoSession.session, from: 0, spacing: 16)
@@ -93,6 +96,58 @@ struct StageDirectorTests {
         input.muted = [.lead]
         direct(&director, input, from: 0, to: 4)
         #expect(try #require(director.frame.lines.first).gain < 0.1)
+    }
+
+    /// Where a point of the standing or lying ring ends up in the picture, from the top left corner.
+    private func seen(_ point: SIMD3<Float>, in director: StageDirector) -> SIMD2<Double> {
+        let world = director.frame.uniforms.ring * point + SIMD3(0, director.frame.uniforms.lift.y, 0)
+        let clip = director.frame.uniforms.viewProjection * SIMD4(world, 1)
+        return [Double(clip.x / clip.w + 1) / 2 * 1280, Double(1 - clip.y / clip.w) / 2 * 800]
+    }
+
+    @Test func theRingStandsUpAroundTheWords() throws {
+        var director = StageDirector(), input = StageInput()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        input.isCalm = true
+        input.voice = { 0.5 }
+        direct(&director, input, from: 0, to: 2)
+        let lying = director.frame.glass.map(\.offset)
+        input.attention = .voice
+        direct(&director, input, from: 2, to: 6)
+        #expect(director.frame.lines.count == 2)
+        #expect(try #require(lying.min()) < 0 && director.frame.glass.allSatisfy { $0.offset + STAGE_RADIUS > 0.78 })
+
+        // The words stay inside the circle that moves with the voice, and every ring stays in the picture.
+        let words = StageLayout.words(in: CGSize(width: 1280, height: 800)), middle = seen(.zero, in: director), edge = seen([0.705, 0, 0], in: director)
+        #expect(abs(words.midX - middle.x) < 4 && abs(words.midY - middle.y) < 4)
+        #expect(hypot(words.width, words.height) / 2 < (edge.x - middle.x) * 1.18)
+        #expect(words.width / 2 < edge.x - middle.x)
+        for angle in stride(from: Float(0), to: 6.28, by: 0.1) {
+            let point = seen([1.1 * cos(angle), 1.1 * sin(angle), 0], in: director)
+            #expect(point.x > 0 && point.x < 1280 && point.y > 0 && point.y < 800)
+        }
+    }
+
+    @Test func aLightRunsRoundTheTrackAnAgentWorksOn() throws {
+        var director = StageDirector(), input = StageInput()
+        input.arrangement = Arrangement(always: DiscoSession.session.song)
+        input.attention = .agent(.bass)
+        direct(&director, input, from: 0, to: 4)
+        let comet = try #require(director.frame.lines.last), row = Int(comet.row) * Int(StagePathLength)
+        #expect(director.frame.lines.count == 2)
+        #expect(abs(comet.offset + STAGE_RADIUS - Lane.bass.look.radius) < 0.01)
+        let light = director.frame.path[row..<(row + Int(StagePathLength))].map(\.light)
+        #expect(try #require(light.max()) > 8 * light.sorted()[light.count / 2])
+        input.attention = .music
+        direct(&director, input, from: 4, to: 10)
+        #expect(director.frame.lines.count == 1)
+    }
+
+    @Test func anEmptySongWaitsForAVoice() {
+        var director = StageDirector()
+        direct(&director, StageInput(), from: 0, to: 4)
+        #expect(director.frame.glass.isEmpty)
+        #expect(director.frame.lines.count == 1)
     }
 }
 

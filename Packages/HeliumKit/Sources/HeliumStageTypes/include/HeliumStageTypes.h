@@ -65,12 +65,13 @@ typedef struct {
     float strength;
 } StageNote;
 
-/// One line of light, for a melody.
+/// One line of light, for a melody or a voice.
 typedef struct {
     simd_float3 color;
     float offset, height, radius, gain;
     float phase;
     float row;                              // its row in the path buffer
+    float sideways;                         // 0 if the path rises like pitch, 1 if it swings in and out of the ring
 } StageLine;
 
 /// A point of a line.

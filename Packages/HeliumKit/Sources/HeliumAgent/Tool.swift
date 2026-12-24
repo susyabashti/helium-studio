@@ -1,5 +1,7 @@
 import Foundation
 
+import Foundation
+
 /// Something an agent can do. The names and texts are all it gets to see, so they say everything it needs to know.
 public struct Tool: Sendable {
     public var name: String
@@ -17,11 +19,19 @@ public struct ToolCall: Codable, Sendable {
     public var arguments: String
     /// The agent's name for itself, such as `claude-code`.
     public var agent: String?
+    /// Set when it comes from the agent that Helium started, which answers what the person said to Helium.
+    public var isPartner: Bool?
 
-    public init(tool: String, arguments: String, agent: String? = nil) {
+    public init(tool: String, arguments: String, agent: String? = nil, isPartner: Bool? = nil) {
         self.tool = tool
         self.arguments = arguments
         self.agent = agent
+        self.isPartner = isPartner
+    }
+
+    /// One that Helium makes itself.
+    public init(tool: String, _ arguments: JSON) {
+        self.init(tool: tool, arguments: (try? JSONEncoder().encode(arguments)).map { String(decoding: $0, as: UTF8.self) } ?? "{}")
     }
 }
 

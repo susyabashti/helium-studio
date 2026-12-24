@@ -46,6 +46,8 @@ public final class SoundEngine {
     public func setLevel(_ level: Double, of lane: Lane) { synth.setLevel(level, of: lane) }
     public func setVolume(_ volume: Double) { synth.setVolume(volume) }
     public func seek(to beat: Double) { synth.seek(to: beat) }
+    /// The music steps back while somebody talks: quieter, and as if heard from the next room.
+    public func stepBack(_ isBack: Bool) { synth.setAway(isBack) }
 
     public func play() {
         isPlaying = true

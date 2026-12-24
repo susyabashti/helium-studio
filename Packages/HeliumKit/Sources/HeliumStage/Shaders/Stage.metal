@@ -210,11 +210,13 @@ vertex LineVertex lineVertex(uint vertexID [[vertex_id]], uint instance [[instan
     StageLine line = lines[instance];
     auto center = [&](float s) {
         Spot spot = spotAt(s, line.offset, u);
-        return float3(spot.point, line.height) + spot.up * pathAt(path, s + line.phase, line.row).height;
+        float3 axis = mix(spot.up, float3(spot.normal, 0), line.sideways);
+        return float3(spot.point, line.height) + axis * pathAt(path, s + line.phase, line.row).height;
     };
     const float step = .0014;
     StagePathPoint point = pathAt(path, m.x + line.phase, line.row);
-    float3 out = spotAt(m.x, line.offset, u).out, along = normalize(center(m.x + step) - center(m.x - step));
+    Spot spot = spotAt(m.x, line.offset, u);
+    float3 out = mix(spot.out, spot.up, line.sideways), along = normalize(center(m.x + step) - center(m.x - step));
     float3 normal = normalize(cross(out, along)) * cos(m.y) + out * sin(m.y);
 
     LineVertex v;

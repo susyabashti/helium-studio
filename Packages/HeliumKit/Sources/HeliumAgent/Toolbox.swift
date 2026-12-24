@@ -2,7 +2,27 @@ import Foundation
 import HeliumSong
 
 extension Tools {
-    /// Carries out what an agent asks for.
+    /// Carries out what an agent asks for. `nextSentence` waits for the person to say something, for so many seconds.
+    @MainActor
+    public static func answer(_ call: ToolCall, on desk: any Desk, nextSentence: (Double) async -> String?) async -> ToolAnswer {
+        guard call.tool == "voice_next" else { return run(call, on: desk) }
+        do {
+            let seconds = try Arguments(call.arguments).number("wait_seconds", in: 1...50) ?? 50
+            guard let sentence = await nextSentence(seconds) else {
+                return ToolAnswer("Nobody has said anything yet. Call voice_next again to keep listening, unless the person wants to stop.")
+            }
+            return ToolAnswer("""
+                The person said: “\(sentence)”
+                It was spoken and turned into text, so a word may be wrong. Make the change right away, then call voice_next again.
+
+                \(run(ToolCall(tool: "session_get", arguments: "{}"), on: desk).text)
+                """)
+        } catch {
+            return ToolAnswer((error as? Refusal)?.text ?? error.localizedDescription, isError: true)
+        }
+    }
+
+    /// Carries out everything that is done at once.
     @MainActor
     public static func run(_ call: ToolCall, on desk: any Desk) -> ToolAnswer {
         do {
@@ -218,10 +238,12 @@ extension Tools {
     private static func mixSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let (lane, track) = try track(arguments, desk)
         let song = desk.session.song
-        var changes: [Change] = [], did: [String] = [], caption: String?
+        var changes: [Change] = [], did: [String] = []
+        /// Without a verb, because a track may be called Bass or Drums.
+        var caption: String?
         if let level = try arguments.number("level", in: levels) {
             changes.append(.level(lane, level))
-            caption = "\(track.name) is \(level < track.mix.level ? "quieter" : "louder")"
+            caption = "\(track.name) \(level < track.mix.level ? "quieter" : "louder")"
             did.append("\(track.name) went from \(track.mix.level.plain) to \(level.plain) dB")
         }
         if let pan = try arguments.number("pan", in: -1...1) {
@@ -230,10 +252,12 @@ extension Tools {
         }
         if let mute = try arguments.flag("mute") {
             changes.append(.mute(lane, mute))
+            if mute || caption == nil { caption = "\(track.name) \(mute ? "muted" : "back")" }
             did.append("\(track.name) is \(mute ? "muted" : "back")")
         }
         if let solo = try arguments.flag("solo") {
             for other in song.tracks.keys { changes.append(.mute(other, solo && other != lane)) }
+            caption = solo ? "Only \(track.name)" : "Everything is back"
             did.append(solo ? "only \(track.name) is heard" : "every track is heard again")
         }
         guard let first = did.first else { throw Refusal("Say what to change: level, pan, mute or solo.") }

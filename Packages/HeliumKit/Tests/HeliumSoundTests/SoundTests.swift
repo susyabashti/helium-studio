@@ -155,4 +155,33 @@ struct SoundTests {
         #expect(!synth.clock.playing)
         #expect(left.allSatisfy { $0 == 0 })
     }
+
+    @Test func theMusicStepsBackWhileSomebodyTalks() {
+        let synth = Synth(sampleRate: 48_000)
+        synth.setArrangement(Arrangement(always: song))
+        synth.play()
+        func render(seconds: Double) -> [Float] {
+            var left = [Float](repeating: 0, count: 480), right = left, sound: [Float] = []
+            for _ in 0..<Int(seconds * 100) {
+                synth.render(left: &left, right: &right, frames: 480, hostTime: 1)
+                sound += left
+            }
+            return sound
+        }
+        /// How much of the sound changes from one sample to the next, which is what makes speech hard to follow.
+        func edge(_ sound: [Float]) -> Double { loudness(zip(sound, sound.dropFirst()).map { $1 - $0 }) }
+
+        let before = render(seconds: 2)
+        synth.setAway(true)
+        let onTheWay = render(seconds: 0.3), away = render(seconds: 2)
+        synth.setAway(false)
+        _ = render(seconds: 1)
+        let after = render(seconds: 2)
+        #expect(loudness(before) - loudness(away) > 10)
+        #expect(edge(before) - edge(away) > 20)
+        #expect(loudness(away) > -45)                                         // still there
+        #expect(abs(loudness(before) - loudness(after)) < 3)
+        let step = zip(onTheWay, onTheWay.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+        #expect(step <= (zip(before, before.dropFirst()).map { abs($1 - $0) }.max() ?? 0) * 1.1)
+    }
 }
