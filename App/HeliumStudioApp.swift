@@ -8,7 +8,7 @@ struct HeliumStudioApp: App {
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
-            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor)
+            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor, plugIns: delegate.plugIns)
                 .frame(minWidth: 560, minHeight: 360)
                 .preferredColorScheme(.dark)
         }
@@ -23,12 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let studio: Studio
     let conversation: Conversation
     let editor: NoteEditor
+    let plugIns: PlugInWindows
     private let keys: Keys
 
     override init() {
         studio = Studio()
         conversation = Conversation(with: studio)
         editor = NoteEditor(in: studio)
+        plugIns = PlugInWindows(for: studio)
         keys = Keys(studio: studio, conversation: conversation, editor: editor)
         super.init()
         let (studio, conversation) = (studio, conversation)
@@ -103,10 +105,12 @@ struct StudioCommands: Commands {
                 conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
             }
             .keyboardShortcut("t")
-            Button(conversation.humming.isOn ? "Stop Humming" : "Hum a Melody") {
-                conversation.humming.isOn ? conversation.humming.finish() : conversation.hum()
-            }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
+            Button(conversation.singalong.kind == .hum ? "Stop Humming" : "Hum a Melody") { conversation.toggle(.hum) }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(conversation.singalong.kind == .sing)
+            Button(conversation.singalong.kind == .sing ? "Stop Recording" : "Record Vocals") { conversation.toggle(.sing) }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(conversation.singalong.kind == .hum)
             Button("Type Instead") { conversation.isTyping = true }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
             Button("Never Mind") { conversation.stopWorking() }

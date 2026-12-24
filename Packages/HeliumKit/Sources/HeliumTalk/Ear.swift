@@ -192,18 +192,20 @@ public actor Ear {
 }
 
 extension Ear {
-    // MARK: - Humming
+    // MARK: - Humming and singing
 
-    /// Follows a voice that hums, until `isOver` says so. `onReading` gets a reading a hundred times a second, with the
-    /// time it is from, in seconds on the clock of `CACurrentMediaTime`. A recording starts at `time`.
-    public nonisolated func hum(from time: Double, until isOver: @escaping @Sendable () -> Bool, onReading: @escaping @Sendable (_ time: Double, _ pitch: Double?, _ loudness: Double) -> Void) async throws {
-        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false) else { return }
-        let level = level, pitch = Pitch(PitchFinder(rate: format.sampleRate))
+    /// Follows a voice that hums or sings, until `isOver` says so. `onReading` gets a reading a hundred times a second, with the
+    /// time it is from, in seconds on the clock of `CACurrentMediaTime`. The sound itself goes on `tape`, if there is one. A
+    /// recording that stands in for the microphone starts at `time`.
+    public nonisolated func follow(from time: Double, onto tape: Tape? = nil, until isOver: @escaping @Sendable () -> Bool, onReading: @escaping @Sendable (_ time: Double, _ pitch: Double?, _ loudness: Double) -> Void) async throws {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: tape == nil ? PitchFinder.rate : Tape.rate, channels: 1, interleaved: false) else { return }
+        let level = level, pitch = Pitch(PitchFinder(rate: PitchFinder.rate))
         defer { level.value = 0 }
         let recorder = Recorder(source, format: format) { buffer, end in
             guard let samples = buffer.floatChannelData?[0] else { return }
             level.hear(buffer.loudness)
-            let sound = Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+            var sound = Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+            if let tape { sound = tape.record(sound, until: end) }
             let (readings, heard) = pitch.finder.withLock { ($0.hear(sound), $0.heard) }
             for reading in readings { onReading(end - heard + reading.seconds, reading.pitch, reading.loudness) }
         }

@@ -34,10 +34,11 @@ public struct TimelineLayout: Equatable, Sendable {
         (self.size, self.shares) = (size, shares)
     }
 
-    /// An open track takes more than half of the room, and the others make way for it.
-    public static func shares(open: Lane?) -> [Double] {
-        let count = Double(Lane.allCases.count), wide = 0.56
-        return Lane.allCases.map { open == nil ? 1 / count : $0 == open ? wide : (1 - wide) / (count - 1) }
+    /// An open track takes more than half of the room, and the others make way for it. There is only room for vocals once
+    /// somebody sings.
+    public static func shares(open: Lane?, hasVocals: Bool = false) -> [Double] {
+        let hasVocals = hasVocals || open == .vocals, count = Double(hasVocals ? Lane.allCases.count : Lane.played.count), wide = 0.56
+        return Lane.allCases.map { $0 == .vocals && !hasVocals ? 0 : open == nil ? 1 / count : $0 == open ? wide : (1 - wide) / (count - 1) }
     }
 
     /// How fast a lane opens: the speed of a spring that comes to rest without swinging. Whatever moves along with the

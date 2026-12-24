@@ -12,7 +12,7 @@ final class Conversation {
 
     init(with studio: Studio) {
         self.studio = studio
-        humming = Humming(in: studio, with: ear)
+        singalong = Singalong(in: studio, with: ear)
         let settings = Studio.settings
         musician = Musician.all.first { $0.id == settings.string(forKey: "musician") }
         hasTalked = settings.bool(forKey: "hasTalked")
@@ -20,7 +20,7 @@ final class Conversation {
         // Both take a moment, and nobody should have to wait for them in the middle of a song.
         if ear.isAllowed == true { Task { try? await ear.getReady() } }
         if let musician { getReady(musician) }
-        for (key, start) in [("talkOnLaunch", { self.talk(untilQuiet: true) }), ("humOnLaunch", { self.hum() })] where UserDefaults.standard.bool(forKey: key) {
+        for (key, start) in [("talkOnLaunch", { self.talk(untilQuiet: true) }), ("humOnLaunch", { self.hum() }), ("singOnLaunch", { self.sing() })] where UserDefaults.standard.bool(forKey: key) {
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 start()
@@ -38,11 +38,11 @@ final class Conversation {
     /// The track the agent has its hands on.
     private var lane: Lane?
 
-    var attention: StageInput.Attention { isListening ? .voice : humming.isOn ? .hum : isWorking ? .agent(lane) : .music }
+    var attention: StageInput.Attention { isListening ? .voice : singalong.isOn ? .hum : isWorking ? .agent(lane) : .music }
     /// There is a field to write in, for a room that is too loud or too quiet to talk.
     var isTyping = false
     /// Nothing is going on, so the controls may step aside.
-    var isQuiet: Bool { !isListening && !humming.isOn && notice == nil }
+    var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil }
     /// The agent is working on something the person said.
     var isWorking: Bool { sentence != nil }
 
@@ -69,7 +69,7 @@ final class Conversation {
 
     /// Listens until `stopTalking`, or until the person has been quiet for a moment.
     func talk(untilQuiet: Bool = false) {
-        guard listening == nil, !humming.isOn else { return }
+        guard listening == nil, !singalong.isOn else { return }
         guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
         let isDone = Flag()
@@ -129,15 +129,26 @@ final class Conversation {
         studio.stepBack(false)
     }
 
-    // MARK: - Humming
+    // MARK: - Humming and singing
 
-    let humming: Humming
+    let singalong: Singalong
 
     /// Counts the person in and turns what they hum into a track.
-    func hum(for track: String? = nil, said words: String? = nil) {
+    func hum(for track: String? = nil, said words: String? = nil) { sing { try await $0.hum(for: track, said: words) } }
+
+    /// Counts the person in and records them.
+    func sing(on track: String? = nil, isAnother: Bool = false, said words: String? = nil) { sing { try await $0.sing(on: track, isAnother: isAnother, said: words) } }
+
+    /// For a button: starts it, or ends it early.
+    func toggle(_ kind: Singalong.Kind) {
+        guard !singalong.isOn else { return singalong.finish() }
+        switch kind { case .hum: hum(); case .sing: sing() }
+    }
+
+    private func sing(_ song: @escaping (Singalong) async throws -> Step) {
         dropWords()
         Task {
-            do { _ = try await humming.hum(for: track, said: words) } catch Humming.Failure.dropped {} catch { show(error.localizedDescription, briefly: true) }
+            do { _ = try await song(singalong) } catch Singalong.Failure.dropped {} catch { show(error.localizedDescription, briefly: true) }
         }
     }
 
@@ -156,6 +167,8 @@ final class Conversation {
             stopWorking()
         case .hum(let track):
             hum(for: track, said: sentence)
+        case .sing(let track, let isAnother):
+            sing(on: track, isAnother: isAnother, said: sentence)
         case .use(let tool, let arguments):
             studio.saying = sentence
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
@@ -335,7 +348,7 @@ final class Conversation {
 
     /// Never mind.
     func stopWorking() {
-        humming.drop()
+        singalong.drop()
         queue = []
         show(nil)
         guard isWorking, let partner else { return }
@@ -376,7 +389,10 @@ final class Conversation {
         defer { studio.saying = nil }
         let steps = studio.session.steps
         let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
-            try await humming.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
+            try await singalong.hum(for: $0, said: isPartner ? sentence : listenerSentence?.text)
+        } sing: { [self] name in
+            // A name that no track has yet is one for a new track.
+            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song) == nil } ?? false, said: isPartner ? sentence : listenerSentence?.text)
         }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer
@@ -425,7 +441,7 @@ final class Conversation {
     func close() async {
         server?.stop()
         dropWords()
-        humming.drop()
+        singalong.drop()
         await leave().value
     }
 }

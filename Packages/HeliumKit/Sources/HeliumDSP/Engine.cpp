@@ -1,5 +1,6 @@
 #include "HeliumDSP.h"
 
+#include "Sound.hpp"
 #include "Space.hpp"
 #include "Strip.hpp"
 
@@ -29,7 +30,9 @@ struct FlushTiny {
 };
 
 struct Score {
+    struct Extras { std::shared_ptr<const Samples> sound; std::shared_ptr<Insert> insert; };
     std::vector<HeliumPart> parts;               // their notes point into `notes`
+    std::vector<Extras> extras;                  // what else each of them plays, or goes through
     std::vector<HeliumNote> notes;
     std::vector<HeliumPace> paces;
     Score *next = nullptr;                       // the next one waiting to be deleted
@@ -60,8 +63,9 @@ struct HeliumEngine {
     void obey(double to) {
         const bool go = wantPlaying.load(std::memory_order_acquire);
         if (Score *s = incoming.exchange(nullptr, std::memory_order_acq_rel)) {
+            for (auto &t : tapes) if (t.now() && std::none_of(s->extras.begin(), s->extras.end(), [&](const auto &e) { return e.sound.get() == t.now(); })) t.letGo();
             if (score) { score->next = retired.load(std::memory_order_relaxed); while (!retired.compare_exchange_weak(score->next, score, std::memory_order_release, std::memory_order_relaxed)) {} }
-            score = s;
+            score = s; extras.fill(nullptr);
         }
         if (to != kNowhere) { beat = to; aim(beat); hush(); }
         for (size_t i = 0; i < HELIUM_LANE_COUNT; ++i) level[i].target = wantLevel[i].load(std::memory_order_relaxed);
@@ -70,6 +74,7 @@ struct HeliumEngine {
     void hush() {
         bursts.clear(); kicks.clear(); skins.clear(); pads.clear(); organ.clear(); bass.clear(); piano.clear(); bells.clear();
         for (auto &v : leads) v.clear();
+        for (auto &t : tapes) t.clear();
         for (auto &s : strip) s.clear();
         echo.clear(); room.clear(); limiter.clear(); duckHold = 0; duck.value = duck.target = 1;
     }
@@ -79,12 +84,12 @@ struct HeliumEngine {
     }
     void skin(int at, double hz, double second, double drop, double length, float v, int lane) { auto &s = skins.take(); s.lane = lane; s.start(at, hz, second, drop, length, v, rate); }
 
-    void drum(const HeliumPatch &p, const HeliumNote &n, int at, int lane) {
+    void drum(const HeliumPatch &p, const HeliumNote &n, int at, int lane, int ahead) {
         const float v = n.velocity * p.gain; const double thin = double(p.tone);
         switch (n.drum) {
             case HeliumDrumKick:
                 { auto &k = kicks.take(); k.lane = lane; k.start(at, double(p.weight)); } burst(at, .014, Burst::High, 2600, 1.047, .22f, lane);
-                if (level[size_t(lane)].target > 0 && strip[size_t(lane)].left.target + strip[size_t(lane)].right.target > 0) { duckAt = at; duckHold = int(.055 * rate); }
+                if (level[size_t(lane)].target > 0 && strip[size_t(lane)].left.target + strip[size_t(lane)].right.target > 0) { duckAt = at + ahead; duckHold = int(.055 * rate); }
                 break;
             case HeliumDrumClap:
                 burst(at, .016, Burst::Band, 1450, 1.1, .30f * v * 1.5f, lane, .30f, -.12f); burst(at + int(.011 * rate), .016, Burst::Band, 1450, 1.1, .26f * v * 1.5f, lane, .30f, .14f);
@@ -98,11 +103,11 @@ struct HeliumEngine {
             default: burst(at, .13, Burst::High, 8200 * thin, 1.096, .20f * v * 1.5f, lane, 0, .16f);
         }
     }
-    void strike(const HeliumPart &part, const HeliumNote &n, int at) {
+    void strike(const HeliumPart &part, const HeliumNote &n, int at, int ahead) {
         const auto &p = part.patch; const double seconds = n.length / tempo, pitch = double(n.pitch); const float v = n.velocity; const int lane = part.lane;
         const auto take = [&](auto &pool) -> auto & { auto &voice = pool.take(); voice.lane = lane; return voice; };
         switch (p.voice) {
-            case HeliumVoiceKit: drum(p, n, at, lane); break;
+            case HeliumVoiceKit: drum(p, n, at, lane, ahead); break;
             case HeliumVoiceTambourine: burst(at, .06 + .05 * double(v), Burst::Band, 9400, 1.6, .46f * v, lane, 0, -.30f); burst(at + int(.012 * rate), .05, Burst::Band, 6400, 5, .27f * v, lane, 0, -.22f); break;
             case HeliumVoiceShaker: burst(at, .09, Burst::Band, 7200, 1.1, 1.0f * v, lane, 0, .26f, .022); break;
             case HeliumVoiceBass: take(bass).start(at, waves, pitch, seconds, v, p, rate); break;
@@ -124,15 +129,17 @@ struct HeliumEngine {
     // Start every note that falls inside the next `frames`.
     void sequence(int frames) {
         aim(beat);
-        const double perFrame = tempo / rate, until = beat + frames * perFrame;
-        if (score) for (const auto &p : score->parts) {
-            if (p.to <= beat || p.from >= until) continue;
+        const double perFrame = tempo / rate; extras.fill(nullptr);
+        if (score) for (size_t k = 0; k < score->parts.size(); ++k) {
+            const auto &p = score->parts[k]; const double early = beat + p.ahead * perFrame, until = early + frames * perFrame;
+            if (p.to <= early || p.from >= until) continue;
+            extras[size_t(p.lane)] = &score->extras[k]; places[size_t(p.lane)] = early;
             for (int32_t i = 0; i < p.noteCount; ++i) {
-                const auto &n = p.notes[i]; const double b = std::ceil((beat - n.beat) / HELIUM_LOOP_BEATS - 1e-12) * HELIUM_LOOP_BEATS + n.beat;
-                if (b < until && b >= p.from - 1e-9 && b < p.to - 1e-9) strike(p, n, std::clamp(int((b - beat) / perFrame), 0, frames - 1));
+                const auto &n = p.notes[i]; const double b = std::ceil((early - n.beat) / HELIUM_LOOP_BEATS - 1e-12) * HELIUM_LOOP_BEATS + n.beat;
+                if (b < until && b >= p.from - 1e-9 && b < p.to - 1e-9) strike(p, n, std::clamp(int((b - early) / perFrame), 0, frames - 1), p.ahead);
             }
         }
-        beat = until;
+        beat += frames * perFrame;
     }
 
     void block(float *outL, float *outR, int frames) {
@@ -154,7 +161,10 @@ struct HeliumEngine {
         });
 
         for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) {
+            const double loops = places[k] / HELIUM_LOOP_BEATS;
+            tapes[k].render(playing && extras[k] ? extras[k]->sound.get() : nullptr, loops - std::floor(loops), l[k].data(), r[k].data(), frames);
             strip[k].render(l[k].data(), r[k].data(), frames); const float g = level[k].value;
+            if (extras[k] && extras[k]->insert) extras[k]->insert->render(extras[k]->insert->context, l[k].data(), r[k].data(), frames, places[k], tempo, playing);
             for (size_t i = 0; i < size_t(frames); ++i) { l[k][i] *= strip[k].left.next(); r[k][i] *= strip[k].right.next(); echoIn[i] += (l[k][i] + r[k][i]) * .5f * g * strip[k].echo.next(); }
         }
         echo.render(echoIn.data(), wetL.data(), wetR.data(), roomIn.data(), frames);
@@ -223,6 +233,7 @@ struct HeliumEngine {
     std::atomic<float> wantVolume{1}, wantAway{0}; std::array<std::atomic<float>, HELIUM_LANE_COUNT> wantLevel;
     std::atomic<uint32_t> version{0}; std::atomic<double> clockBeat{0}, clockTempo{kStart}; std::atomic<uint64_t> clockHost{0}; std::atomic<bool> clockPlaying{false}, silent{true};
 
+    std::array<const Score::Extras *, HELIUM_LANE_COUNT> extras{}; std::array<double, HELIUM_LANE_COUNT> places{}; std::array<Tape, HELIUM_LANE_COUNT> tapes;
     Score *score = nullptr; double beat = 0, tempo = kStart; bool playing = false;
     std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
     Random noise{0x9E3779B9u};
@@ -240,6 +251,7 @@ void helium_engine_set_song(HeliumEngine *engine, const HeliumPart *parts, int32
     size_t count = 0; for (const auto &p : score->parts) count += size_t(p.noteCount);
     score->notes.reserve(count);                 // so the notes stay where they are while the parts point at them
     for (auto &p : score->parts) { const auto *first = score->notes.data() + score->notes.size(); score->notes.insert(score->notes.end(), p.notes, p.notes + p.noteCount); p.notes = first; }
+    for (auto &p : score->parts) { score->extras.push_back({ p.sound ? p.sound->samples : nullptr, p.insert ? p.insert->insert : nullptr }); p.sound = nullptr; p.insert = nullptr; }
     delete engine->incoming.exchange(score.release(), std::memory_order_acq_rel);        // one the audio thread never picked up
 }
 void helium_engine_play(HeliumEngine *engine) { engine->wantPlaying.store(true, std::memory_order_release); }
@@ -255,3 +267,14 @@ HeliumClock helium_engine_clock(const HeliumEngine *engine) {
 }
 bool helium_engine_is_silent(const HeliumEngine *engine) { return engine->silent.load(std::memory_order_relaxed); }
 void helium_engine_render(HeliumEngine *engine, float *left, float *right, int32_t frames, uint64_t hostTime) { engine->render(left, right, frames, hostTime); }
+
+HeliumSound *helium_sound_create(const float *left, const float *right, int32_t frames) {
+    return new HeliumSound{ std::make_shared<const Samples>(Samples{ { left, left + frames }, { right, right + frames } }) };
+}
+void helium_sound_destroy(HeliumSound *sound) { delete sound; }
+int32_t helium_sound_length(const HeliumSound *sound) { return int32_t(sound->samples->left.size()); }
+void helium_sound_read(const HeliumSound *sound, float *left, float *right) {
+    std::copy(sound->samples->left.begin(), sound->samples->left.end(), left); std::copy(sound->samples->right.begin(), sound->samples->right.end(), right);
+}
+HeliumInsert *helium_insert_create(void *context, HeliumInsertRender render, HeliumInsertRelease release) { return new HeliumInsert{ std::make_shared<Insert>(context, render, release) }; }
+void helium_insert_destroy(HeliumInsert *insert) { delete insert; }

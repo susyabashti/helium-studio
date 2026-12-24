@@ -45,7 +45,7 @@ final class Keys {
         case (.keyDown, 53) where isOnStage(event):
             if conversation.isListening {
                 conversation.dropWords()
-            } else if conversation.isWorking || conversation.humming.isOn {
+            } else if conversation.isWorking || conversation.singalong.isOn {
                 conversation.stopWorking()
             } else {
                 return stepOut()
@@ -122,7 +122,7 @@ final class Keys {
         guard let press else { return }
         self.press = nil
         press.talk.cancel()
-        if conversation.humming.isOn { return conversation.humming.finish() }
+        if conversation.singalong.isOn { return conversation.singalong.finish() }
         let time = press.start.duration(to: .now)
         if time < Self.hold {
             conversation.isListening ? conversation.stopTalking() : studio.togglePlaying()

@@ -243,6 +243,61 @@ struct StageDirectorTests {
         #expect(director.frame.glass.count == 6)
     }
 
+    /// The demo with somebody who sings D for two bars and A for two, with a breath at the end of each.
+    private func singing(_ voice: Voice = .natural, on lane: Lane = .vocals) -> StageInput {
+        let line = Hum(stride(from: 0.0, to: 16, by: 0.02).map { Hum.Reading(beat: $0, pitch: $0.truncatingRemainder(dividingBy: 4) > 3.4 ? nil : $0 < 8 ? 50 : 57, loudness: -20) })
+        var song = DiscoSession.session.song, input = StageInput()
+        song.tracks[lane] = Track(name: "Vocals", Vocal(take: "one", voice: voice))
+        input.arrangement = Arrangement(always: song)
+        (input.takes, input.isIdle) = (["one": line], false)
+        return input
+    }
+
+    @Test func aRecordingIsDrawnAsItWasSung() throws {
+        var director = StageDirector()
+        direct(&director, singing(), from: 16, to: 20)
+        #expect(director.frame.glass.count == 8 && director.frame.lines.count == 2)
+        let line = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(line.row) * Int(StagePathLength)
+        let path = director.frame.path[row..<(row + Int(StagePathLength))].map(\.self), glass = try #require(director.frame.glass.last)
+        #expect(line.offset + STAGE_RADIUS < Lane.lead.look.radius - Lane.lead.look.halfHeight * 0.5)
+        #expect(path[100].height < path[700].height - 0.04 && path[100].width > 0.9 && path[250].width < 0.05)
+        #expect(path.allSatisfy { $0.width == 0 || abs($0.height) < glass.halfHeight }, "\(path.map { abs($0.height) }.max()!), \(glass.halfHeight)")
+        #expect(director.frame.light[(7 * Int(StageLightWidth))...].contains { $0.x > 0.05 })
+    }
+
+    @Test func oneVoiceBecomesMany() throws {
+        var director = StageDirector(), before: [Float] = [], largest = Float(0)
+        direct(&director, singing(), from: 16, to: 18)
+        for (voice, count) in [(Voice.choir, 6), (.harmony, 3), (.deep, 1), (.natural, 1)] {
+            var input = singing(voice)
+            for step in 0..<90 {
+                input.arrangement = singing(voice).arrangement
+                direct(&director, input, from: 18 + Double(step) * 0.034, to: 18 + Double(step) * 0.034)
+                let first = try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }), row = Int(first.row) * Int(StagePathLength), now = director.frame.path[row..<(row + 200)].map(\.height)
+                if !before.isEmpty { largest = max(largest, zip(before, now).map { abs($0 - $1) }.max()!) }
+                before = now
+            }
+            #expect(director.frame.lines.count { $0.color == Lane.vocals.look.color } == count, "\(voice)")
+        }
+        #expect(largest < 0.012)
+        #expect(abs(try #require(director.frame.lines.first { $0.color == Lane.vocals.look.color }).radius - Lane.lead.noteLook.radius) < 1e-4)
+    }
+
+    @Test func aBackingVoiceHasTheColourOfItsRing() throws {
+        var director = StageDirector()
+        direct(&director, singing(.harmony, on: .piano), from: 16, to: 20)
+        #expect(director.frame.glass.count == 7 && director.frame.lines.count { $0.color == Lane.piano.look.color } == 3)
+    }
+
+    @Test func aRecordingFadesWithItsSong() {
+        var director = StageDirector()
+        direct(&director, singing(), from: 16, to: 20)
+        var other = StageInput()
+        (other.take, other.isIdle) = (1, false)
+        direct(&director, other, from: 0, to: 0.2)
+        #expect(director.frame.lines.contains { $0.color == Lane.vocals.look.color && $0.gain > 0.1 })
+    }
+
     @Test func anEmptySongWaitsForAVoice() {
         var director = StageDirector()
         direct(&director, StageInput(), from: 0, to: 4)
@@ -377,6 +432,7 @@ struct TimelineTests {
         #expect(kit.range.count == Drum.allCases.count && hat.drum == .hat && hat.length == Drum.hat.length && !kit.hasLengths)
         #expect(kit.moved(hat, to: 0).drum == .kick)
         #expect(Lane.allCases.map { TimelineLayout.shares(open: $0).reduce(0, +) }.allSatisfy { abs($0 - 1) < 1e-9 })
+        #expect(TimelineLayout.shares(open: nil)[Lane.vocals.rawValue] == 0 && TimelineLayout.shares(open: nil, hasVocals: true) == [Double](repeating: 1 / 8, count: 8))
     }
 
     @Test func anEditIsNotWrittenAnew() throws {

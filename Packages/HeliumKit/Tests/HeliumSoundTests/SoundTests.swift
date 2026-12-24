@@ -1,4 +1,5 @@
 import Foundation
+import HeliumDSP
 import HeliumSong
 @testable import HeliumSound
 import Testing
@@ -45,13 +46,13 @@ struct SoundTests {
         return Arrangement(always: only)
     }
 
-    @Test(arguments: Lane.allCases) func everyTrackCanBeHeard(lane: Lane) {
+    @Test(arguments: Lane.played) func everyTrackCanBeHeard(lane: Lane) {
         let sound = SoundFile.render(only(lane), beats: 16)
         #expect(loudness(sound.left) > -36)
         #expect(loudness(sound.right) > -36)
     }
 
-    @Test(arguments: Instrument.allCases) func everyInstrumentPlaysOnAnyRing(instrument: Instrument) {
+    @Test(arguments: Instrument.played) func everyInstrumentPlaysOnAnyRing(instrument: Instrument) {
         for lane in [instrument.lanes[0], .piano] {
             let notes = instrument.isKit ? song.tracks[.drums]!.notes : song.tracks[.piano]!.notes
             var only = Song()
@@ -172,9 +173,9 @@ struct SoundTests {
         func edge(_ sound: [Float]) -> Double { loudness(zip(sound, sound.dropFirst()).map { $1 - $0 }) }
 
         let before = render(seconds: 2)
-        synth.setAway(true)
+        synth.setAway(1)
         let onTheWay = render(seconds: 0.3), away = render(seconds: 2)
-        synth.setAway(false)
+        synth.setAway(0)
         _ = render(seconds: 1)
         let after = render(seconds: 2)
         #expect(loudness(before) - loudness(away) > 10)
@@ -183,5 +184,112 @@ struct SoundTests {
         #expect(abs(loudness(before) - loudness(after)) < 3)
         let step = zip(onTheWay, onTheWay.dropFirst()).map { abs($1 - $0) }.max() ?? 0
         #expect(step <= (zip(before, before.dropFirst()).map { abs($1 - $0) }.max() ?? 0) * 1.1)
+    }
+}
+
+struct SingingTests {
+    private let rate = 48_000.0, song = DiscoSession.session.song
+
+    /// Somebody who sings an A below middle C, and an E after 8 beats, with a breath between any two bars.
+    private var singer: (take: Take, samples: [Float]) {
+        let lead = 0.25, second = Song.defaultTempo / 60, count = Int((2 * lead + Song.beats / second) * rate)
+        func pitch(_ beat: Double) -> Double? { (0..<Song.beats).contains(beat) && beat.truncatingRemainder(dividingBy: 4) < 3.5 ? (beat < 8 ? 57.2 : 63.8) : nil }
+        var phase = 0.0
+        let samples = (0..<count).map { index -> Float in
+            let beat = (Double(index) / rate - lead) * second, since = beat.truncatingRemainder(dividingBy: 4)
+            guard let pitch = pitch(beat) else { return 0 }
+            phase += 440 * pow(2, (pitch - 69) / 12) / rate
+            return Float((1...12).reduce(0.0) { $0 + sin(2 * .pi * phase * Double($1)) / Double($1) } * 0.1 * min(since * 20, (3.5 - since) * 20, 1))
+        }
+        let line = stride(from: -lead * second, to: Song.beats, by: 0.02).map { Hum.Reading(beat: $0, pitch: pitch($0), loudness: pitch($0) == nil ? -80 : -18) }
+        return (Take(id: "test", tempo: Song.defaultTempo, lead: lead, line: Hum(line), sound: Data()), samples)
+    }
+
+    private func sound(_ voice: Voice, tempo: Double = Song.defaultTempo) -> Sound {
+        singer.take.sing(Recipe(Vocal(take: "test", voice: voice), tempo: tempo, harmony: song.harmony), samples: singer.samples, rate: rate)
+    }
+
+    private func loudness(_ samples: some Collection<Float>) -> Double {
+        20 * log10(sqrt(samples.reduce(0) { $0 + Double($1 * $1) } / Double(samples.count)) + 1e-9)
+    }
+
+    /// How many semitones above A 4 the sound repeats itself at, looked for around where it should.
+    private func pitch(_ samples: ArraySlice<Float>, near pitch: Double) -> Double {
+        let start = samples.startIndex, size = 6000
+        let best = stride(from: -0.8, through: 0.8, by: 0.05).map { off -> (Double, Float) in
+            let lag = rate / (440 * pow(2, (pitch + off - 69) / 12)), whole = Int(lag), rest = Float(lag - Double(whole))
+            return (pitch + off, (0..<size).reduce(0) { sum, i in
+                sum + samples[start + i] * (samples[start + i + whole] * (1 - rest) + samples[start + i + whole + 1] * rest)
+            })
+        }
+        return best.max { $0.1 < $1.1 }!.0
+    }
+
+    @Test(arguments: Voice.allCases) func everyVoiceFillsTheLoop(voice: Voice) {
+        let (left, right) = sound(voice).samples
+        #expect(abs(Double(left.count) - Song.beats * 60 / Song.defaultTempo * rate) <= 1)
+        for side in [left, right] {
+            #expect(side.allSatisfy { $0.isFinite && abs($0) < 1.5 })
+            #expect((-30 ... -10).contains(loudness(side)), "\(loudness(side))")
+        }
+        if voice == .natural { #expect(loudness(left) > loudness(left[Int(3.7 * 60 / 122 * rate)..<Int(3.9 * 60 / 122 * rate)]) + 25) }
+    }
+
+    @Test func aTunedVoiceIsOnTheNote() {
+        let beat = 60 / Song.defaultTempo * rate, natural = sound(.natural).samples.left, tuned = sound(.tuned).samples.left
+        for (at, sung, meant) in [(5.0, 57.2, 57.0), (13, 63.8, 64)] {
+            #expect(abs(pitch(natural[Int(at * beat)...], near: sung) - sung) < 0.08)
+            #expect(abs(pitch(tuned[Int(at * beat)...], near: sung) - meant) < 0.08)
+        }
+    }
+
+    @Test func aVoiceKeepsItsPitchInASlowerSong() {
+        let slow = sound(.natural, tempo: 90).samples.left, beat = 60.0 / 90 * rate
+        #expect(abs(Double(slow.count) - Song.beats * beat) <= 1)
+        #expect(abs(pitch(slow[Int(5 * beat)...], near: 57.2) - 57.2) < 0.1)
+        #expect(abs(pitch(slow[Int(13 * beat)...], near: 63.8) - 63.8) < 0.1)
+    }
+
+    private func play(_ arrangement: Arrangement, beats: Double, insert: Insert? = nil) -> [Float] {
+        let synth = Synth(sampleRate: rate), ready = [Voice.natural: sound(.natural)]
+        var left = [Float](repeating: 0, count: 480), right = left, all: [Float] = []
+        synth.setArrangement(arrangement, sound: { ready[$0.vocal.voice] }, insert: { _ in insert })
+        synth.play()
+        for _ in 0..<Int(beats * 60 / Song.defaultTempo * 100) {
+            synth.render(left: &left, right: &right, frames: 480, hostTime: 1)
+            all += left
+        }
+        return all
+    }
+
+    private func singing(_ voice: Voice = .natural) -> Song {
+        var song = Song()
+        song.tracks[.vocals] = Track(name: "Vocals", Vocal(take: "test", voice: voice))
+        for effect in Effect.allCases { song.tracks[.vocals]!.effects[effect] = 0 }
+        return song
+    }
+
+    @Test func aRecordingPlaysInTimeRoundAndRound() {
+        let sound = play(Arrangement(always: singing()), beats: 24), beat = 60 / Song.defaultTempo * rate
+        for bar in 1..<6 {
+            let at = Int(Double(bar) * 4 * beat)
+            #expect(loudness(sound[(at - 4800)..<(at - 1200)]) < -45, "the breath before bar \(bar)")
+            #expect(loudness(sound[(at + 2400)..<(at + 6000)]) > -30, "bar \(bar)")
+        }
+        func step(_ sound: ArraySlice<Float>) -> Float { zip(sound, sound.dropFirst()).map { abs($1 - $0) }.max() ?? 0 }
+        #expect(step(sound[...]) < step(sound[Int(13 * beat)..<Int(14 * beat)]) * 1.5, "no clicks")
+    }
+
+    @Test func aRecordingThatIsNotReadyIsSilent() {
+        #expect(loudness(play(Arrangement(always: singing(.robot)), beats: 4)) < -90)
+    }
+
+    @Test func aPlugInHearsTheTrack() {
+        let plain = play(Arrangement(always: singing()), beats: 6)
+        let insert = Insert(helium_insert_create(nil, { _, left, right, frames, _, _, _ in
+            for index in 0..<Int(frames) { (left![index], right![index]) = (left![index] * 0.5, right![index] * 0.5) }
+        }, { _ in }), delay: 0)
+        let half = play(Arrangement(always: singing()), beats: 6, insert: insert)
+        #expect(abs(loudness(plain) - loudness(half) - 6) < 1.5)
     }
 }

@@ -8,6 +8,7 @@ struct ContentView: View {
     @Bindable var studio: Studio
     @Bindable var conversation: Conversation
     let editor: NoteEditor
+    let plugIns: PlugInWindows
 
     @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,6 +20,8 @@ struct ContentView: View {
     /// There is little room in the toolbar.
     @State private var isSmall = false
     @State private var title = ""
+    /// Somebody has just sung, and may want to be somebody else.
+    @State private var newVoice: Lane?
 
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
@@ -50,13 +53,25 @@ struct ContentView: View {
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: happening) { activity += 1 }
+            .onChange(of: conversation.singalong.kind) { before, now in offerVoices(after: before, now) }
+            .task(id: newVoice.map { studio.song.tracks[$0]?.vocal }) {
+                try? await Task.sleep(for: .seconds(15))
+                if !Task.isCancelled { newVoice = nil }
+            }
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, !isTimeline, !isShowingPanel, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, !isTimeline, !isShowingPanel, newVoice == nil, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
+    }
+
+    /// Whoever sang can turn into somebody else right away. In the timeline, that is a part of the open track.
+    private func offerVoices(after kind: Singalong.Kind?, _ now: Singalong.Kind?) {
+        newVoice = nil
+        guard kind == .sing, now == nil, let lane = studio.lastVoice, studio.session.steps.last?.changes.contains(where: { $0.lane == lane }) == true else { return }
+        if isTimeline { editor.open(lane) } else { newVoice = lane }
     }
 
     /// What brings the controls back when it changes.
@@ -89,11 +104,15 @@ struct ContentView: View {
 
     private var controls: some View {
         GlassEffectContainer {
-            HStack(spacing: 10) {
-                Pill(studio: studio, conversation: conversation)
-                if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
+            VStack(spacing: 10) {
+                if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice) { conversation.sing(on: $0) }.transition(.blurReplace) }
+                HStack(spacing: 10) {
+                    Pill(studio: studio, conversation: conversation)
+                    if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
+                }
             }
         }
+        .animation(.smooth(duration: 0.4), value: newVoice)
         .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
         .padding(.bottom, 28)
         .opacity(isResting ? 0 : 1)
@@ -102,7 +121,7 @@ struct ContentView: View {
 
     /// It appears once the ring has unrolled, and makes way before it rolls up again.
     private var timeline: some View {
-        TimelineOverlay(studio: studio, editor: editor, open: open?.lane)
+        TimelineOverlay(studio: studio, editor: editor, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
             .overlay(alignment: .topTrailing) {
                 if hasRoomForPanel {
                     StepList(studio: studio)
@@ -139,9 +158,9 @@ struct ContentView: View {
         }
     }
 
-    /// The lane somebody hums on grows in the timeline too.
+    /// The lane somebody hums or sings on grows in the timeline too.
     private var open: StageInput.OpenTrack? {
-        if conversation.humming.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
+        if conversation.singalong.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
         return editor.shown.map { .init(lane: $0, rows: editor.rows) }
     }
 
@@ -187,7 +206,7 @@ struct ContentView: View {
     private var input: StageInput {
         var input = projector.input(studio, conversation)
         input.view = studio.stage.view
-        input.open = open
+        (input.open, input.hasVocals) = (open, studio.hasVocals)
         input.isCalm = reduceMotion
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
@@ -294,13 +313,8 @@ private struct Pill: View {
             .help("Talk, or hold Space")
             .accessibilityLabel(conversation.isListening ? "Stop listening" : "Talk")
 
-            Button(action: hum) {
-                Image(systemName: "waveform")
-                    .foregroundStyle(conversation.humming.isOn ? .black : .primary)
-                    .background { VoiceLight(level: conversation.ear.level, isOn: conversation.humming.isOn) }
-            }
-            .help("Hum a melody")
-            .accessibilityLabel(conversation.humming.isOn ? "Stop humming" : "Hum a melody")
+            singalong(.hum, "waveform", "Hum a melody", stop: "Stop humming")
+            singalong(.sing, "music.microphone", "Record vocals", stop: "Stop recording")
 
             if conversation.isTyping {
                 TypeField(conversation: conversation)
@@ -328,14 +342,22 @@ private struct Pill: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var line: String { conversation.isListening ? "Listening" : conversation.humming.caption ?? conversation.notice ?? studio.caption }
+    private var line: String { conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.caption }
 
     private func talk() {
         conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
     }
 
-    private func hum() {
-        conversation.humming.isOn ? conversation.humming.finish() : conversation.hum()
+    private func singalong(_ kind: Singalong.Kind, _ symbol: String, _ name: LocalizedStringKey, stop: LocalizedStringKey) -> some View {
+        let isOn = conversation.singalong.kind == kind
+        return Button { conversation.toggle(kind) } label: {
+            Image(systemName: symbol)
+                .foregroundStyle(isOn ? .black : .primary)
+                .background { VoiceLight(level: conversation.ear.level, isOn: isOn) }
+        }
+        .disabled(conversation.singalong.isOn && !isOn)
+        .help(name)
+        .accessibilityLabel(isOn ? stop : name)
     }
 }
 

@@ -39,16 +39,22 @@ public struct Songbook: Sendable {
     }
 
     private struct File: Codable {
-        /// Goes up when older versions of the app could no longer read the file.
+        /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins.
         var format = 1
         var session: Session
+
+        init(_ session: Session) {
+            self.session = session.tidy
+            let hasPlugIns = session.steps.contains { $0.changes.contains { if case .plugIns = $0 { true } else { false } } }
+            if hasPlugIns || !self.session.takes.isEmpty { format = 2 }
+        }
     }
 
     public func save(_ session: Session, to file: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(File(session: session)).write(to: file, options: .atomic)
+        try encoder.encode(File(session)).write(to: file, options: .atomic)
     }
 
     public func open(_ file: URL) throws -> Session {

@@ -6,10 +6,56 @@ public struct Session: Hashable, Codable, Sendable {
     public private(set) var steps: [Step] = []
     /// The last line somebody hummed. It is kept as it was sung, so that it can be read again, closer to the beat or further from it.
     public var hum: Hum?
+    /// Every voice that was recorded for the song.
+    public private(set) var takes: [Take] = []
 
     public init(title: String, tempo: Double = Song.defaultTempo) {
         self.title = title
         self.tempo = tempo
+    }
+
+    private enum CodingKeys: CodingKey { case title, tempo, steps, hum, takes }
+
+    /// Songs from before there were recordings say nothing about them.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        tempo = try values.decode(Double.self, forKey: .tempo)
+        steps = try values.decode([Step].self, forKey: .steps)
+        hum = try values.decodeIfPresent(Hum.self, forKey: .hum)
+        takes = try values.decodeIfPresent([Take].self, forKey: .takes) ?? []
+    }
+
+    /// And songs without them still say nothing.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(title, forKey: .title)
+        try values.encode(tempo, forKey: .tempo)
+        try values.encode(steps, forKey: .steps)
+        try values.encodeIfPresent(hum, forKey: .hum)
+        if !takes.isEmpty { try values.encode(takes, forKey: .takes) }
+    }
+
+    /// Keeps a recording, so that steps can use it.
+    public mutating func keep(_ take: Take) { takes.append(take) }
+
+    /// The recordings that a step uses, even one that is off.
+    public var usedTakes: [Take] {
+        let used = Set(steps.flatMap(\.changes).compactMap { change -> Take.ID? in
+            switch change {
+            case .add(_, let track): track.vocal?.take
+            case .vocal(_, let vocal): vocal.take
+            default: nil
+            }
+        })
+        return takes.filter { used.contains($0.id) }
+    }
+
+    /// The same session without the recordings that nothing uses any more.
+    public var tidy: Session {
+        var session = self
+        session.takes = usedTakes
+        return session
     }
 
     public var song: Song { song(after: steps.count) }

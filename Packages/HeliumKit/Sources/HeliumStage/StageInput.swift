@@ -12,6 +12,10 @@ public struct StageInput: Sendable {
     public var view = View.ring
     /// The track that is open in the timeline.
     public var open: OpenTrack?
+    /// The timeline makes room for vocals. Without any, that would be a gap.
+    public var hasVocals = false
+    /// What was sung in the recordings that the song uses.
+    public var takes: [Take.ID: Hum] = [:]
     /// Where the picture hangs, if it is on a wall. Otherwise it fills the view.
     public var wall: Corners?
     /// There is a room to be seen around it, which is lit by the picture.

@@ -3,13 +3,16 @@
 // helium-lab speed <width> <height>                                  how long a frame of the full song takes
 // helium-lab poses <folder> <width> <height>                         while somebody talks or hums, and while an agent works
 // helium-lab timeline <folder> <width> <height>                      the ring unrolls into the timeline, and tracks open there
+// helium-lab sing <folder> <width> <height>                          somebody sings, and turns into other people
 // helium-lab wall <folder> <width> <height>                          the picture moves to a wall, and what a projector gets
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
+// helium-lab voices <recording> <folder>                             a recording that starts on the first beat, as every voice
 // helium-lab hum <recording> [<recording> ...]                       the notes in it, if it starts on the first beat
 //
 // All of them use the demo song. To use another one, start with: helium-lab --song <file.helium> ...
 
+import AVFAudio
 import CoreImage
 import Foundation
 import HeliumSong
@@ -245,6 +248,58 @@ case "timeline":
     try reel.pictures("agent", at: [1]) { $0.attention = .agent(.bass) }
     try reel.pictures("back", at: [0.2, 0.4, 0.7, 1.2, 3]) { ($0.attention, $0.view) = (.music, .ring) }
 
+case "sing":
+    // A made-up take: a line with a slide into every note, and a breath here and there.
+    let tune: [(beat: Double, pitch: Double)] = [(0, 50), (1, 53), (2, 57), (3.5, 55), (4, 53), (6, 52), (7, 53), (8, 57), (9, 60), (10, 58), (11.5, 57), (12, 55), (14, 50)]
+    let readings = stride(from: -0.5, to: Song.beats, by: 0.02).map { beat in
+        let index = tune.lastIndex { $0.beat <= beat }, since = index.map { beat - tune[$0].beat } ?? 0, next = index.map { $0 + 1 < tune.count ? tune[$0 + 1].beat : Song.beats } ?? 0
+        let from = index.map { $0 > 0 ? tune[$0 - 1].pitch : tune[$0].pitch - 2 } ?? 0, isBreath = index.map { [2, 6, 9, 12].contains($0) } == true && next - beat < 0.45
+        return Hum.Reading(beat: beat, pitch: isBreath ? nil : index.map { tune[$0].pitch + (from - tune[$0].pitch) * exp(-since * 9) + 0.25 * sin(beat * 17) * min(since, 1) }, loudness: index == nil || isBreath ? -60 : -20 - since * 2)
+    }
+    func singing(_ voice: Voice) -> Song {
+        var song = played.song
+        song.tracks[.vocals] = Track(name: "Vocals", Vocal(take: "lab", voice: voice))
+        return song
+    }
+    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3))), beat = 2.0, taken = 0
+    let live = LiveHum(start: 8), end = 8 + Song.beats
+    stage.input.arrangement = finished
+    (stage.input.isIdle, stage.input.scale, stage.input.voice) = (false, number(3) / 800, { 0.5 })
+    stage.input.takes = ["lab": Hum(start: 8, readings)]
+    /// Plays on, and takes a picture.
+    func picture(_ name: String, after seconds: Double) throws {
+        for _ in 0..<Int((seconds * Rehearsal.rate).rounded()) {
+            let next = beat + beatsPerFrame
+            for reading in readings where reading.beat > beat - 8 && reading.beat <= next - 8 { live.add(reading) }
+            beat = next
+            stage.advance(to: beat)
+        }
+        stage.draw()
+        taken += 1
+        try stage.save(URL(filePath: arguments[1]).appending(path: String(format: "%02d-%@.png", taken, name)))
+    }
+    try FileManager.default.createDirectory(at: URL(filePath: arguments[1]), withIntermediateDirectories: true)
+    let second = played.song.tempo / 60
+    try picture("before", after: 2 / second)
+    (stage.input.singer, stage.input.attention) = (StageInput.Singer(hum: live, lane: .vocals, from: 8, middle: Lane.vocals.middle), .hum)
+    try picture("counting-in", after: 4 / second)
+    for bar in 1...4 { try picture("singing-\(bar)", after: (bar == 4 ? 3.9 : 4) / second) }
+    stage.input.arrangement.change(to: singing(.natural), at: end)
+    stage.input.attention = .music
+    for seconds in [0.3, 1, 3] { try picture("sung", after: seconds) }
+    try picture("natural", after: end / second)
+    for voice in Voice.allCases.dropFirst() {
+        stage.input.arrangement = Arrangement(always: singing(voice))
+        if voice == .choir { for _ in 0..<3 { try picture("becoming-choir", after: 0.12) } }
+        try picture(voice.rawValue, after: 2)
+    }
+    (stage.input.view, stage.input.hasVocals, stage.input.arrangement) = (.timeline, true, Arrangement(always: singing(.harmony)))
+    try picture("timeline", after: 3)
+    stage.input.open = StageInput.OpenTrack(lane: .vocals)
+    for seconds in [0.15, 2] { try picture("open", after: seconds) }
+    stage.input.arrangement = Arrangement(always: singing(.choir))
+    try picture("open-choir", after: 2)
+
 case "wall":
     var reel = try Reel(width: number(2), height: number(3), folder: arguments[1])
     let hung = Corners(CGRect(x: 0.267, y: 0.116, width: 0.466, height: 0.42))
@@ -274,10 +329,53 @@ case "hear":
         print(time(), "= \(clicked) (clicked)")
     }
 
+case "voices":
+    // What the recording lacks to the end of the loop is silence.
+    let source = try AVAudioFile(forReading: URL(filePath: arguments[1])), folder = URL(filePath: arguments[2])
+    let all = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length))!
+    try source.read(into: all)
+    let tempo = played.song.tempo, seconds = Song.beats * 60 / tempo, lead = 0.25
+    var samples = try TakeFile.convert(Array(UnsafeBufferPointer(start: all.floatChannelData![0], count: Int(all.frameLength))), from: source.processingFormat.sampleRate, to: TakeFile.rate)
+    samples = [Float](repeating: 0, count: Int(lead * TakeFile.rate)) + samples + [Float](repeating: 0, count: Int(seconds * TakeFile.rate))
+    samples = Array(samples.prefix(Int((seconds + 2 * lead) * TakeFile.rate)))
+    func timed<Result>(_ name: String, _ work: () throws -> Result) rethrows -> Result {
+        let start = ContinuousClock.now
+        defer { print(name, "\(Int(start.duration(to: .now) / .milliseconds(1))) ms") }
+        return try work()
+    }
+    func loudness(_ sound: some Collection<Float>) -> Double { 10 * log10(sound.reduce(0) { $0 + Double($1 * $1) } / Double(max(sound.count, 1)) + 1e-10) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    let packed = try timed("packing") { try TakeFile.pack(samples) }
+    print(packed.count / 1000, "kB, unpacked again", try timed("unpacking") { try TakeFile.unpack(packed) }.count == samples.count)
+    let line = Hum(start: 0, Hum(start: 0, timed("listening") { Tape.readings(of: samples, from: -lead * tempo / 60, tempo: tempo) }).sung(during: -1..<Song.beats + 1))
+    print(line.tones(in: played.song.harmony).map { "\(Pitch.name($0.pitch))@\($0.beats.lowerBound.formatted(.number.precision(.fractionLength(1))))" }.joined(separator: " "))
+    let take = Take(id: "lab", tempo: tempo, lead: lead, line: line, sound: packed)
+    for voice in Voice.allCases {
+        var song = played.song
+        song.tracks[.vocals] = Track(name: "Vocals", Vocal(take: "lab", voice: voice))
+        let mixed = timed(voice.rawValue) { SoundFile.render(Arrangement(always: song), beats: Song.beats, takes: [take]) }
+        try SoundFile.write(mixed, to: folder.appending(path: "\(voice.rawValue)-with-music.wav"))
+        for lane in Lane.played { song.tracks[lane] = nil }
+        try SoundFile.write(SoundFile.render(Arrangement(always: song), beats: Song.beats, takes: [take]), to: folder.appending(path: "\(voice.rawValue).wav"))
+    }
+
+    // The same as if it had been recorded next to the speakers, and how much of the music is left once it was taken out.
+    let music = SoundFile.render(finished, beats: Song.beats + 2 * lead * tempo / 60).left, sung = loudness(samples)
+    for quieter in [30.0, 20, 12, 6] {
+        let gain = Float(pow(10, (sung - quieter - loudness(music)) / 20)), room = zip(samples, music).map { $0 + $1 * gain }
+        let clean = try timed("taking out music that is \(Int(quieter)) dB below the voice") { try TakeFile.withoutMusic(room, rate: TakeFile.rate) }
+        let alone = try TakeFile.withoutMusic(samples, rate: TakeFile.rate), block = 4800
+        let quiet = stride(from: block, to: samples.count - 2 * block, by: block).filter { samples[($0 - block)..<($0 + 2 * block)].allSatisfy { abs($0) < 0.002 } }.flatMap { $0..<$0 + block }
+        print("  voice \(Int(loudness(alone) - sung)) dB, music in the gaps from \(Int(loudness(quiet.map { room[$0] }) - sung)) to \(Int(loudness(quiet.map { clean[$0] }) - sung)) dB")
+        try SoundFile.write((room, room), to: folder.appending(path: "room-\(Int(quieter)).wav"))
+        try SoundFile.write((clean, clean), to: folder.appending(path: "clean-\(Int(quieter)).wav"))
+    }
+
 case "hum":
     for path in arguments.dropFirst() {
         let live = LiveHum(start: 0), start = CACurrentMediaTime() + 0.2, beatsPerSecond = played.song.tempo / 60, end = start + Song.beats / beatsPerSecond
-        try await Ear(.file(URL(filePath: path))).hum(from: start, until: { CACurrentMediaTime() > end + 0.12 }) { time, pitch, loudness in
+        try await Ear(.file(URL(filePath: path))).follow(from: start, until: { CACurrentMediaTime() > end + 0.12 }) { time, pitch, loudness in
             live.add(Hum.Reading(beat: (time - start) * beatsPerSecond, pitch: pitch, loudness: loudness))
         }
         print(path)
@@ -293,5 +391,5 @@ case "sound":
     try SoundFile.write(SoundFile.render(session, beats: beats), to: URL(filePath: arguments[1]))
 
 default:
-    fail("Use: helium-lab frames | idle | speed | poses | timeline | wall | sound | hear | hum")
+    fail("Use: helium-lab frames | idle | speed | poses | timeline | sing | wall | sound | hear | hum | voices")
 }

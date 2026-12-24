@@ -31,6 +31,8 @@ public struct Song: Hashable, Sendable {
         case .mute(let lane, let isMuted): tracks[lane]?.mix.isMuted = isMuted
         case .tempo(let tempo): self.tempo = tempo
         case .chords(let chords): self.chords = chords
+        case .vocal(let lane, let vocal): if tracks[lane]?.vocal != nil { tracks[lane]?.vocal = vocal }
+        case .plugIns(let lane, let plugIns): tracks[lane]?.plugIns = plugIns
         }
     }
 }
@@ -49,12 +51,15 @@ public enum Change: Hashable, Codable, Sendable {
     case mute(Lane, Bool)
     case tempo(Double)
     case chords([Chord])
+    /// Another recording, or another voice for the one there is.
+    case vocal(Lane, Vocal)
+    case plugIns(Lane, [PlugIn])
 
     /// The track it is about. The chords and the tempo belong to the whole song.
     public var lane: Lane? {
         switch self {
         case .add(let lane, _), .remove(let lane), .instrument(let lane, _), .timbre(let lane, _), .write(let lane, _, _, _),
-             .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _): lane
+             .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _), .vocal(let lane, _), .plugIns(let lane, _): lane
         case .tempo, .chords: nil
         }
     }
@@ -63,7 +68,8 @@ public enum Change: Hashable, Codable, Sendable {
     public func isLike(_ other: Change) -> Bool {
         switch (self, other) {
         case (.level(let a, _), .level(let b, _)), (.pan(let a, _), .pan(let b, _)), (.mute(let a, _), .mute(let b, _)),
-             (.instrument(let a, _), .instrument(let b, _)), (.timbre(let a, _), .timbre(let b, _)): a == b
+             (.instrument(let a, _), .instrument(let b, _)), (.timbre(let a, _), .timbre(let b, _)),
+             (.vocal(let a, _), .vocal(let b, _)), (.plugIns(let a, _), .plugIns(let b, _)): a == b
         case (.effect(let a, let x, _), .effect(let b, let y, _)): a == b && x == y
         case (.write(let a, _, let from, let to), .write(let b, _, let first, let end)): a == b && first <= from && to <= end
         case (.tempo, .tempo), (.chords, .chords): true
@@ -83,4 +89,6 @@ public enum Change: Hashable, Codable, Sendable {
     private enum MuteCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
     private enum TempoCodingKeys: String, CodingKey { case _0 = "to" }
     private enum ChordsCodingKeys: String, CodingKey { case _0 = "to" }
+    private enum VocalCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum PlugInsCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
 }

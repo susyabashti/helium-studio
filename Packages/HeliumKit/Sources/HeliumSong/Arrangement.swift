@@ -16,8 +16,15 @@ public struct Arrangement: Hashable, Sendable {
         public var tempo: Double
     }
 
+    /// From `from` on, this is what voices sing along to.
+    public struct Mood: Hashable, Sendable {
+        public var from: Double
+        public var harmony: Harmony
+    }
+
     public private(set) var parts: [Part] = []
     public private(set) var paces = [Pace(from: -.infinity, tempo: Song.defaultTempo)]
+    public private(set) var moods = [Mood(from: -.infinity, harmony: Harmony())]
 
     public init(tempo: Double = Song.defaultTempo) {
         paces = [Pace(from: -.infinity, tempo: tempo)]
@@ -27,6 +34,7 @@ public struct Arrangement: Hashable, Sendable {
     public init(always song: Song) {
         parts = song.tracks.map { Part(lane: $0.key, track: $0.value, from: -.infinity, to: .infinity) }
         paces = [Pace(from: -.infinity, tempo: song.tempo)]
+        moods = [Mood(from: -.infinity, harmony: song.harmony)]
     }
 
     /// A session told from the start: its steps arrive one after another, `spacing` beats apart.
@@ -44,6 +52,9 @@ public struct Arrangement: Hashable, Sendable {
         for lane in Lane.allCases { change(lane, to: song.tracks[lane], at: beat, isEdit: isEdit) }
         paces.removeAll { $0.from >= beat }
         if paces.last?.tempo != song.tempo { paces.append(Pace(from: paces.isEmpty ? -.infinity : beat, tempo: song.tempo)) }
+        moods.removeAll { $0.from >= beat }
+        let harmony = song.harmony
+        if moods.last?.harmony != harmony { moods.append(Mood(from: moods.isEmpty ? -.infinity : beat, harmony: harmony)) }
     }
 
     /// Changes a single track, and leaves the others to what they are doing.
@@ -61,6 +72,7 @@ public struct Arrangement: Hashable, Sendable {
         parts.removeAll { $0.to < beat }
         let current = paces.lastIndex { $0.from <= beat } ?? 0
         paces.removeFirst(current)
+        moods.removeFirst(moods.lastIndex { $0.from <= beat } ?? 0)
     }
 
     /// The tracks heard at one moment.

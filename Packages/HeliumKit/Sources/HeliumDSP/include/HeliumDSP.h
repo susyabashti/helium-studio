@@ -13,13 +13,13 @@
 extern "C" {
 #endif
 
-#define HELIUM_LANE_COUNT 7
+#define HELIUM_LANE_COUNT 8
 #define HELIUM_LOOP_BEATS 16
 
 // The order matches `Lane` in HeliumSong, outermost ring first.
 typedef enum {
     HeliumLaneDrums, HeliumLaneBass, HeliumLaneChords, HeliumLanePiano,
-    HeliumLaneTambourine, HeliumLaneArpeggiator, HeliumLaneLead,
+    HeliumLaneTambourine, HeliumLaneArpeggiator, HeliumLaneLead, HeliumLaneVocals,
 } HeliumLane;
 
 typedef enum {
@@ -62,6 +62,16 @@ typedef struct {
     float ratio, depth, ring;                  // bells: the pitch and strength of what bends them, and how long they sound at least
 } HeliumPatch;
 
+// A recording that is ready to play: one time round the loop, at the speed the song has.
+typedef struct HeliumSound HeliumSound;
+
+// Something made by others that a track goes through, such as an Audio Unit. `render` changes the samples in place, on
+// the audio thread. `beat` is the one of the first frame that goes in. `release` is called once, on the control thread, when
+// nothing can call `render` any more.
+typedef struct HeliumInsert HeliumInsert;
+typedef void (*HeliumInsertRender)(void *context, float *left, float *right, int32_t frames, double beat, double beatsPerSecond, bool isPlaying);
+typedef void (*HeliumInsertRelease)(void *context);
+
 // Notes that repeat every loop between two moments of the song.
 typedef struct {
     int32_t lane;
@@ -74,6 +84,9 @@ typedef struct {
     double to;                                 // not included
     const HeliumNote *notes;
     int32_t noteCount;
+    const HeliumSound *sound;                  // plays along with the notes, or null
+    const HeliumInsert *insert;                // or null
+    int32_t ahead;                             // how many frames the insert is behind, so the track plays that much earlier
 } HeliumPart;
 
 // From a moment on, the song goes this fast.
@@ -110,6 +123,51 @@ bool helium_engine_is_silent(const HeliumEngine *engine);
 
 // Audio thread. `hostTime` is when the first frame reaches the output.
 void helium_engine_render(HeliumEngine *engine, float *left, float *right, int32_t frames, uint64_t hostTime);
+
+// Any thread. A song keeps the sounds and inserts it was given, so these only let go of them. Making one can take a moment.
+HeliumSound *helium_sound_create(const float *left, const float *right, int32_t frames);
+void helium_sound_destroy(HeliumSound *sound);
+int32_t helium_sound_length(const HeliumSound *sound);
+void helium_sound_read(const HeliumSound *sound, float *left, float *right);
+HeliumInsert *helium_insert_create(void *context, HeliumInsertRender render, HeliumInsertRelease release);
+void helium_insert_destroy(HeliumInsert *insert);
+
+// A voice that was recorded, and what it is turned into.
+typedef struct {
+    const float *samples;
+    int32_t count;
+    double rate;                               // of the samples, and of the sound that is made from them
+    double lead;                               // seconds before the singer comes in
+    double seconds;                            // how long the loop took back then
+    const float *pitches;                      // what was sung every hundredth of a second, as MIDI note numbers. 0 is silence, or noise
+    int32_t pitchCount;
+} HeliumTake;
+
+// One of the people who sing it.
+typedef struct {
+    const float *pitches;                      // as many as in the take, or null to leave them as they are
+    float size;                                // of the throat; 1 is the one that was recorded
+    float gain, pan;
+    float delay;                               // in seconds
+} HeliumSinger;
+
+// What a vocoder plays from one beat of the loop to another. Without any pitches it whispers.
+typedef struct {
+    double from, to;                           // in seconds of the new loop
+    float pitches[8];
+    int32_t count;
+} HeliumChord;
+
+typedef struct {
+    double start;                              // where in the loop the singer came in, 0 to 1
+    double seconds;                            // how long the loop takes now
+    const HeliumSinger *singers;
+    int32_t singerCount;
+    const HeliumChord *chords;                 // null if there is no vocoder
+    int32_t chordCount;
+} HeliumArrangement;
+
+HeliumSound *helium_sing(const HeliumTake *take, const HeliumArrangement *arrangement);
 
 #ifdef __cplusplus
 }

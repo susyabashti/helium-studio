@@ -20,8 +20,13 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     case bell
     case softLead = "soft lead"
     case brightLead = "bright lead"
+    /// A recording of somebody who sings. The track says which one.
+    case vocals
 
     public var name: String { rawValue }
+
+    /// Everything that plays notes.
+    public static let played = allCases.filter { $0 != .vocals }
 
     /// What it is good for, for an agent that has to choose one.
     public var about: String {
@@ -46,6 +51,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .bell: "long, clear ring"
         case .softLead: "one voice that glides, like singing"
         case .brightLead: "one voice that glides, with an edge"
+        case .vocals: "a recorded voice"
         }
     }
 
@@ -53,6 +59,9 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
 
     /// Has a single sound, so pitch means nothing to it.
     public var isPercussion: Bool { self == .tambourine || self == .shaker }
+
+    /// Plays notes that are higher and lower.
+    public var hasPitch: Bool { !isKit && !isPercussion && self != .vocals }
 
     /// Plays one note at a time.
     public var isSolo: Bool { self == .softLead || self == .brightLead }
@@ -67,6 +76,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .housePiano, .electricPiano: [.piano, .chords, .arpeggiator]
         case .glassPluck, .marimba, .bell: [.arpeggiator, .piano, .chords]
         case .softLead, .brightLead: [.lead, .arpeggiator]
+        case .vocals: [.vocals, .lead, .arpeggiator, .piano]
         }
     }
 
@@ -83,6 +93,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .glassPluck: [.pump: 0.6, .reverb: 0.28, .echo: 0.34]
         case .marimba, .bell: [.pump: 0.6, .reverb: 0.3, .echo: 0.15]
         case .softLead, .brightLead: [.pump: 0.6, .reverb: 0.34, .echo: 0.22]
+        case .vocals: [.pump: 0.25, .reverb: 0.24, .echo: 0.1]
         }
     }
 }

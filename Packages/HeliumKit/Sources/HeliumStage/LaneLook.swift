@@ -1,7 +1,8 @@
 import HeliumSong
 import simd
 
-/// How a lane looks. Each takes one line of helium's emission spectrum, longest wavelength outermost.
+/// How a lane looks. Each takes one line of helium's emission spectrum, longest wavelength outermost. The voices in the middle
+/// have the light of all of them together, which is white.
 struct LaneLook {
     /// Linear light, in Display P3.
     var color: SIMD3<Float>
@@ -61,6 +62,9 @@ extension Lane {
     /// The colour of its light: red, green and blue in linear Display P3.
     public var light: SIMD3<Float> { look.color }
 
+    /// The pitch in the middle of its glass.
+    public var middle: Double { look.middle }
+
     var look: LaneLook { Self.looks[rawValue] }
 
     private static let looks = [
@@ -71,6 +75,7 @@ extension Lane {
         LaneLook(color: [0.300, 0.860, 1.00], radius: 0.642, halfHeight: 0.024, rowHeight: 0.020, flatRow: 0.15, middle: 54, span: 4),      // 492.2 nm
         LaneLook(color: [0.090, 0.360, 1.00], radius: 0.570, halfHeight: 0.056, rowHeight: 0.020, flatRow: 0.14, middle: 81, span: 4.2),    // 471.3 nm
         LaneLook(color: [0.500, 0.230, 1.00], radius: 0.490, halfHeight: 0.062, rowHeight: 0.016, flatRow: 0.085, middle: 70, span: 1.6),    // 447.1 nm
+        LaneLook(color: [0.800, 0.840, 0.950], radius: 0.405, halfHeight: 0.070, rowHeight: 0.016, flatRow: 0.085, middle: 62, span: 1.6),
     ]
 
     /// How the lane's notes look, unless the note is a drum of its own.
@@ -84,6 +89,7 @@ extension Lane {
         NoteLook(radius: 0.0042, cool: 2.6, hot: 1.6, flash: 1.4),
         NoteLook(radius: 0.0058, cool: 3.2, hot: 2.4, flash: 2.0),
         NoteLook(radius: 0.0070, cool: 2.4, hot: 1.6, flash: 1.0),      // on the ring they are drawn as a line instead
+        NoteLook(radius: 0.0070, cool: 2.4, hot: 1.6, flash: 1.0),
     ]
 
     func noteLook(of note: Note) -> NoteLook {

@@ -3,6 +3,8 @@ import Foundation
 /// Finds the pitch of a single voice, a hundred times a second. This is the YIN method: it looks for the shortest time
 /// after which the sound repeats itself.
 public struct PitchFinder: Sendable {
+    /// What a voice needs, and no more.
+    static let rate = 16_000.0
     /// From a low hum to a high whistle, in hertz.
     static let low = 70.0, high = 1100.0
     /// How long it listens for one reading. The reading belongs to the middle of it.
@@ -14,8 +16,7 @@ public struct PitchFinder: Sendable {
     /// How much it has heard so far, in seconds.
     var heard: Double { time + Double(samples.count) / rate }
 
-    /// `rate` is best at 16000, which is all a voice needs.
-    public init(rate: Double) { self.rate = rate }
+    init(rate: Double) { self.rate = rate }
 
     /// Hands it the next piece of sound, and gets a reading for each hundredth of a second that is complete.
     /// `loudness` is in decibels below full scale, and only of the middle, so that it shows short breaks.

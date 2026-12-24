@@ -16,6 +16,8 @@ struct TrackState {
     var look: LaneLook
     /// The notes that were here before, until the needle has written over them.
     var previous: [Note]?
+    /// Who sings, on a track with a recorded voice.
+    var voices: [VoiceLook]?
     /// 0 is gone and 1 is here. A new lane fades in while its ring grows out of the middle.
     var presence: Double
     var growth: Double
@@ -29,7 +31,7 @@ struct TrackState {
         var appeared = last
         while appeared > 0, parts[appeared - 1].to == parts[appeared].from { appeared -= 1 }
         var written = last
-        while written > appeared, parts[written].isEdit || parts[written - 1].track.notes == parts[written].track.notes { written -= 1 }
+        while written > appeared, parts[written].isEdit || parts[written - 1].track.isWritten(like: parts[written].track) { written -= 1 }
         let turns = { (part: Arrangement.Part) in part.track.amount(of: .rotary) > 0.05 }
         var turned = last
         while turned > appeared, turns(parts[turned - 1]) { turned -= 1 }
@@ -47,4 +49,9 @@ struct TrackState {
         if written > appeared, lane != .lead, moment.beat - arrival < Song.beats { previous = parts[written - 1].track.notes }
         if presence < 0.004 { return nil }
     }
+}
+
+private extension Track {
+    /// It sounds different at most. The notes are the same, or the recording is.
+    func isWritten(like other: Track) -> Bool { notes == other.notes && vocal?.take == other.vocal?.take }
 }

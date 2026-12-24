@@ -42,7 +42,7 @@ final class NoteEditor {
         let track = lane.flatMap { studio.song.tracks[$0] }
         (self.lane, instrument, selection, drag) = (track == nil ? nil : lane, track?.instrument, [], nil)
         notes = track?.notes ?? []
-        if let track, let lane { rows = NoteRows(for: track, on: lane) }
+        if let track, let lane { rows = track.vocal == nil ? NoteRows(for: track, on: lane) : nil }           // a voice has no notes to edit
     }
 
     /// Somebody else may have changed the song.

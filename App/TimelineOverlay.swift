@@ -7,14 +7,17 @@ import SwiftUI
 struct TimelineOverlay: View {
     let studio: Studio
     let editor: NoteEditor
+    let plugIns: PlugInWindows
     /// The track that takes up most of the room.
     let open: Lane?
+    /// Records a voice anew.
+    let sing: (_ track: String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { window in
-            let layout = TimelineLayout(in: window.size, shares: TimelineLayout.shares(open: open))
+            let layout = TimelineLayout(in: window.size, shares: TimelineLayout.shares(open: open, hasVocals: studio.hasVocals))
             ZStack(alignment: .topLeading) {
                 BarLines().place(layout.frame.insetBy(dx: -1, dy: -6))
                 Ruler(chords: studio.song.chords) { studio.jump(to: $0) }
@@ -26,6 +29,12 @@ struct TimelineOverlay: View {
                         .place(layout.lane(lane).insetBy(dx: -OpenLane.margin, dy: 0))
                         .transition(.opacity)
                 }
+                if let lane = editor.shown, lane == open, studio.song.tracks[lane]?.vocal != nil {
+                    let rect = layout.lane(lane)
+                    VoicePicker(studio: studio, lane: lane, sing: sing)
+                        .place(CGRect(x: rect.minX, y: rect.maxY - 48, width: rect.width, height: 40))
+                        .transition(.opacity)
+                }
                 if let frame = editor.frame {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(.white.opacity(0.08))
@@ -34,16 +43,17 @@ struct TimelineOverlay: View {
                         .place(frame)
                 }
                 ForEach(Lane.allCases, id: \.self) { lane in
-                    let singer = studio.stage.singer?.lane == lane, track = studio.song.tracks[lane], rect = layout.lane(lane)
+                    let singer = studio.room == lane, track = studio.song.tracks[lane], rect = layout.lane(lane)
                     let head = CGRect(x: 20, y: rect.minY, width: layout.frame.minX - 40, height: rect.height)
                     if studio.here.contains(lane) || singer {
-                        TrackHead(studio: studio, editor: editor, lane: lane, track: track, isOpen: lane == open && editor.lane == lane, size: head.size)
+                        TrackHead(studio: studio, editor: editor, plugIns: plugIns, lane: lane, track: track, isOpen: lane == open && editor.lane == lane, size: head.size)
                             .place(head)
                             .transition(.opacity.animation(.smooth(duration: 0.6)))
                     }
                 }
             }
             .animation(reduceMotion ? nil : Self.opening, value: open)
+            .animation(reduceMotion ? nil : Self.opening, value: studio.hasVocals)
             .animation(.smooth, value: studio.here)
         }
         .onChange(of: studio.song) { editor.catchUp() }
@@ -128,6 +138,7 @@ private struct Ruler: View {
 private struct TrackHead: View {
     let studio: Studio
     let editor: NoteEditor
+    let plugIns: PlugInWindows
     let lane: Lane
     let track: Track?
     let isOpen: Bool
@@ -145,7 +156,7 @@ private struct TrackHead: View {
             row {
                 Button { editor.toggle(lane) } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(track?.name ?? "Lead").font(.system(size: 15, weight: .semibold))
+                        Text(name).font(.system(size: 15, weight: .semibold))
                         if !isSmall { Text(about).font(.system(size: 13)).foregroundStyle(.secondary).contentTransition(.numericText()) }
                     }
                     .lineLimit(1)
@@ -154,9 +165,9 @@ private struct TrackHead: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(isOpen ? "Close the track" : "Open the track to edit its notes")
-                .accessibilityLabel("\(track?.name ?? "Lead"), \(track?.instrument.name ?? "")")
-                .accessibilityHint(isOpen ? "Closes the track" : "Opens the track to edit its notes")
+                .help(isOpen ? "Close the track" : track?.vocal == nil ? "Open the track to edit its notes" : "Open the track to change the voice")
+                .accessibilityLabel("\(name), \(kind)")
+                .accessibilityHint(isOpen ? "Closes the track" : "Opens the track")
 
                 if let track, hasButtons {
                     HStack(spacing: 6) {
@@ -176,17 +187,21 @@ private struct TrackHead: View {
                 .frame(maxWidth: isOpen ? size.width - 42 : .infinity)              // next to the names of the rows
                 .opacity(isSilent ? 0.4 : 1)
             }
+            if let track, isOpen, size.height >= 180 { PlugInMenu(studio: studio, windows: plugIns, lane: lane, track: track) }
         }
         .frame(maxWidth: isOpen ? 124 : .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
+    private var name: String { track?.name ?? (lane == .vocals ? "Vocals" : "Lead") }
+    /// The instrument, or the voice that a recording has.
+    private var kind: String { (track?.vocal?.voice.rawValue ?? track?.instrument.name ?? "").firstUppercased }
     private var isMuted: Bool { !studio.isHeard(lane) || track?.mix.isMuted == true }
     private var isSilent: Bool { studio.silenced.contains(lane) || track?.mix.isMuted == true }
 
     private var about: String {
-        guard let track else { return "Listening" }
-        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? track.instrument.name.prefix(1).uppercased() + track.instrument.name.dropFirst()
+        if track == nil { return "Listening" }
+        return level.map { $0 == 0 ? "0 dB" : String(format: "%+.1f dB", $0).replacing("-", with: "−") } ?? kind
     }
 
     /// A track that is muted in the song itself is brought back there.

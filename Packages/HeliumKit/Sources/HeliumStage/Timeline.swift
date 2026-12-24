@@ -12,6 +12,7 @@ struct Timeline {
     /// How much of the height each lane has, how open it is, and which of its rows are in view.
     private var shares = TimelineLayout.shares(open: nil).map(Spring.init)
     private var openness = Lane.allCases.map { _ in Spring(0) }
+    private var hasVocals = false
     private var views: [Lane: RowView] = [:]
 
     private struct RowView {
@@ -35,13 +36,13 @@ struct Timeline {
     }
 
     /// Without `seconds` it is there at once.
-    mutating func move(to open: StageInput.OpenTrack?, flat: Double, in size: CGSize, over seconds: Double?) {
+    mutating func move(to open: StageInput.OpenTrack?, hasVocals: Bool, flat: Double, in size: CGSize, over seconds: Double?) {
         self.flat = Float(flat)
-        self.size = size
+        (self.size, self.hasVocals) = (size, hasVocals)
         func move(_ spring: inout Spring, to goal: Double) {
             if let seconds { spring.move(to: goal, speed: TimelineLayout.speed, over: seconds) } else { spring = Spring(goal) }
         }
-        for (index, share) in TimelineLayout.shares(open: open?.lane).enumerated() { move(&shares[index], to: share) }
+        for (index, share) in TimelineLayout.shares(open: open?.lane, hasVocals: hasVocals).enumerated() { move(&shares[index], to: share) }
         for lane in Lane.allCases { move(&openness[lane.rawValue], to: open?.lane == lane && open?.rows != nil ? 1 : 0) }
         if let open, let goal = open.rows {
             // A track that opens shows its own rows from the start. Later, the view glides to the ones that are added.
@@ -64,7 +65,7 @@ struct Timeline {
         var place = LanePlace(look: look, flat: flat, offset: radius - STAGE_RADIUS, halfHeight: look.halfHeight, flatRow: look.flatRow * height)
         place.offset += (Float(frame.midY - size.height / 2) * unit - place.offset) * flat
         place.halfHeight += (height * Float(TimelineLayout.glass) / 2 - place.halfHeight) * flat
-        place.squeeze = min(0.35 + 0.65 * Float(frame.height / layout.frame.height) * Float(Lane.allCases.count), 1)
+        place.squeeze = min(0.35 + 0.65 * Float(frame.height / layout.frame.height) * Float((hasVocals ? Lane.allCases : Lane.played).count), 1)
         if open > 0, let view = views[lane] {
             place.open = LanePlace.Open(way: open, rows: view.rows, middle: Float(view.span.middle), row: Float(layout.rowHeight(view.span, in: lane)) * unit)
         }

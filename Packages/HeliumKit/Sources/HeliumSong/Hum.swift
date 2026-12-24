@@ -49,8 +49,11 @@ public struct Hum: Hashable, Sendable {
     }
 
     /// The readings that are somebody's voice, and not the music that the microphone hears as well.
-    public var sung: [Reading] {
-        let singing = readings.filter { $0.beat >= 0 && $0.beat < Song.beats }, loudness = singing.filter { $0.pitch != nil }.map(\.loudness).sorted()
+    public var sung: [Reading] { sung(during: 0..<Song.beats) }
+
+    /// The same for more or less than one time round the loop.
+    public func sung(during beats: Range<Double>) -> [Reading] {
+        let singing = readings.filter { beats.contains($0.beat) }, loudness = singing.filter { $0.pitch != nil }.map(\.loudness).sorted()
         guard !loudness.isEmpty else { return singing }
         let voice = loudness[loudness.count * 4 / 5], before = readings.filter { $0.beat < 0 }.map(\.loudness).sorted()
         var quiet = voice - 20
@@ -70,14 +73,7 @@ public struct Hum: Hashable, Sendable {
     public func notes(in song: Song = Song(), feel: Feel = .tight, near middle: Double? = nil) -> [Note] {
         let readings = self.sung, sung = readings.compactMap(\.pitch)
         guard sung.count >= 12 else { return [] }
-
-        // Hardly anybody hums in tune with a piano. What counts is how far all of it is off, and in which direction.
-        let off = Self.off(sung), key = Key(of: song)
-        let tries = (abs(off) > 0.3 ? [off, off - (off > 0 ? 1 : -1)] : [off]).map { off in
-            let tuned = readings.map { Reading(beat: $0.beat, pitch: $0.pitch.map { $0 - off }, loudness: $0.loudness) }
-            return hold(tuned, key: key ?? Key(sung: tuned.compactMap(\.pitch)), song: song)
-        }
-        let second = song.tempo / 60, held = split(withoutSlides(tries.min { $0.cost < $1.cost }!.held, second: second), at: readings, second: second)
+        let second = song.tempo / 60, held = split(withoutSlides(held(readings, in: song.harmony), second: second), at: readings, second: second)
         let octaves = middle.map { Self.octaves(sung, to: $0) } ?? 0
         return place(held.filter { $0.end - $0.start >= 0.07 * second }, of: readings, feel: feel, second: second).map { note in
             var note = note
@@ -92,6 +88,28 @@ public struct Hum: Hashable, Sendable {
         var start, end: Double
     }
 
+    /// A note that was sung, from when to when in beats since they came in.
+    public struct Tone: Hashable, Sendable {
+        public var pitch: Int
+        public var beats: Range<Double>
+    }
+
+    /// The notes that were meant, exactly when they were sung.
+    public func tones(in harmony: Harmony) -> [Tone] {
+        guard readings.count(where: { $0.pitch != nil }) >= 12 else { return [] }
+        return held(readings, in: harmony).filter { $0.end > $0.start }.map { Tone(pitch: $0.pitch, beats: $0.start..<$0.end) }
+    }
+
+    private func held(_ readings: [Reading], in harmony: Harmony) -> [Held] {
+        // Hardly anybody hums in tune with a piano. What counts is how far all of it is off, and in which direction.
+        let off = Self.off(readings.compactMap(\.pitch)), key = harmony.key.map(Key.init)
+        let tries = (abs(off) > 0.3 ? [off, off - (off > 0 ? 1 : -1)] : [off]).map { off in
+            let tuned = readings.map { Reading(beat: $0.beat, pitch: $0.pitch.map { $0 - off }, loudness: $0.loudness) }
+            return hold(tuned, key: key ?? Key(sung: tuned.compactMap(\.pitch)), harmony: harmony)
+        }
+        return tries.min { $0.cost < $1.cost }!.held
+    }
+
     /// The distance to the nearest keys, averaged around the circle from one key to the next.
     private static func off(_ sung: [Double]) -> Double {
         let sum = sung.reduce(into: SIMD2<Double>.zero) { $0 += [cos(2 * .pi * $1), sin(2 * .pi * $1)] } / Double(sung.count)
@@ -100,12 +118,12 @@ public struct Hum: Hashable, Sendable {
 
     /// The cheapest way through all the readings, where being off costs a little at every moment and every new note
     /// costs something once (this is the Viterbi algorithm).
-    private func hold(_ readings: [Reading], key: Key, song: Song) -> (held: [Held], cost: Double) {
+    private func hold(_ readings: [Reading], key: Key, harmony: Harmony) -> (held: [Held], cost: Double) {
         let sung = readings.compactMap(\.pitch), pitches = Array(Int(sung.min()!.rounded()) - 1...Int(sung.max()!.rounded()) + 1)
         let silence = pitches.count
         var cost = [Double](repeating: 0, count: pitches.count + 1), came: [[Int]] = []
         for reading in readings {
-            let best = cost.indices.min { cost[$0] < cost[$1] }!, chord = song.chord(at: reading.beat + start)
+            let best = cost.indices.min { cost[$0] < cost[$1] }!, chord = Set(harmony.chord(at: reading.beat + start).map { $0 % 12 })
             var from = Array(cost.indices), next = cost
             for state in cost.indices {
                 let change = state == silence ? 1.0 : 5
@@ -206,6 +224,8 @@ struct Key {
 
     private static let all = (0..<12).map { root in Set([0, 2, 4, 5, 7, 9, 11].map { (root + $0) % 12 }) }
 
+    init(tones: Set<Int>) { self.tones = tones }
+
     /// The scale that has most of these in it.
     private init(_ weights: [Double]) {
         tones = Self.all.max { a, b in a.reduce(0) { $0 + weights[$1] } < b.reduce(0) { $0 + weights[$1] } }!
@@ -214,7 +234,7 @@ struct Key {
     /// What the song plays already. Nil if that says too little.
     init?(of song: Song) {
         var weights = [Double](repeating: 0, count: 12)
-        for track in song.tracks.values where !track.instrument.isKit && !track.instrument.isPercussion {
+        for track in song.tracks.values where track.instrument.hasPitch {
             for note in track.notes { weights[((note.pitch % 12) + 12) % 12] += note.length }
         }
         guard weights.count(where: { $0 > 0 }) >= 4 else { return nil }
@@ -226,20 +246,6 @@ struct Key {
         var weights = [Double](repeating: 0, count: 12)
         for pitch in sung { weights[((Int(pitch.rounded()) % 12) + 12) % 12] += 1 }
         self.init(weights)
-    }
-}
-
-extension Song {
-    /// The tones of the chord that is played at this beat, as semitones above C.
-    fileprivate func chord(at beat: Double) -> Set<Int> {
-        var end = 0.0
-        let loop = chords.reduce(0) { $0 + $1.beats }
-        guard loop > 0 else { return [] }
-        for chord in chords {
-            end += chord.beats
-            if beat.truncatingRemainder(dividingBy: loop) < end { return Set((chord.pitches ?? []).map { $0 % 12 }) }
-        }
-        return []
     }
 }
 

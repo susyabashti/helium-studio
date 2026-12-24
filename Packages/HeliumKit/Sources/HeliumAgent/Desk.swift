@@ -1,3 +1,4 @@
+import Foundation
 import HeliumSong
 
 /// The open song, as the tools see it. The app is one.
@@ -14,6 +15,10 @@ public protocol Desk: AnyObject {
     func setStep(_ id: Step.ID, isOn: Bool)
     /// The beat the last change starts on.
     var landing: Double { get }
+    /// The effects by others that are installed on this Mac.
+    var plugIns: [PlugIn.Model] { get }
+    /// Loads a plug-in, turns some of its knobs, and answers with what it is like then: all that is set in it, and its knobs.
+    func turn(_ knobs: (PlugIn.Knob) -> Double?, of plugIn: PlugIn) async throws -> (settings: Data?, knobs: [PlugIn.Knob])
     /// Puts the open song away and starts an empty one.
     func startNewSong(title: String, tempo: Double)
     func play()

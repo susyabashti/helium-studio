@@ -1,6 +1,13 @@
+import Foundation
+
 /// The rings of the stage, outermost first. Each one holds a single track.
 public enum Lane: Int, CaseIterable, Codable, Sendable {
     case drums, bass, chords, piano, tambourine, arpeggiator, lead
+    /// Kept free for somebody who sings.
+    case vocals
+
+    /// The ones that instruments can have.
+    public static let played = allCases.filter { $0 != .vocals }
 }
 
 /// The sounds of a drum kit.
@@ -81,6 +88,10 @@ public struct Track: Hashable, Codable, Sendable {
     public var mix = Mix()
     /// Only what somebody asked for. An instrument has some of its own; see `amount(of:)`.
     public var effects: [Effect: Double] = [:]
+    /// Audio Units that its sound goes through, one after the other.
+    public var plugIns: [PlugIn] = []
+    /// The recording it plays, if it is somebody's voice.
+    public var vocal: Vocal?
 
     public init(name: String, instrument: Instrument, notes: [Note] = []) {
         self.name = name
@@ -88,10 +99,83 @@ public struct Track: Hashable, Codable, Sendable {
         self.notes = notes
     }
 
+    public init(name: String, _ vocal: Vocal) {
+        self.init(name: name, instrument: .vocals)
+        self.vocal = vocal
+    }
+
+    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal }
+
+    /// Songs from before there were plug-ins say nothing about them.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        instrument = try values.decode(Instrument.self, forKey: .instrument)
+        notes = try values.decode([Note].self, forKey: .notes)
+        timbre = try values.decode(Timbre.self, forKey: .timbre)
+        mix = try values.decode(Mix.self, forKey: .mix)
+        effects = try values.decode([Effect: Double].self, forKey: .effects)
+        plugIns = try values.decodeIfPresent([PlugIn].self, forKey: .plugIns) ?? []
+        vocal = try values.decodeIfPresent(Vocal.self, forKey: .vocal)
+    }
+
+    /// And songs without them still say nothing.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(name, forKey: .name)
+        try values.encode(instrument, forKey: .instrument)
+        try values.encode(notes, forKey: .notes)
+        try values.encode(timbre, forKey: .timbre)
+        try values.encode(mix, forKey: .mix)
+        try values.encode(effects, forKey: .effects)
+        if !plugIns.isEmpty { try values.encode(plugIns, forKey: .plugIns) }
+        try values.encodeIfPresent(vocal, forKey: .vocal)
+    }
+
     /// How much of an effect is heard, from 0 to 1.
     public func amount(of effect: Effect) -> Double {
         effects[effect] ?? instrument.effects[effect] ?? 0
     }
+}
+
+/// An effect that somebody else made: an Audio Unit that is installed on this Mac.
+public struct PlugIn: Identifiable, Hashable, Codable, Sendable {
+    /// Its type, its own code and the one of its maker. This is how macOS tells Audio Units apart.
+    public struct Kind: Hashable, Codable, Sendable {
+        public var type, code, maker: UInt32
+
+        public init(type: UInt32, code: UInt32, maker: UInt32) { (self.type, self.code, self.maker) = (type, code, maker) }
+    }
+
+    /// One that is installed on this Mac.
+    public struct Model: Hashable, Sendable {
+        public var kind: Kind
+        public var name, maker: String
+
+        public init(kind: Kind, name: String, maker: String) { (self.kind, self.name, self.maker) = (kind, name, maker) }
+    }
+
+    /// Something that can be turned in it, and where it stands.
+    public struct Knob: Hashable, Sendable {
+        public var name, unit: String
+        public var value: Double
+        public var range: ClosedRange<Double>
+        /// What its values are called, if they are a list to choose from. The first one is at the start of the range.
+        public var choices: [String]
+
+        public init(name: String, unit: String = "", value: Double, range: ClosedRange<Double>, choices: [String] = []) {
+            (self.name, self.unit, self.value, self.range, self.choices) = (name, unit, value, range, choices)
+        }
+    }
+
+    public var id: UUID
+    public var kind: Kind
+    public var name: String
+    /// Everything that is set in it, as it wants to have it back.
+    public var settings: Data?
+    public var isOn = true
+
+    public init(_ model: Model) { (id, kind, name) = (UUID(), model.kind, model.name) }
 }
 
 /// How an instrument's sound is bent away from the way it was made.

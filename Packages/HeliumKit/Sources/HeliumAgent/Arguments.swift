@@ -63,6 +63,13 @@ struct Arguments {
         }
     }
 
+    /// Anything by name.
+    func settings(_ name: String) throws -> [String: JSON] {
+        guard let value = values[name] else { return [:] }
+        guard case .object(let entries) = value else { throw Refusal("\(name) should be an object such as {\"Mix\":30}.") }
+        return entries
+    }
+
     func require<T>(_ name: String, _ value: T?) throws -> T {
         guard let value else { throw Refusal("\(name) is missing.") }
         return value

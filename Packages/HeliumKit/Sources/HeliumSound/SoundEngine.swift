@@ -13,6 +13,10 @@ public final class SoundEngine {
     public private(set) var failure: (any Error)?
 
     private let synth: Synth
+    private let booth: Booth
+    /// The plug-ins that tracks go through.
+    public let rack: Rack
+    private var arrangement = Arrangement()
     private let engine = AVAudioEngine()
     private let source: AVAudioSourceNode
     private let latency = Latency()
@@ -23,9 +27,13 @@ public final class SoundEngine {
         let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         synth = Synth(sampleRate: rate > 0 ? rate : 48_000)
         clock = SongClock(synth: synth, latency: latency)
+        booth = Booth(rate: synth.sampleRate)
+        rack = Rack(rate: synth.sampleRate)
         source = Self.makeSource(synth)
         engine.attach(source)
         connect()
+        booth.onReady = { [weak self] in self?.apply() }
+        rack.onChange = { [weak self] in self?.apply() }
 
         // Headphones in, headphones out: the system stops the engine and we carry on where we were.
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
@@ -42,12 +50,49 @@ public final class SoundEngine {
         engine.stop()
     }
 
-    public func setArrangement(_ arrangement: Arrangement) { synth.setArrangement(arrangement) }
+    public func setArrangement(_ arrangement: Arrangement) {
+        self.arrangement = arrangement
+        apply()
+    }
+
+    private func apply() { synth.setArrangement(arrangement, sound: booth.sound(for:), insert: rack.insert(for:)) }
+
+    // MARK: - Recorded voices
+
+    /// All of the recordings that can be heard from now on. The booth forgets any others.
+    public func keep(_ takes: [Take]) { booth.keep(takes) }
+
+    /// One more, which was recorded just now. `clean` is the same without the music.
+    public func keep(_ take: Take, samples: [Float], clean: [Float]?) { booth.keep(take, samples: samples, clean: clean) }
+
+    /// Returns once every voice in an arrangement can be heard without a gap.
+    public func prepare(_ arrangement: Arrangement) async {
+        for recipe in arrangement.parts.flatMap({ arrangement.recipes(for: $0) }).compactMap(\.recipe) { await booth.prepare(recipe) }
+    }
+
+    /// Whether the person hears the music without anybody else hearing it, such as a microphone.
+    public var isPrivate: Bool {
+        let device = engine.outputNode.auAudioUnit.deviceID
+        func read(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32 {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain), value: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+            return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr ? value : 0
+        }
+        return switch read(kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal) {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: true
+        case kAudioDeviceTransportTypeBuiltIn: read(kAudioDevicePropertyDataSource, kAudioDevicePropertyScopeOutput) == Self.headphones
+        default: false
+        }
+    }
+
+    private static let headphones = UInt32(0x6864_706E)                       // “hdpn”
+
+    // MARK: - Playing
+
     public func setLevel(_ level: Double, of lane: Lane) { synth.setLevel(level, of: lane) }
     public func setVolume(_ volume: Double) { synth.setVolume(volume) }
     public func seek(to beat: Double) { synth.seek(to: beat) }
-    /// The music steps back while somebody talks: quieter, and as if heard from the next room.
-    public func stepBack(_ isBack: Bool) { synth.setAway(isBack) }
+    /// The music steps back while somebody talks: quieter, and as if heard from the next room. 1 is all the way.
+    public func stepBack(_ way: Double) { synth.setAway(way) }
 
     public func play() {
         isPlaying = true
@@ -64,7 +109,9 @@ public final class SoundEngine {
         return Task {
             guard engine.isRunning else { return }
             for _ in 0..<40 where !synth.isSilent { try? await Task.sleep(for: .milliseconds(25)) }
-            if !isPlaying { engine.pause() }
+            guard !isPlaying else { return }
+            engine.pause()
+            rack.fallSilent()
         }
     }
 

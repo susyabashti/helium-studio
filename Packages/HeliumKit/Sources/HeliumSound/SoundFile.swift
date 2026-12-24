@@ -4,10 +4,16 @@ import HeliumSong
 /// Renders a song without a speaker, faster than real time.
 public enum SoundFile {
     /// The left and right channels of `beats` beats at the speed the song has at `start`.
-    public static func render(_ arrangement: Arrangement, from start: Double = 0, beats: Double, sampleRate: Double = 48_000) -> (left: [Float], right: [Float]) {
+    public static func render(_ arrangement: Arrangement, from start: Double = 0, beats: Double, sampleRate: Double = 48_000, takes: [Take] = []) -> (left: [Float], right: [Float]) {
         let tempo = arrangement.paces.last { $0.from <= start }?.tempo ?? Song.defaultTempo
         let synth = Synth(sampleRate: sampleRate), frames = Int(beats * 60 / tempo * sampleRate), block = 512
-        synth.setArrangement(arrangement)
+        synth.setArrangement(arrangement, sound: { recipe in
+            takes.first { $0.id == recipe.vocal.take }.flatMap { take in
+                guard var samples = try? TakeFile.convert(TakeFile.unpack(take.sound), from: TakeFile.rate, to: sampleRate) else { return nil }
+                if recipe.vocal.isClean { samples = (try? TakeFile.withoutMusic(samples, rate: sampleRate)) ?? samples }
+                return take.sing(recipe, samples: samples, rate: sampleRate)
+            }
+        })
         synth.seek(to: start)
         synth.play()
         var left = [Float](repeating: 0, count: frames), right = left

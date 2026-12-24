@@ -72,6 +72,34 @@ import Testing
         #expect(Phrases.order(for: sentence, in: disco) == .hum(track: track))
     }
 
+    @Test(arguments: [
+        ("Let me sing", nil, false), ("I want to sing something", nil, false), ("Let me sing over it", nil, false), ("Record my vocals", nil, false), ("record my voice, please", nil, false),
+        ("I'd like to record myself singing", nil, false), ("Record another voice", nil, true), ("let me add a second voice", nil, true), ("Record the vocals again", nil, false),
+    ] as [(String, String?, Bool)])
+    func itRecordsAVoice(_ sentence: String, _ track: String?, _ isAnother: Bool) {
+        #expect(Phrases.order(for: sentence, in: disco) == .sing(track: track, isAnother: isAnother))
+    }
+
+    @Test func itTurnsAVoiceIntoAnother() {
+        func voice(_ sentence: String, in session: Session) -> String? {
+            guard case .use("vocals_set", let arguments) = Phrases.order(for: sentence, in: session) else { return nil }
+            return [arguments["track"], arguments["voice"]].compactMap { $0?.text }.joined(separator: " ")
+        }
+        var session = disco
+        #expect(voice("Make it a choir", in: session) == nil)
+        session.add(did: "Added your voice", [.add(.vocals, Track(name: "Vocals", Vocal(take: "one")))])
+        for (sentence, wanted) in [
+            ("Make my voice a robot", "robot"), ("Turn it into a choir", "choir"), ("Make the vocals sound like helium", "helium"), ("give me a deep voice", "deep"),
+            ("Use the whisper voice", "whisper"), ("Turn my singing into harmonies", "harmony"), ("Make the vocals auto-tuned", "tuned"), ("Give me my natural voice back", nil),
+        ] { #expect(voice(sentence, in: session) == wanted.map { "Vocals \($0)" }, "\(sentence): \(voice(sentence, in: session) ?? "nothing")") }
+        #expect(use("Mute my voice", in: session) == "mix_set track=Vocals mute=true")
+        #expect(use("Make the vocals louder", in: session) == "mix_set track=Vocals level=3")
+        #expect(Phrases.order(for: "record my vocals over again", in: session) == .sing(track: "Vocals", isAnother: false))
+        #expect(voice("Make the bass a robot", in: session) == nil)
+        session.add(did: "Added another voice", [.add(.lead, Track(name: "Backing vocals", Vocal(take: "two")))])
+        #expect(voice("Make it a choir", in: session) == "Backing vocals choir")
+    }
+
     @Test func theBassIsNoBase() {
         #expect(Phrases.corrected("Make the base livelier.") == "Make the bass livelier.")
         #expect(Phrases.corrected("Base, cords and a new baseline!") == "Bass, chords and a new bass line!")

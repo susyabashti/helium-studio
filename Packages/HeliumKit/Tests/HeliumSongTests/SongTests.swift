@@ -12,7 +12,7 @@ struct ArrangementTests {
         #expect(session.tracks(at: 15.9)[.chords]?.instrument == .polySynth)
         #expect(session.tracks(at: 16)[.chords]?.instrument == .organ)
         #expect(session.tracks(at: 200) == full.tracks)
-        #expect(session.tracks(at: 200).count == Lane.allCases.count)
+        #expect(session.tracks(at: 200).count == Lane.played.count)
     }
 
     @Test func tracksThatStayTheSameAreLeftAlone() {
@@ -187,6 +187,60 @@ struct SongbookTests {
         "did":"Everything","id":1,"isOn":true}],"tempo":120,"title":"Test"}}
         """#
         #expect(try String(contentsOf: file, encoding: .utf8) == expected)
+    }
+
+    @Test func recordingsAndPlugInsAreKeptWithTheirSong() throws {
+        let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: book.folder) }
+        var session = Session(title: "Sung")
+        for id in ["never used", "first", "second"] {
+            session.keep(Take(id: id, tempo: 122, lead: 0.25, line: Hum([Hum.Reading(beat: 0, pitch: 62, loudness: -20)]), sound: Data(id.utf8)))
+        }
+        session.add(did: "Added your voice", [.add(.vocals, Track(name: "Vocals", Vocal(take: "first")))])
+        session.add(did: "Sang it again", [.vocal(.vocals, Vocal(take: "second", voice: .robot))])
+        var plugIn = PlugIn(PlugIn.Model(kind: PlugIn.Kind(type: 1, code: 2, maker: 3), name: "Space", maker: "Acme"))
+        plugIn.settings = Data([1, 2, 3])
+        session.add(did: "Vocals go through Space", [.plugIns(.vocals, [plugIn])])
+        session.setStep(2, isOn: false)
+
+        let file = book.file(for: session.title)
+        try book.save(session, to: file)
+        let back = try book.open(file)
+        #expect(back == session.tidy && back.takes.map(\.id) == ["first", "second"] && back.takes.map(\.sound) == [Data("first".utf8), Data("second".utf8)])
+        #expect(back.song.tracks[.vocals]?.vocal == Vocal(take: "first") && back.song.tracks[.vocals]?.plugIns == [plugIn])
+        // Older versions of the app would lose them, so they have to know that they can't open it.
+        #expect(try String(contentsOf: file, encoding: .utf8).hasPrefix(#"{"format":2,"#))
+    }
+}
+
+struct VocalTests {
+    /// Dm7 and G, and somebody who sings a D and a B on top, a bit flat.
+    private let harmony = Harmony(key: [0, 2, 4, 5, 7, 9, 11], chords: [Chord(name: "Dm7", beats: 8), Chord(name: "G", beats: 8)])
+    private let line = Hum(stride(from: 0.0, to: 16, by: 0.02).map { Hum.Reading(beat: $0, pitch: $0.truncatingRemainder(dividingBy: 4) > 3.5 ? nil : $0 < 8 ? 61.7 : 58.8, loudness: -20) })
+
+    private func pitches(_ voice: Voice, shift: Double = 0, at beat: Double) -> [Double] {
+        Vocal(take: "", voice: voice, shift: shift).lines(from: line, in: harmony).map { (($0.pitches[Int(beat / 0.02)] ?? 0) * 10).rounded() / 10 }
+    }
+
+    @Test func voicesSingWhatTheyShould() {
+        #expect(pitches(.natural, at: 2) == [61.7] && pitches(.natural, shift: 5, at: 2) == [66.7])
+        #expect(pitches(.tuned, at: 2) == [62] && pitches(.tuned, at: 10) == [59])
+        #expect(pitches(.helium, at: 2) == [61.7])
+        #expect(pitches(.deep, at: 2) == [49.7] && pitches(.high, at: 2) == [73.7])
+        #expect(pitches(.choir, at: 2).count == 6 && pitches(.choir, at: 2).allSatisfy { abs($0 - 62) < 0.5 })
+        // F and A are in the chord with D, and D and G are in the one with B.
+        #expect(zip(pitches(.harmony, at: 2), [62.0, 65, 57]).allSatisfy { abs($0 - $1) < 0.15 }, "\(pitches(.harmony, at: 2))")
+        #expect(zip(pitches(.harmony, at: 10), [59.0, 62, 55]).allSatisfy { abs($0 - $1) < 0.15 }, "\(pitches(.harmony, at: 10))")
+    }
+
+    @Test func nobodySingsInTheBreaths() {
+        for voice in Voice.allCases { #expect(Vocal(take: "", voice: voice).lines(from: line, in: harmony).allSatisfy { $0.pitches[Int(3.8 / 0.02)] == nil }, "\(voice)") }
+    }
+
+    @Test func aNewSongHasNoKeyYet() {
+        #expect(Song().harmony.key == nil && Song().harmony.chord(at: 3) == [])
+        #expect(DiscoSession.session.song.harmony.key?.contains(2) == true)
+        #expect(Set(harmony.chord(at: 9).map { $0 % 12 }) == [2, 7, 11])
     }
 }
 

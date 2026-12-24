@@ -20,7 +20,8 @@ public enum Tools {
         - Change one thing when asked for one thing, and keep what already works.
 
         When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. Helium \
-        counts them in, and what they hum plays the moment they stop.
+        counts them in, and what they hum plays the moment they stop. When they want their own voice in the song, with words, call \
+        vocals_record instead. vocals_set then turns it into other voices.
 
         Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
         """
@@ -45,10 +46,10 @@ public enum Tools {
         ),
         Tool(
             name: "track_add", title: "Add a track",
-            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for 7 tracks.\n\nInstruments: " + Instrument.allCases.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
+            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for 7 tracks, and one more for a voice.\n\nInstruments: " + Instrument.played.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
             schema: object([
                 ("name", #"{"type":"string","description":"What to call it, such as Bass or Strings."}"#),
-                ("instrument", choice(Instrument.allCases.map(\.name))),
+                ("instrument", choice(Instrument.played.map(\.name))),
                 ("notes", notes),
                 ("repeat_every", repeatEvery),
                 ("level", level),
@@ -162,10 +163,48 @@ public enum Tools {
                 ("feel", #"{"type":"string","enum":["tight","natural","loose"],"description":"How closely the notes keep to the beat. tight puts them on the grid and is the default, natural leaves some of how it was sung, loose leaves all of it."}"#),
             ])
         ),
+        Tool(
+            name: "vocals_record", title: "Record the person singing",
+            about: "Records the person's own voice for one time round the loop, and plays it with the song from then on. Helium counts them in, takes the music out of the recording if the microphone hears it, and adds it as a step. It answers when they are done, which takes about 15 seconds. Call it right away and say nothing first.",
+            schema: object([
+                ("track", #"{"type":"string","description":"A recorded voice to sing again, or a new name for one more voice. Vocals if you leave it out."}"#),
+            ])
+        ),
+        Tool(
+            name: "vocals_set", title: "Change a recorded voice",
+            about: "Turns a recorded voice into another one, or moves it. The recording itself is kept, so everything can be taken back. Effects, level and plug-ins work on it like on any track.\n\nVoices: " + Voice.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".",
+            schema: object([
+                ("track", #"{"type":"string","description":"Which voice. It can be left out if there is only one."}"#),
+                ("voice", choice(Voice.allCases.map(\.rawValue))),
+                ("shift", #"{"type":"number","description":"Semitones up or down, -24 to 24, on top of what the voice does. Only 12 and -12 stay in the key for sure."}"#),
+                ("delay_ms", #"{"type":"number","description":"Plays it this much later, or earlier below 0, when it doesn't sit on the beat. -500 to 500."}"#),
+                ("clean", #"{"type":"boolean","description":"true leaves out the music and the room that the microphone heard. false plays the whole recording."}"#),
+                ("caption", caption),
+            ])
+        ),
+        Tool(
+            name: "plugins_find", title: "Look for plug-ins",
+            about: "Lists the Audio Unit effects that are installed on this Mac. Use it when the person asks for one, or for something the effects of Helium can't do.",
+            schema: object([("search", #"{"type":"string","description":"Words from the name or the maker, such as reverb."}"#)]),
+            isReadOnly: true
+        ),
+        Tool(
+            name: "plugin_set", title: "Use a plug-in",
+            about: "Puts an Audio Unit effect on a track, changes its parameters, switches it off, or takes it away. A track can have several, and its sound goes through them in the order they were added. With only a track and a plug-in it adds it, or lists the parameters of one that is there already. The person can also open the plug-in's own window from the track.",
+            schema: object([
+                ("track", track),
+                ("plugin", #"{"type":"string","description":"The name of the plug-in, from plugins_find."}"#),
+                ("parameters", #"{"type":"object","description":"What to set, by the names of the parameters, such as {\"Dry/Wet Mix\":30}.","additionalProperties":{"type":["number","string","boolean"]}}"#),
+                ("search", #"{"type":"string","description":"Lists only the parameters with this in their name."}"#),
+                ("on", #"{"type":"boolean","description":"false lets the sound pass by it, until true."}"#),
+                ("remove", #"{"type":"boolean","description":"true takes it off the track."}"#),
+                ("caption", caption),
+            ], required: ["track", "plugin"])
+        ),
     ]
 
-    /// These wait for the person, and other calls can come in meanwhile.
-    public static func waits(_ tool: String) -> Bool { tool == "voice_next" || tool == "hum_get" }
+    /// These wait for the person or for something to load, and other calls can come in meanwhile.
+    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set"].contains(tool) }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }

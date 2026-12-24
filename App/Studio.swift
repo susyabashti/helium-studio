@@ -171,8 +171,8 @@ final class Studio: Desk {
         follower?.cancel()
     }
 
-    /// The music makes room for somebody who talks or hums.
-    func stepBack(_ isBack: Bool) { sound.stepBack(isBack) }
+    /// The music makes room for somebody who talks.
+    func stepBack(_ isBack: Bool) { sound.stepBack(isBack ? 1 : 0) }
 
     private static var howToTalk: String { "Hold Space and" }
 
@@ -267,6 +267,9 @@ final class Studio: Desk {
         apply()
     }
 
+    /// Something the person should know, though it changes nothing.
+    func tell(_ text: String) { tell(text, from: clock.now.beat, for: Song.beats / 2) }
+
     private func tell(_ text: String, from beat: Double, for beats: Double) {
         let later = isComplete ? [(beat + beats, session.title)] : captions.filter { $0.beat > beat }
         captions = captions.filter { $0.beat < beat }.suffix(4) + [(beat, text)] + later
@@ -297,6 +300,8 @@ final class Studio: Desk {
         let did = switch change {
         case .level(_, let level): "\(track.name) \(level < before.mix.level ? "quieter" : "louder")"
         case .mute(_, let isMuted): "\(track.name) \(isMuted ? "muted" : "is back")"
+        case .vocal(_, let vocal): "\(track.name), now \(vocal.voice.rawValue)"
+        case .plugIns(_, let plugIns): "\(track.name) \(plugIns.isEmpty ? "without plug-ins" : "through \(plugIns.map(\.name).formatted(.list(type: .and)))")"
         default: "\(track.name), edited by hand"
         }
         remember(did)
@@ -357,6 +362,7 @@ final class Studio: Desk {
         let title = session.title
         session = other
         session.title = title
+        gatherTakes()
         byHand = nil
         save()
         if hasStarted {
@@ -369,12 +375,18 @@ final class Studio: Desk {
         apply()
     }
 
-    // MARK: - Humming along
+    // MARK: - Humming and singing along
 
-    /// The track that is silent while somebody hums what it should play.
-    private var room: Lane?
+    /// The track that is silent while somebody hums what it should play, or sings it anew.
+    private(set) var room: Lane?
 
-    /// What plays: the song, or the song with room for somebody who hums.
+    /// The recorded voice that was sung or changed last.
+    var lastVoice: Lane? { session.steps.reversed().lazy.filter(\.isOn).flatMap(\.changes).compactMap(\.lane).first { self.song.tracks[$0]?.vocal != nil } }
+
+    /// The timeline has a lane for vocals.
+    var hasVocals: Bool { song.tracks[.vocals] != nil || here.contains(.vocals) || room == .vocals }
+
+    /// What plays: the song, or the song with room for somebody who hums or sings.
     private var heard: Song {
         var song = song
         guard let room else { return song }
@@ -387,9 +399,12 @@ final class Studio: Desk {
     /// Something to keep time by, for a song that has no beat yet.
     private static let ticks = Track(name: "Ticks", instrument: .discoKit, notes: (0..<16).map { Note(.rim, beat: Double($0), length: 0.12, velocity: $0 % 4 == 0 ? 1 : 0.5) })
 
-    /// Counts somebody in, and takes the track they hum for out of the music from that bar on. What they sing is moved by
-    /// whole octaves to be close to `middle`.
-    func makeRoom(on lane: Lane, near middle: Double) -> StageInput.Singer {
+    /// Nobody but the person hears the music, so a microphone doesn't either.
+    var isPrivate: Bool { sound.isPrivate }
+
+    /// Counts somebody in, and takes the track they hum for out of the music from that bar on. What they sing is drawn in
+    /// the octave that is closest to `middle`. `stepBack` is how far the music steps back for them, up to 1.
+    func makeRoom(on lane: Lane, near middle: Double, stepBack: Double) -> StageInput.Singer {
         if !isPlaying { play() }
         let beat = clock.now.beat, from = Arrangement.nextBar(after: beat, ahead: 2.2)
         room = lane
@@ -400,24 +415,39 @@ final class Studio: Desk {
         let singer = StageInput.Singer(hum: LiveHum(start: from.truncatingRemainder(dividingBy: Song.beats)), lane: lane, from: from, middle: middle)
         stage.singer = singer
         apply()
-        stepBack(true)
+        sound.stepBack(stepBack)
         return singer
     }
 
-    /// Has the song ready for the moment the humming ends, so that the melody carries on without a gap.
-    func prepare(_ changes: [Change], at bar: Double) {
+    /// Lets a recording be heard and seen, before it is a part of the song. `clean` is the same without the music.
+    func bring(_ take: Take, samples: [Float], clean: [Float]?) {
+        sound.keep(take, samples: samples, clean: clean)
+        stage.takes[take.id] = take.line
+    }
+
+    /// The recordings of the session can be heard and seen, and no others.
+    private func gatherTakes() {
+        sound.keep(session.takes)
+        stage.takes = Dictionary(session.takes.map { ($0.id, $0.line) }) { $1 }
+    }
+
+    /// Has the song ready for the moment somebody stops, so that what they did carries on without a gap.
+    func prepare(_ changes: [Change], at bar: Double) async {
         var song = song
         for change in changes { song.apply(change) }
+        await sound.prepare(Arrangement(always: song))
+        guard room != nil else { return }
         arrangement.change(to: song, at: bar)
         apply()
     }
 
-    /// The hum becomes a step of the song. Its notes play from `bar` on, which may have begun a moment ago.
-    func add(_ hum: Hum, did: String, _ changes: [Change], at bar: Double) -> Step {
+    /// What somebody hummed or sang becomes a step of the song. It plays from `bar` on, which may have begun a moment ago.
+    func add(did: String, _ changes: [Change], at bar: Double, keeping keep: (inout Session) -> Void) -> Step {
         room = nil
         stepBack(false)
         remember(did)
-        session.hum = hum
+        keep(&session)
+        gatherTakes()
         let step = addStep(did, changes)
         save()
         land(did, at: bar)
@@ -498,6 +528,8 @@ final class Studio: Desk {
     private func show(_ session: Session, from file: URL?) {
         if isPlaying { pause() }
         self.session = session
+        sound.rack.empty()
+        gatherTakes()
         keep(file)
         (past, future, byHand, highestStep) = ([], [], nil, 0)
         songs = songbook.songs
@@ -522,6 +554,19 @@ final class Studio: Desk {
         }
         if self.file != file { keep(file) }
         songs = songbook.songs
+    }
+
+    // MARK: - Plug-ins
+
+    var plugIns: [PlugIn.Model] { sound.rack.installed }
+
+    /// The plug-in itself, once it has loaded.
+    func open(_ plugIn: PlugIn) async throws -> Rack.Unit { try await sound.rack.open(plugIn) }
+
+    func turn(_ knobs: (PlugIn.Knob) -> Double?, of plugIn: PlugIn) async throws -> (settings: Data?, knobs: [PlugIn.Knob]) {
+        let unit = try await open(plugIn)
+        for knob in unit.knobs { if let value = knobs(knob) { unit.turn(knob, to: value) } }
+        return (unit.changes() ?? plugIn.settings, unit.knobs)
     }
 
     // MARK: - Tracks

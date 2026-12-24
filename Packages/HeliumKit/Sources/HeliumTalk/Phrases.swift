@@ -14,6 +14,8 @@ public enum Phrases {
         case neverMind
         /// Listen to a melody, for this track if they said which.
         case hum(track: String?)
+        /// Record what they sing: on this track if they said which, or on one of its own.
+        case sing(track: String?, isAnother: Bool)
     }
 
     public static func order(for sentence: String, in session: Session) -> Order? {
@@ -33,19 +35,27 @@ public enum Phrases {
         var track: Track?
         var number: Double?
         var size = Size.plain
+        var voice: Voice?
     }
 
     private enum Size { case small, plain, large }
 
     private typealias Meaning = @Sendable (Match, Session) -> Order?
 
-    /// `a|b` is one word or the other, and `a?` may be missing. TRACK is any name of a track, NUMBER a number, and SOME
-    /// may be words such as "a little" or "much". "The" is never heard.
+    /// `a|b` is one word or the other, and `a?` may be missing. TRACK is any name of a track, NUMBER a number, VOICE one that
+    /// a recording can be turned into, and SOME may be words such as "a little" or "much". "The" is never heard.
     private static let phrases: [(Meaning, [String])] = [
         (neverMind, ["never mind", "nevermind|cancel", "cancel|forget|scratch it|that"]),
-        (hum, ["let|have me|us", "i'll|i'd|i", "i want|wanna to?", "i'd like to", "can i", "listen to me|this", "hear me", ""].flatMap { opening in
-            ["hum|sing it|this|something? to? you?", "hum|sing you? a|my new? melody|tune|line|part|solo?", "hum|sing you? a|my? new? TRACK"].map { "\(opening) \($0)" }
-        }),
+        (anotherVoice, openings(["record|sing|add a? another|second|backing voice|vocal|vocals|singer"])),
+        (sing, openings([
+            "sing", "sing vocals|something", "sing something? over|along|with|on to? it|this|top|song|music?", "record me|myself|singing? singing?", "record|sing my|some|new? vocals|vocal|voice|singing",
+            "record|sing my? vocals|vocal|voice again", "record another|new take",
+        ])),
+        (singTrack, openings(["record|sing TRACK again?", "record TRACK over? again"])),
+        (hum, openings(["hum|sing it|this|something? to? you?", "hum|sing you? a|my new? melody|tune|line|part|solo?", "hum|sing you? a|my? new? TRACK"])),
+        (changeVoice, ["make|turn|change TRACK", "make|turn|change it|that"].flatMap { opening in
+            ["sound? like|into|to? a|an? VOICE voice?"].map { "\(opening) \($0)" }
+        } + ["use|try|add? a|an? VOICE voice", "give me a|an? VOICE voice?"]),
         (play, ["play|start|resume it|song|music?", "start|keep playing|going", "continue"]),
         (pause, ["pause|stop it|song|music|playing?", "hold on"]),
         (startOver, ["start over", "play|take? it|song? from top|start|beginning", "play it|song? again"]),
@@ -77,12 +87,31 @@ public enum Phrases {
         (quieter, ["make|turn|bring? TRACK SOME quieter|softer|down SOME", "turn|bring down TRACK SOME", "SOME less TRACK"]),
     ]
 
+    /// The ways to say that somebody is about to do something.
+    private static func openings(_ phrases: [String]) -> [String] {
+        ["let|have me|us", "i'll|i'd|i", "i want|wanna to?", "i'd like to", "can i", "listen to me|this", "hear me", ""].flatMap { opening in phrases.map { "\(opening) \($0)" } }
+    }
+
     private static let patterns = phrases.flatMap { meaning, phrases in
         phrases.map { (pattern: $0.split(separator: " ").map(String.init), meaning: meaning) }
     }
 
     private static let neverMind: Meaning = { _, _ in .neverMind }
     private static let hum: Meaning = { match, _ in .hum(track: match.track?.name) }
+    private static let sing: Meaning = { _, _ in .sing(track: nil, isAnother: false) }
+    private static let anotherVoice: Meaning = { _, _ in .sing(track: nil, isAnother: true) }
+    /// The notes of an instrument can be sung too, but that is humming.
+    private static let singTrack: Meaning = { match, _ in match.track.flatMap { $0.vocal == nil ? nil : .sing(track: $0.name, isAnother: false) } }
+
+    /// Without a name it is the only voice there is, or the one that was changed last.
+    private static let changeVoice: Meaning = { match, session in
+        guard let voice = match.voice else { return nil }
+        let singers = Lane.allCases.compactMap { lane in session.song.tracks[lane].flatMap { $0.vocal == nil ? nil : (lane, $0) } }
+        let last = session.steps.last(where: \.isOn)?.changes.last?.lane
+        guard let track = match.track ?? singers.first(where: { $0.0 == last })?.1 ?? (singers.count == 1 ? singers[0].1 : nil), track.vocal != nil else { return nil }
+        return .use(tool: "vocals_set", ["track": .text(track.name), "voice": .text(voice.rawValue)])
+    }
+
     private static let play = playback("play"), pause = playback("pause"), startOver = playback("start_over")
 
     private static func playback(_ action: String) -> Meaning {
@@ -181,6 +210,12 @@ public enum Phrases {
                 match.number = number
                 if let found = Self.match(words.dropFirst(), rest, in: song, so: match) { return found }
             }
+        case "VOICE":
+            for (name, voice) in voices where words.starts(with: name) {
+                var match = far
+                match.voice = voice
+                if let found = Self.match(words.dropFirst(name.count), rest, in: song, so: match) { return found }
+            }
         case "SOME":
             for (amount, size) in amounts where words.starts(with: amount) {
                 var match = far
@@ -199,6 +234,11 @@ public enum Phrases {
         ("a lot", .large), ("much", .large), ("way", .large),
     ].map { ($0.split(separator: " ").map(String.init), $1) }
 
+    private static let voices: [([String], Voice)] = [
+        ("natural normal original raw", .natural), ("tuned autotuned autotune auto-tuned auto-tune", .tuned), ("helium chipmunk squeaky tiny", .helium), ("deep low giant monster", .deep), ("high small child", .high),
+        ("choir crowd", .choir), ("harmony harmonies", .harmony), ("robot robotic vocoder", .robot), ("whisper whispering whispered", .whisper),
+    ].flatMap { names, voice in names.split(separator: " ").map { ([String($0)], voice) } } + [(["auto", "tuned"], .tuned), (["auto", "tune"], .tuned)]
+
     /// Puts the words right that sound like something else, and hardly ever mean that in a studio.
     static func corrected(_ sentence: String) -> String {
         let known = ["base": "bass", "bases": "bass", "baseline": "bass line", "cords": "chords", "cord": "chord"]
@@ -211,8 +251,8 @@ public enum Phrases {
 
     /// Words worth listening for: the names of the tracks, and what people say in a studio and nowhere else.
     public static func expected(in song: Song) -> [String] {
-        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector"]
-        return words + Instrument.allCases.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
+        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector", "vocals", "vocoder", "auto-tune", "choir", "harmony"]
+        return words + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
     }
 
     /// Nobody ends a sentence on its last word. “On”, “in” and “more” are not among these, because people do end on them.
@@ -278,6 +318,7 @@ public enum Phrases {
         case .polySynth, .superSaw: ["synth"]
         case .warmPad: ["pad"]
         case .glassPluck: ["pluck"]
+        case .vocals: ["voice", "singing", "singer", "my voice", "my vocals", "my singing", "me"]
         default: [String]()
         }
         return [instrument.name] + kind + (lane == .arpeggiator ? ["arp", "arpeggio"] : [])
