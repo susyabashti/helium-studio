@@ -99,10 +99,6 @@ void main(){
   o=vec4(c,1.);
 }`;
 
-  // Colours go round the circle of fifths, so notes that belong together sit next to each other.
-  const FIFTHS = [[1, .13, .09], [1, .05, .36], [.46, .06, 1], [.045, .15, 1], [.0, .42, 1], [.0, .72, .56], [.05, .80, .20], [.40, .80, .04], [.88, .70, .02], [1, .62, .03], [1, .50, .04], [1, .40, .045]];
-  const hue = m => FIFTHS[(m * 7) % 12];
-
   // Where the cells of a chord settle, in cell radii. `half` is the first division, `at` the second.
   const R = 1.32, PLANS = {
     one: { at: [[0, 0]], half: [[0, 0]], of: [0], size: 1.45 },
@@ -129,7 +125,7 @@ void main(){
 
   function stage(canvas) {
     const g = H.gpu.open(canvas); if (!g) return null; const { gl } = g;
-    const { hear, harmony, land, springs, stroke, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
+    const { hear, harmony, land, springs, stroke, hue, clamp, mix, smooth } = H.ear, { BEATS } = H.song, TAU = Math.PI * 2;
     const P = { field: g.program(H.gpu.QUAD, FIELD), glass: g.program(H.gpu.QUAD, GLASS) };
     const calm = matchMedia('(prefers-reduced-motion: reduce)'), ease = springs(() => calm.matches), path = g.texture(H.stage.PATH, 2, { wrapS: gl.REPEAT }), field = g.target(FW, FH), taps = [];
     let W = 0, Hh = 0, scene, bloom, time = 0, key = '', tune = null, turned = [], pose = null, voices = [], coming = [];
@@ -137,7 +133,7 @@ void main(){
       w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); if (w === W && h === Hh) return;
       if (scene) [scene, bloom].forEach(t => t.free()); W = canvas.width = w; Hh = canvas.height = h; scene = g.target(w, h); bloom = g.chain(w, h);
     }
-    const shape = st => { const tall = st.cw < st.ch * .9; return { unit: tall ? Math.min(st.cw * .205, st.ch * .125) : Math.min(st.ch * .165, st.cw * .132), listen: st.ch * Math.min(.36, .43 * st.cw / st.ch), x: st.cw / 2, y: st.ch * (st.cw < st.ch ? .45 : .47), tall }; };
+    const shape = st => { const tall = st.cw < st.ch * .9; return { unit: tall ? Math.min(st.cw * .205, st.ch * .106) : Math.min(st.ch * .165, st.cw * .132), listen: st.ch * Math.min(.36, .43 * st.cw / st.ch), x: st.cw / 2, y: st.ch * (st.cw < st.ch ? .45 : .47), tall }; };
     const pack = (n, list) => { const o = new Float32Array(n * 4); list.slice(0, n).forEach((v, i) => o.set(v, i * 4)); return o; };
 
     // Which notes the cells are. A note that was in the last chord keeps its cell, and so its colour.

@@ -7,10 +7,10 @@
 header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
 #looks { grid-column: 2; transition: opacity .4s; }
 #looks, #views { display: flex; height: 36px; border-radius: 18px; padding: 3px; }
-#looks button, #views button { position: relative; height: 30px; padding: 0 16px; border-radius: 15px; font-size: 13px; font-weight: 500; color: var(--dim); transition: color .3s, background .3s; }
+#looks button, #views button { position: relative; flex: none; height: 30px; padding: 0 12px; border-radius: 15px; font-size: 13px; font-weight: 500; color: var(--dim); transition: color .3s, background .3s; }
 #looks button::after, #views button::after { content: ""; position: absolute; inset: -7px 0; }
 #looks button[aria-pressed=true], #views button[aria-pressed=true] { color: var(--ink); background: rgba(255, 255, 255, .17); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .35), 0 1px 4px rgba(0, 0, 0, .25); }
-#views { grid-column: auto; } #views button { padding: 0 12px; }
+#views { grid-column: auto; }
 
 #about { position: absolute; left: 50%; bottom: calc(max(28px, env(safe-area-inset-bottom)) + 74px); translate: -50% 6px; width: max-content; max-width: min(520px, calc(100vw - 40px)); text-align: center; text-wrap: balance; font-size: 15px; line-height: 1.4; color: rgba(235, 235, 245, .82); text-shadow: 0 0 16px #000, 0 0 5px #000; opacity: 0; filter: blur(8px); pointer-events: none; transition: opacity .5s, filter .5s, translate .7s var(--ease); }
 #about.in { opacity: 1; filter: none; translate: -50% 0; transition-delay: .25s; }
@@ -18,7 +18,8 @@ header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
 .quiet #about, [data-phase=listen] #about, [data-view=studio] #about, #app:has(#tip:not([hidden])) #about { opacity: 0; }
 
 #agent span { white-space: nowrap; }
-@media (max-width: 1100px) { #name { display: none; } }
-@media (max-width: 1000px) { #agent { width: 36px; padding: 0 !important; } #agent span { display: none; } }
-@media (max-width: 760px) { #lights { display: none; } header { padding: 0 12px; grid-template-columns: auto minmax(0, 1fr); } #looks { grid-column: 1; } #right { grid-column: 2; } #looks button, #views button { padding: 0 10px; } }
-@media (max-width: 560px) { #views { position: absolute; top: 60px; left: 12px; } #looks button, #views button { padding: 0 13px; } }
+@media (max-width: 1260px) { #agent { width: 36px; padding: 0 !important; } #agent span { display: none; } }
+@media (max-width: 1100px) { #name { display: none; } header { grid-template-columns: auto auto minmax(0, 1fr); } }
+/* Too narrow for one row: the looks get their own, under the views. */
+@media (max-width: 860px) { #lights { display: none; } header { padding: 0 12px; grid-template-columns: minmax(0, 1fr); } #right { grid-column: 1; justify-self: stretch; } #views { margin-right: auto; } #looks { position: absolute; grid-area: auto; top: 60px; left: 12px; } }
+@media (max-width: 440px) { #looks { left: 8px; } #looks button { padding: 0 8.5px; font-size: 12.5px; letter-spacing: -.01em; } }

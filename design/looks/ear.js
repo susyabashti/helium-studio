@@ -48,6 +48,10 @@
   // From 0 to 1 the way a thing with weight arrives: quick, a little too far, and back. Worked out from the clock, so it always lands on the beat.
   const land = (x, speed = 8, damp = .6) => { if (x <= 0) return 0; const w = speed * Math.sqrt(1 - damp * damp), k = damp * speed; return 1 - Math.exp(-k * x) * (Math.cos(w * x) + k / w * Math.sin(w * x)); };
 
+  // A colour for every note. They go round the circle of fifths, so notes that belong together sit next to each other.
+  const FIFTHS = [[1, .13, .09], [1, .05, .36], [.46, .06, 1], [.045, .15, 1], [.0, .42, 1], [.0, .72, .56], [.05, .80, .20], [.40, .80, .04], [.88, .70, .02], [1, .62, .03], [1, .50, .04], [1, .40, .045]];
+  const hue = m => FIFTHS[(m * 7) % 12];
+
   // Springs for everything that should move like a thing with weight.
   function springs(still) {
     const all = {};
@@ -68,5 +72,5 @@
     return line;
   }
 
-  H.ear = { hear, harmony, chords, land, stroke, springs, swell, clamp, mix, smooth };
+  H.ear = { hear, harmony, chords, land, hue, stroke, springs, swell, clamp, mix, smooth };
 })(window.Helium = window.Helium || {});
