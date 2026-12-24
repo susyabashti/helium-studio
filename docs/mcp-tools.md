@@ -44,15 +44,17 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `playback_set` | `action`: `play`, `pause` or `start_over` | Plays or pauses the song, or plays the session again from its first step |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
 | `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
+| `hum_get` | optional `listen`, `track`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
 
-These come with later steps of the [build order](stack.md#build-order):
+This one comes with a later step of the [build order](stack.md#build-order):
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `hum_get` | `feel`: `tight`, `natural` or `loose` | Returns the last hummed line as notes |
 | `stage_set` | optional `view`, `brightness`, `motion` | Changes the view, the look or the projector |
 
 `voice_next` is for agents that run somewhere else. While one of them waits in it, what you say goes there instead of to the agent that Helium started. It returns within a minute even if nobody has spoken, because [Codex stops waiting for a tool after 60 seconds](https://learn.chatgpt.com/docs/extend/mcp.md?surface=cli), and the agent then calls it again. The agent that Helium starts doesn't get this tool, because it is handed every sentence.
+
+`hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
 
 ## Notes
 

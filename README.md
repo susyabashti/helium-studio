@@ -6,7 +6,7 @@ Any AI agent that supports MCP can play it, including the Claude app, Claude Cod
 
 ## Where it stands
 
-The first three steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, and your voice. Hold Space, ask for a beat, and it appears on the ring on the next bar. Humming is the next step in the [build order](docs/stack.md).
+The first four steps are here: a Mac app with the ring and the sound, the tools that let an agent play it, your voice, and humming. Hold Space, ask for a beat, and it appears on the ring on the next bar. Hum over it, and your melody joins in. The timeline is the next step in the [build order](docs/stack.md).
 
 - [Design](docs/design.md): how the studio looks and behaves, and why
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
@@ -33,6 +33,12 @@ Your voice is turned into words on your Mac. The words go to your agent with a s
 
 Short commands work at once and without an agent: "mute the drums", "only the bass", "a bit faster", "more piano", "undo", "stop".
 
+## Hum a melody
+
+Click the waveform next to the microphone, press ⇧⌘H, or say "let me hum a melody". Helium counts you in and listens for one time round the loop, which is four bars. Your voice appears on the ring as a white line. When the loop comes round again, the line settles onto the notes, and the lead plays them.
+
+To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
+
 ## Play it from another agent
 
 Choose **Agent > Choose an Agent > Use another agent** and pick yours: Claude and Cursor are added with a click, and agents in Terminal with a line to paste. Then ask for music there. Every change starts on the next bar. To talk to that agent through Helium, ask it to listen to you. It then waits for what you say while you hold Space.
@@ -45,6 +51,7 @@ Your songs are kept in `~/Library/Application Support/Helium Studio/Songs` as yo
 | --- | --- |
 | Space | Play or pause |
 | Hold Space | Talk. Or click the microphone, or press ⌘T, and talk until you are done |
+| ⇧⌘H | Hum a melody. Space keeps what you have so far |
 | Esc | Never mind |
 | ⇧⌘T | Type instead of talking |
 | ⌘→ | Bring in all the tracks on the next bar |
@@ -63,11 +70,11 @@ The app itself is small. The song, the sound, the 3D stage and the tools live in
 
 To try a second copy with songs of its own, start the app with the environment variable `HELIUM_HOME` set to an empty folder. A helper started with the same variable talks to that copy.
 
-To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you.
+To see how smoothly the stage runs, start the app and then `log stream --level debug --predicate 'subsystem == "HeliumStudio"'`. The app starts playing by itself with `--args -playOnLaunch YES`. With `-microphone <recording> -talkOnLaunch YES` it listens to a recording instead of you, and with `-humOnLaunch YES` it takes the recording for a hum.
 
 ## Try the design preview
 
-The preview is a web page only so that it was quick to review. It shows more than the app does so far: humming, the timeline and the projector.
+The preview is a web page only so that it was quick to review. It shows more than the app does so far: the timeline and the projector.
 
 ```sh
 cd design/prototype

@@ -1,10 +1,10 @@
 # Technology stack
 
-Status: approved on 24 December 2026, with the recommended answers below. The first three steps of the build order are done.
+Status: approved on 24 December 2026, with the recommended answers below. The first four steps of the build order are done.
 
 Helium Studio should be a Swift app for Apple silicon Macs, with its own Metal 4 renderer for the 3D stage and its own real-time sound engine. No part of it is a web view. Any agent plays it through a built-in MCP server, and Helium can also start the agent for you, so you only have to speak.
 
-macOS already has on-device speech recognition, echo cancellation, glass controls and HDR output, so Helium uses Apple's versions of those. That leaves two outside pieces: the official MCP library for Swift and a small open pitch model for humming.
+macOS already has on-device speech recognition, echo cancellation, glass controls and HDR output, so Helium uses Apple's versions of those. That leaves one outside piece: the official MCP library for Swift.
 
 ## Decisions
 
@@ -25,7 +25,7 @@ GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16
 | 3D stage | Our own renderer on Metal 4 | It controls every pixel of the glass, light and black water, and [works on every Mac since the M1](https://developer.apple.com/videos/play/wwdc2025/205/?time=1046) | SceneKit, which [Apple has deprecated](https://developer.apple.com/videos/play/wwdc2025/288?time=303). RealityKit and game engines give less control over light and timing |
 | Sound | Our own instruments and effects in C++, running inside Apple's AVAudioEngine | Sound never waits for the interface, and Audio Unit plug-ins can be added later | JUCE, which brings its own interface toolkit and [paid tiers above $20,000 a year](https://forum.juce.com/t/juce-8-is-available-now/61809) |
 | Speech | Apple's SpeechAnalyzer, with its model for dictation | Audio stays on the Mac. It can be told which words to expect, such as "hi-hat" and "arpeggiator" | Whisper and cloud speech. Apple's other model, which showed words half as often in our test and lost more of them to music |
-| Humming | The SwiftF0 pitch model, run with Core ML | Tiny and open: [14,386 parameters, MIT licence](https://pypi.org/project/swift-f0/). Its published version ran [about 42 times faster than CREPE](https://arxiv.org/html/2508.18440v1) without a GPU | CREPE and cloud services |
+| Humming | Our own pitch finder, the YIN method from the design preview | Nothing to download or convert. In our test with 96 made-up melodies in four kinds of voice, it read all the notes with music 16 decibels quieter than the voice, and about 98% at 10 decibels, where it also wrote notes that nobody sang | The [SwiftF0 pitch model](https://pypi.org/project/swift-f0/), which was the first choice and is kept for the case that real voices turn out harder. CREPE and cloud services |
 | Hearing you over the music | The music steps back while you talk: 13 decibels quieter, and without its highs | In our test with recorded voices, music that was 10 decibels quieter than the voice changed no words | Requiring headphones. Apple's voice processing, which [takes the Mac's own sound out of the microphone](https://developer.apple.com/videos/play/wwdc2019/510/), is kept for loud rooms |
 | Tools for agents | MCP, with the [official Swift library 1.0](https://blog.modelcontextprotocol.io/posts/swift-sdk-tier-1/) | Supports the current MCP version over local and HTTP connections | Writing the protocol by hand |
 | Starting an agent | Agent Client Protocol (ACP) | One connection that [60 agents](https://agentclientprotocol.com/get-started/agents) support, including Codex, Gemini CLI, Cursor and Claude | A separate integration for each agent |
@@ -76,7 +76,7 @@ Measured so far on an M3 Max with its 120 Hz screen, in a 1280 × 800 window.
 | Apple's echo cancellation takes over the speakers as well as the microphone, and [can't be switched on while sound is running](https://developer.apple.com/videos/play/wwdc2019/510/). It may dull the music. | Give the microphone its own path, and lower the music while Space is held. |
 | Agents differ in how well they support ACP. Cursor [ignored the tools an app handed it](https://forum.cursor.com/t/acp-agent-silently-ignores-mcpservers-in-session-new/153623) until users reported it working in April. | Test each agent before listing it in the app, and keep the one-line way of adding Helium by hand. |
 | The next version of ACP is [still a draft](https://classicdba.com/generative-ai/agent-client-protocol-in-october-2026-what-acp-stabilized-what-v2-draft-adds-and-how-it-differs-from-mcp). | Build on version 1 and keep it in one small part of the app. |
-| The pitch model has to be converted to run on Core ML, which could cost accuracy. | Fall back to the simpler method in the design preview, which read all 162 test tones correctly. |
+| Real voices are less steady than the made-up ones that humming was tested with. | Every hum is kept with its song, so a better method can read it again. The SwiftF0 pitch model is the next one to try. |
 
 ## Build order
 
