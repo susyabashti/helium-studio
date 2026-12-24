@@ -92,7 +92,7 @@ private struct Musicians: View {
             Spacer()
             ZStack(alignment: .trailing) {
                 // Every row is as high as one with a button, or the panel would shrink when somebody is chosen.
-                RowButton(title: "") {}.hidden()
+                RowButton(title: "Choose") {}.hidden()
                 switch readiness {
                 case .working: ProgressView().controlSize(.small)
                 case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ready")
