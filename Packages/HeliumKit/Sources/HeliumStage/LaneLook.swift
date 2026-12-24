@@ -58,6 +58,9 @@ struct NoteLook {
 }
 
 extension Lane {
+    /// The colour of its light: red, green and blue in linear Display P3.
+    public var light: SIMD3<Float> { look.color }
+
     var look: LaneLook { Self.looks[rawValue] }
 
     private static let looks = [

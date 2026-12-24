@@ -59,6 +59,18 @@ public enum Change: Hashable, Codable, Sendable {
         }
     }
 
+    /// The other change makes no difference once this one is made after it.
+    public func isLike(_ other: Change) -> Bool {
+        switch (self, other) {
+        case (.level(let a, _), .level(let b, _)), (.pan(let a, _), .pan(let b, _)), (.mute(let a, _), .mute(let b, _)),
+             (.instrument(let a, _), .instrument(let b, _)), (.timbre(let a, _), .timbre(let b, _)): a == b
+        case (.effect(let a, let x, _), .effect(let b, let y, _)): a == b && x == y
+        case (.write(let a, _, let from, let to), .write(let b, _, let first, let end)): a == b && first <= from && to <= end
+        case (.tempo, .tempo), (.chords, .chords): true
+        default: false
+        }
+    }
+
     // What the parts are called in a song file.
     private enum AddCodingKeys: String, CodingKey { case _0 = "lane", _1 = "track" }
     private enum RemoveCodingKeys: String, CodingKey { case _0 = "lane" }

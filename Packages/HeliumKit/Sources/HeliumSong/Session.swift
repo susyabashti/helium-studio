@@ -24,11 +24,20 @@ public struct Session: Hashable, Codable, Sendable {
         return song
     }
 
+    /// The new step gets the next number. `highest` is one that was used before, by a step that is gone.
     @discardableResult
-    public mutating func add(said: String? = nil, did: String, _ changes: [Change]) -> Step {
-        let step = Step(id: (steps.last?.id ?? 0) + 1, said: said, did: did, changes: changes)
+    public mutating func add(said: String? = nil, did: String, _ changes: [Change], after highest: Step.ID = 0) -> Step {
+        let step = Step(id: max(steps.last?.id ?? 0, highest) + 1, said: said, did: did, changes: changes)
         steps.append(step)
         return step
+    }
+
+    /// Goes on with the last step instead of adding another one. The change takes the place of one like it.
+    public mutating func extendLast(did: String, _ change: Change) {
+        guard let last = steps.indices.last else { return }
+        steps[last].did = did
+        steps[last].changes.removeAll { $0.isLike(change) }
+        steps[last].changes.append(change)
     }
 
     /// Leaves a step out of the song, or puts it back. The steps after it stay as they are.

@@ -6,7 +6,7 @@ public protocol Desk: AnyObject {
     var session: Session { get }
     /// Where the song is now.
     var moment: Moment { get }
-    /// Tracks the person silenced with the keyboard. That is about what they want to hear, and not part of the song.
+    /// Tracks the person silenced by hand. That is about what they want to hear, and not part of the song.
     var silenced: Set<Lane> { get }
 
     /// Adds a step to the session, and plays the result from the next bar on. Starts a song that never played.
@@ -19,6 +19,10 @@ public protocol Desk: AnyObject {
     func play()
     func pause()
     func startOver()
+    /// Shows the ring.
+    func showStage()
+    /// Shows the timeline, with one track open to see its notes, or none.
+    func showStudio(opening lane: Lane?)
 }
 
 extension Desk {

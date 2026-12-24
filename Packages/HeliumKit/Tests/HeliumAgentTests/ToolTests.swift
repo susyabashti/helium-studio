@@ -17,6 +17,10 @@ final class TestDesk: Desk {
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
     func startOver() { moment.beat = 0 }
+    /// What the person sees. Nil is the ring.
+    var shown: Set<Lane>?
+    func showStage() { shown = nil }
+    func showStudio(opening lane: Lane?) { shown = lane.map { [$0] } ?? [] }
 
     @discardableResult
     func call(_ tool: String, _ arguments: String = "{}") -> ToolAnswer { Tools.run(ToolCall(tool: tool, arguments: arguments), on: self) }
@@ -36,6 +40,17 @@ struct ToolTests {
         let steps = desk.session.steps, answer = desk.call(tool, arguments)
         #expect(answer.isError && answer.text.contains(words), "\(answer.text)", sourceLocation: location)
         #expect(desk.session.steps == steps, "A refused call changes nothing", sourceLocation: location)
+    }
+
+    @Test func theViewIsNotPartOfTheSong() {
+        _ = succeed("track_add", #"{"name":"Bass","instrument":"analog bass","notes":[{"pitches":["D2"],"beats":[0]}]}"#)
+        #expect(succeed("stage_set", #"{"view":"studio","track":"bass"}"#) == "They see the timeline now, with Bass open.")
+        #expect(desk.shown == [.bass] && desk.session.steps.count == 1)
+        #expect(succeed("stage_set", #"{"view":"studio"}"#) == "They see the timeline now.")
+        #expect(desk.shown == [])
+        #expect(succeed("stage_set", #"{"view":"stage"}"#) == "They see the ring now." && desk.shown == nil)
+        refuse("stage_set", #"{"view":"projector"}"#, "stage or studio")
+        refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
     }
 
     @Test func aSongIsBuiltFromNothing() throws {

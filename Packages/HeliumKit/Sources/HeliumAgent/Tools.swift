@@ -129,6 +129,14 @@ public enum Tools {
             schema: object([("action", #"{"type":"string","enum":["play","pause","start_over"],"description":"start_over plays the session from its first step, adding one step each time round the loop."}"#)], required: ["action"])
         ),
         Tool(
+            name: "stage_set", title: "Show the stage or the studio",
+            about: "Chooses what the person sees. The stage is the song as a ring of light. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. Use it when they ask to see something, and leave the view alone otherwise. It changes nothing in the song.",
+            schema: object([
+                ("view", #"{"type":"string","enum":["stage","studio"]}"#),
+                ("track", #"{"type":"string","description":"The name of a track to open in the studio, so that they can read and edit its notes. Without it, no track is open."}"#),
+            ], required: ["view"])
+        ),
+        Tool(
             name: "undo", title: "Undo a step",
             about: "Leaves a step out of the song, or puts it back. The steps after it stay. Without a step it undoes the last one. When someone says \"undo the piano\", they usually mean the step that added it.",
             schema: object([

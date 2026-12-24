@@ -1,9 +1,12 @@
 import AppKit
+import HeliumSong
+import HeliumStage
 
-/// Tap Space to play or pause, hold it to talk.
-final class SpaceKey {
+/// The keys that need no ⌘: tap Space to play or pause, hold it to talk, and what the open track does with the others.
+final class Keys {
     private let studio: Studio
     private let conversation: Conversation
+    private let editor: NoteEditor
     private var monitor: Any?
     private var observer: (any NSObjectProtocol)?
     /// Space is down. After a moment that means talking.
@@ -14,9 +17,10 @@ final class SpaceKey {
     /// Somebody who holds it no longer than this and says nothing only tapped slowly.
     private static let slowTap = Duration.milliseconds(350)
 
-    init(studio: Studio, conversation: Conversation) {
+    init(studio: Studio, conversation: Conversation, editor: NoteEditor) {
         self.studio = studio
         self.conversation = conversation
+        self.editor = editor
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
             return self.handles(event) ? nil : event
@@ -44,12 +48,44 @@ final class SpaceKey {
             } else if conversation.isWorking || conversation.humming.isOn {
                 conversation.stopWorking()
             } else {
-                return false
+                return stepOut()
             }
             return true
+        case (.keyDown, _) where isOnStage(event):
+            return edits(event)
         default:
             return false
         }
+    }
+
+    /// From a drag to the notes, from the notes to the track, and from the track to the timeline.
+    private func stepOut() -> Bool {
+        guard studio.view == .timeline, editor.lane != nil else { return false }
+        if editor.isDragging { editor.cancel() } else if !editor.selection.isEmpty { editor.select([]) } else { editor.open(nil) }
+        return true
+    }
+
+    private func edits(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift]), isFar = modifiers == .shift
+        if modifiers.isEmpty, let key = event.charactersIgnoringModifiers, let view: StageInput.View = ["1": .ring, "2": .timeline][key] {
+            studio.view = view
+            return true
+        }
+        guard studio.view == .timeline, let rows = editor.rows, editor.lane != nil else { return false }
+        if modifiers == .command, event.charactersIgnoringModifiers == "a" {
+            editor.selectAll()
+            return true
+        }
+        guard modifiers.isEmpty || isFar, !editor.selection.isEmpty else { return false }
+        switch event.keyCode {
+        case 51, 117: editor.remove(editor.selection)
+        case 123: editor.nudge(beats: isFar ? -Song.beatsPerBar : -NoteEditor.grid, rows: 0)
+        case 124: editor.nudge(beats: isFar ? Song.beatsPerBar : NoteEditor.grid, rows: 0)
+        case 125: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? -12 : -1)
+        case 126: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? 12 : 1)
+        default: return false
+        }
+        return true
     }
 
     /// Not while somebody types, and not behind a panel.

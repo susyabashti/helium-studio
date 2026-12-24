@@ -8,14 +8,34 @@ import Observation
 /// The one song that is open, and where it is.
 @MainActor @Observable
 final class Studio: Desk {
-    private(set) var session = DiscoSession.session
+    private(set) var session = DiscoSession.session { didSet { song = session.song } }
+    /// What the session comes to.
+    private(set) var song = DiscoSession.session.song
     private(set) var isPlaying = false
     /// Every step is here, or on its way.
-    private(set) var isComplete = false
+    private(set) var isComplete = false { didSet { if isComplete, !waiting.isEmpty { waiting = [] } } }
+    /// The steps that come later, while the session is told from the start.
+    private(set) var waiting: [Step.ID] = []
     /// The last thing that changed, in a few words.
     private(set) var caption = ""
     /// What the stage should show.
     private(set) var stage = StageInput()
+    var view: StageInput.View {
+        get { stage.view }
+        set { stage.view = newValue }
+    }
+    /// Opens a track in the timeline, or closes the one that is open.
+    @ObservationIgnored var open: (Lane?) -> Void = { _ in }
+
+    func showStage() { view = .ring }
+
+    func showStudio(opening lane: Lane?) {
+        view = .timeline
+        open(lane)
+    }
+
+    /// The lanes that have a track right now. While the demo tells its story, that isn't all of them.
+    private(set) var here: Set<Lane> = []
 
     /// Remembered between launches. The picture carries on without sound.
     var isSoundOn = !UserDefaults.standard.bool(forKey: "isSoundOff") {
@@ -43,12 +63,13 @@ final class Studio: Desk {
     init() {
         clock = sound.clock
         sound.setVolume(isSoundOn ? 1 : 0)
-        if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.folder.appending(path: last)) {
-            show(session, from: songbook.folder.appending(path: last))
+        if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.locate(last)) {
+            show(session, from: songbook.locate(last))
         } else {
             show(DiscoSession.session, from: nil)
         }
         if UserDefaults.standard.bool(forKey: "playOnLaunch") { startOver() }
+        if UserDefaults.standard.string(forKey: "viewOnLaunch") == "studio" { view = .timeline }
     }
 
     // MARK: - Playing
@@ -69,20 +90,28 @@ final class Studio: Desk {
         } else if file == nil {
             startOver()                                                       // the demo tells its story
         } else {
-            var whole = Arrangement(tempo: session.song.tempo)
-            whole.change(to: session.song, at: 0)
-            start(whole, captions: session.song.tracks.isEmpty ? [(Self.countIn, "\(Self.howToTalk) ask for a beat")] : [])
+            var whole = Arrangement(tempo: song.tempo)
+            whole.change(to: song, at: 0)
+            start(whole, captions: song.tracks.isEmpty ? [(Self.countIn, "\(Self.howToTalk) ask for a beat")] : [])
         }
     }
 
     /// Plays the session from the top: the steps land one after another, once round the loop each.
     func startOver() {
         let steps = session.steps.filter(\.isOn)
+        waiting = steps.map(\.id)
         start(
             Arrangement(session, from: 0, spacing: Song.beats),
             captions: steps.enumerated().map { (Double($0) * Song.beats, $1.did) } + [(Double(steps.count) * Song.beats, "\(Self.howToTalk) say what to change")],
             isComplete: steps.count < 2
         )
+    }
+
+    /// Moves the needle to a beat of the loop. The loop goes round and round, so that is always just ahead.
+    func jump(to beat: Double) {
+        guard hasStarted else { return }
+        let loop = (clock.now.beat / Song.beats).rounded(.down) * Song.beats
+        sound.seek(to: max(loop, 0) + beat)
     }
 
     /// Brings in everything that is still missing on the next bar.
@@ -129,9 +158,17 @@ final class Studio: Desk {
         await sound.pause().value
     }
 
-    private func apply() {
+    private func apply() { put(arrangement) }
+
+    private func put(_ arrangement: Arrangement) {
         sound.setArrangement(arrangement)
         stage.arrangement = arrangement
+        lookAround()
+    }
+
+    private func lookAround() {
+        let lanes = Set(hasStarted ? stage.arrangement.tracks(at: clock.now.beat).keys : song.tracks.keys)
+        if here != lanes { here = lanes }
     }
 
     /// Keeps the caption in step with the song.
@@ -153,7 +190,9 @@ final class Studio: Desk {
         }
         let beat = clock.now.beat, text = captions.last { $0.beat <= beat }?.text ?? session.title
         if caption != text { caption = text }
+        if let next = waiting.first, beat >= Double(session.steps.count { $0.isOn && $0.id < next }) * Song.beats { waiting.removeFirst() }
         if !isComplete, !arrangement.parts.contains(where: { $0.from > beat }) { isComplete = true }
+        lookAround()
     }
 
     // MARK: - Changing the song
@@ -162,15 +201,24 @@ final class Studio: Desk {
     var saying: String?
 
     func add(did: String, _ changes: [Change]) -> Step {
-        let step = session.add(said: saying, did: did, changes)
+        remember(did)
+        let step = addStep(did, changes)
         songChanged(did)
+        return step
+    }
+
+    private func addStep(_ did: String, _ changes: [Change]) -> Step {
+        let step = session.add(said: saying, did: did, changes, after: highestStep)
+        highestStep = step.id
         return step
     }
 
     func setStep(_ id: Step.ID, isOn: Bool) {
         guard let step = session.steps.first(where: { $0.id == id }) else { return }
+        let did = isOn ? step.did : "Without “\(step.did)”"
+        remember(did)
         session.setStep(id, isOn: isOn)
-        songChanged(isOn ? step.did : "Without “\(step.did)”")
+        songChanged(did)
     }
 
     private func songChanged(_ did: String) {
@@ -189,9 +237,110 @@ final class Studio: Desk {
         landing = bar ?? Arrangement.nextBar(after: beat)
         arrangement.forget(before: beat - 2 * Song.beats)
         arrangement.change(to: heard, at: landing)
-        captions = Array(captions.filter { $0.beat < landing }.suffix(4)) + [(landing, did), (landing + Song.beats, session.title)]
         isComplete = true
-        if !isPlaying { caption = did }
+        tell(did, from: landing, for: Song.beats)
+        apply()
+    }
+
+    private func tell(_ text: String, from beat: Double, for beats: Double) {
+        let later = isComplete ? [(beat + beats, session.title)] : captions.filter { $0.beat > beat }
+        captions = captions.filter { $0.beat < beat }.suffix(4) + [(beat, text)] + later
+        if !isPlaying { caption = text }
+    }
+
+    // MARK: - Changing it by hand
+
+    /// The last step, for as long as the same track is changed by hand. More of the same goes into that step.
+    private var byHand: (step: Step.ID, before: Track)?
+
+    /// Shows and plays a change to a track while it is still being made.
+    func rehearse(_ change: Change) {
+        guard let lane = change.lane else { return }
+        var song = song
+        song.apply(change)
+        put(arrangement(with: song.tracks[lane], on: lane))
+    }
+
+    /// Back to the song as it is.
+    func stopRehearsing() { apply() }
+
+    /// Changes a track by hand. It is heard at once, because the hand is on the beat already.
+    func edit(_ change: Change) {
+        guard let lane = change.lane, let track = song.tracks[lane] else { return }
+        let last = session.steps.last, isMore = last?.isOn == true && last?.id == byHand?.step && last?.changes.allSatisfy { $0.isLike(change) } == true
+        let before = isMore ? byHand?.before ?? track : track
+        let did = switch change {
+        case .level(_, let level): "\(track.name) \(level < before.mix.level ? "quieter" : "louder")"
+        case .mute(_, let isMuted): "\(track.name) \(isMuted ? "muted" : "is back")"
+        default: "\(track.name), edited by hand"
+        }
+        remember(did)
+        if isMore { session.extendLast(did: did, change) } else { byHand = (addStep(did, [change]).id, track) }
+        save()
+        arrangement = arrangement(with: self.song.tracks[lane], on: lane)
+        tell(did, from: clock.now.beat, for: Song.beats / 2)
+        apply()
+    }
+
+    private func arrangement(with track: Track?, on lane: Lane) -> Arrangement {
+        guard hasStarted else {
+            var song = song
+            song.tracks[lane] = track
+            return Arrangement(always: song)
+        }
+        var arrangement = arrangement
+        arrangement.change(lane, to: track, at: clock.now.beat, isEdit: true)
+        return arrangement
+    }
+
+    // MARK: - Undo
+
+    /// The session before a change, or after one that was undone.
+    private struct Memory {
+        var session: Session
+        /// What the change did.
+        var did: String
+    }
+
+    private var past: [Memory] = []
+    private var future: [Memory] = []
+    /// Numbers of steps are never used twice, because an agent may still remember what had them.
+    private var highestStep = 0
+
+    var undoable: String? { past.last?.did }
+    var redoable: String? { future.last?.did }
+
+    private func remember(_ did: String) {
+        past = past.suffix(199) + [Memory(session: session, did: did)]
+        future = []
+    }
+
+    func undo() {
+        guard let last = past.popLast() else { return }
+        future.append(Memory(session: session, did: last.did))
+        go(to: last.session, "Without “\(last.did)”")
+    }
+
+    func redo() {
+        guard let next = future.popLast() else { return }
+        past.append(Memory(session: session, did: next.did))
+        go(to: next.session, next.did)
+    }
+
+    /// Everything as it was in another session, at once.
+    private func go(to other: Session, _ text: String) {
+        let title = session.title
+        session = other
+        session.title = title
+        byHand = nil
+        save()
+        if hasStarted {
+            arrangement.change(to: heard, at: clock.now.beat, isEdit: true)
+            isComplete = true
+        } else {
+            arrangement = Arrangement(always: song)
+        }
+        tell(text, from: clock.now.beat, for: Song.beats / 2)
         apply()
     }
 
@@ -202,7 +351,7 @@ final class Studio: Desk {
 
     /// What plays: the song, or the song with room for somebody who hums.
     private var heard: Song {
-        var song = session.song
+        var song = song
         guard let room else { return song }
         song.tracks[room] = nil
         let hasBeat = song.tracks.values.contains { $0.instrument.isKit && !$0.mix.isMuted }
@@ -232,7 +381,7 @@ final class Studio: Desk {
 
     /// Has the song ready for the moment the humming ends, so that the melody carries on without a gap.
     func prepare(_ changes: [Change], at bar: Double) {
-        var song = session.song
+        var song = song
         for change in changes { song.apply(change) }
         arrangement.change(to: song, at: bar)
         apply()
@@ -242,8 +391,9 @@ final class Studio: Desk {
     func add(_ hum: Hum, did: String, _ changes: [Change], at bar: Double) -> Step {
         room = nil
         stepBack(false)
+        remember(did)
         session.hum = hum
-        let step = session.add(said: saying, did: did, changes)
+        let step = addStep(did, changes)
         save()
         land(did, at: bar)
         return step
@@ -254,16 +404,19 @@ final class Studio: Desk {
         stepBack(false)
         guard room != nil else { return }
         (room, stage.singer) = (nil, nil)
-        arrangement.change(to: session.song, at: Arrangement.nextBar(after: clock.now.beat))
+        arrangement.change(to: song, at: Arrangement.nextBar(after: clock.now.beat))
         apply()
     }
 
     // MARK: - Songs
 
     private let songbook = Songbook()
+    var folder: URL { songbook.folder }
     /// Where the song is kept. The demo has no file until somebody changes it.
     private(set) var file: URL?
     private(set) var songs: [URL] = []
+    /// Somebody is typing another name for the song.
+    var isRenaming = false
     /// Why the last change could not be written to disk.
     private(set) var saveFailure: String?
 
@@ -289,18 +442,46 @@ final class Studio: Desk {
         show(DiscoSession.session, from: nil)
     }
 
+    /// Gives the song another name, and its file as well.
+    func rename(to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != session.title else { return }
+        session.title = title
+        if let old = file {
+            let new = songbook.file(for: title, in: old.deletingLastPathComponent())
+            if (try? FileManager.default.moveItem(at: old, to: new)) != nil { keep(new) }
+        }
+        save()
+        tell(title, from: clock.now.beat, for: 0)
+    }
+
+    /// Writes the song to another file as well. Changes still go to the first one.
+    func saveCopy(to file: URL) {
+        do {
+            try songbook.save(session, to: file)
+        } catch {
+            caption = "The copy could not be saved"
+        }
+    }
+
+    private func keep(_ file: URL?) {
+        self.file = file
+        Self.settings.set(file.map(songbook.address(of:)), forKey: "song")
+    }
+
     /// Puts a song on the stage, turning in silence until it is played.
     private func show(_ session: Session, from file: URL?) {
         if isPlaying { pause() }
         self.session = session
-        self.file = file
-        Self.settings.set(file?.lastPathComponent, forKey: "song")
+        keep(file)
+        (past, future, byHand, highestStep) = ([], [], nil, 0)
         songs = songbook.songs
         hasStarted = false
-        isComplete = false
+        (isComplete, waiting) = (false, [])
         caption = file == nil ? "Play the session" : session.title
-        arrangement = Arrangement(always: session.song)
+        arrangement = Arrangement(always: song)
         stage.arrangement = arrangement
+        lookAround()
         stage.isIdle = true
         stage.take += 1
         (room, stage.singer) = (nil, nil)
@@ -314,21 +495,32 @@ final class Studio: Desk {
         } catch {
             saveFailure = error.localizedDescription
         }
-        if self.file != file {
-            self.file = file
-            Self.settings.set(file.lastPathComponent, forKey: "song")
-        }
+        if self.file != file { keep(file) }
         songs = songbook.songs
     }
 
     // MARK: - Tracks
 
+    /// The tracks nobody hears, because they were silenced or because another one plays alone.
     var silenced: Set<Lane> { stage.muted }
+    private var off: Set<Lane> = [] { didSet { listen() } }
+    private(set) var alone: Set<Lane> = [] { didSet { listen() } }
 
-    func isHeard(_ lane: Lane) -> Bool { !stage.muted.contains(lane) }
+    func isHeard(_ lane: Lane) -> Bool { !off.contains(lane) }
 
     func setHeard(_ isHeard: Bool, _ lane: Lane) {
-        if isHeard { stage.muted.remove(lane) } else { stage.muted.insert(lane) }
-        sound.setLevel(isHeard ? 1 : 0, of: lane)
+        if isHeard { off.remove(lane) } else { off.insert(lane) }
+    }
+
+    /// One or more tracks can play while the others are silent.
+    func setAlone(_ isAlone: Bool, _ lane: Lane) {
+        if isAlone { alone.insert(lane) } else { alone.remove(lane) }
+    }
+
+    func hearAll() { (off, alone) = ([], []) }
+
+    private func listen() {
+        stage.muted = alone.isEmpty ? off : Set(Lane.allCases).subtracting(alone)
+        for lane in Lane.allCases { sound.setLevel(stage.muted.contains(lane) ? 0 : 1, of: lane) }
     }
 }

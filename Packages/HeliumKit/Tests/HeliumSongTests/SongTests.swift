@@ -72,6 +72,36 @@ struct SessionTests {
         #expect(session.song.tracks[.bass]?.notes.count == 48)
     }
 
+    @Test func moreOfTheSameGoesIntoTheLastStep() {
+        var session = DiscoSession.session
+        let note = Note(beat: 1, length: 1, pitch: 40), count = session.steps.count
+        session.add(did: "Bass, edited by hand", [.level(.bass, -2)])
+        session.extendLast(did: "Bass, edited by hand", .write(.bass, [], from: 0, to: 16))
+        session.extendLast(did: "Bass, edited again", .write(.bass, [note], from: 0, to: 16))
+        #expect(session.steps.count == count + 1)
+        #expect(session.steps.last?.did == "Bass, edited again" && session.steps.last?.changes == [.level(.bass, -2), .write(.bass, [note], from: 0, to: 16)])
+        #expect(!Change.write(.bass, [], from: 0, to: 16).isLike(.write(.bass, [], from: 0, to: 4)) && !Change.level(.bass, 0).isLike(.level(.lead, 0)))
+    }
+
+    @Test func aNumberIsNeverUsedTwice() {
+        var session = Session(title: "Test")
+        #expect(session.add(did: "One", []).id == 1)
+        #expect(session.add(did: "After one that was undone", [], after: 5).id == 6)
+        #expect(session.add(did: "Next", []).id == 7)
+    }
+
+    @Test func aTrackCanChangeByItself() {
+        var arrangement = Arrangement(DiscoSession.session, from: 0, spacing: 16), bass = DiscoSession.session.song.tracks[.bass]!
+        bass.mix.level = -6
+        let others = arrangement.parts.filter { $0.lane != .bass }
+        arrangement.change(.bass, to: bass, at: 40.5, isEdit: true)
+        #expect(arrangement.parts.filter { $0.lane != .bass } == others)
+        #expect(arrangement.parts.filter { $0.lane == .bass }.map(\.from) == [32, 40.5])
+        #expect(arrangement.tracks(at: 100)[.bass] == bass)
+        arrangement.change(.bass, to: bass, at: 50)
+        #expect(arrangement.parts.filter { $0.lane == .bass }.count == 2)
+    }
+
     @Test func changesToAMissingTrackDoNothing() {
         var session = DiscoSession.session
         session.setStep(3, isOn: false)
@@ -110,6 +140,14 @@ struct SongbookTests {
         #expect(try book.open(first) == session)
         #expect(book.songs.map(\.lastPathComponent) == ["AC-DC- live.helium"])
         #expect(book.file(for: "..").lastPathComponent == "Song.helium")
+    }
+
+    @Test func aSongCanBeAnywhere() {
+        let book = Songbook(folder: URL(filePath: "/tmp/songs")), away = URL(filePath: "/tmp/elsewhere/Tune.helium")
+        #expect(book.address(of: book.folder.appending(path: "Tune.helium")) == "Tune.helium")
+        #expect(book.address(of: away) == "/tmp/elsewhere/Tune.helium")
+        #expect(book.locate("Tune.helium").path == "/tmp/songs/Tune.helium" && book.locate(book.address(of: away)) == away)
+        #expect(book.file(for: "New", in: URL(filePath: "/tmp/elsewhere")).path == "/tmp/elsewhere/New.helium")
     }
 
     @Test func aHumIsKeptWithItsSong() throws {

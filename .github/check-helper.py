@@ -6,7 +6,7 @@ import sys
 
 TOOLS = {
     "session_get", "session_new", "track_add", "track_update", "track_remove", "chords_set",
-    "notes_write", "effect_set", "mix_set", "tempo_set", "playback_set", "undo", "voice_next", "hum_get",
+    "notes_write", "effect_set", "mix_set", "tempo_set", "playback_set", "stage_set", "undo", "voice_next", "hum_get",
 }
 
 helper = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

@@ -50,6 +50,7 @@ extension Tools {
             case "mix_set": return ToolAnswer(try mixSet(arguments, desk))
             case "tempo_set": return ToolAnswer(try tempoSet(arguments, desk))
             case "playback_set": return ToolAnswer(try playbackSet(arguments, desk))
+            case "stage_set": return ToolAnswer(try stageSet(arguments, desk))
             case "undo": return ToolAnswer(try undo(arguments, desk))
             case "hum_get": return ToolAnswer(try humGet(arguments, desk))
             default: throw Refusal("There is no tool called \(call.tool). The tools are: \(all.map(\.name).joined(separator: ", ")).")
@@ -290,7 +291,7 @@ extension Tools {
         }
         guard let first = did.first else { throw Refusal("Say what to change: level, pan, mute or solo.") }
         let step = desk.add(did: try arguments.text("caption") ?? caption ?? first.prefix(1).uppercased() + first.dropFirst(), changes)
-        let silenced = desk.silenced.contains(lane) ? " The person has silenced \(track.name) with the keyboard, so they won't hear it until they switch it back on." : ""
+        let silenced = desk.silenced.contains(lane) ? " The person has silenced \(track.name) by hand, so they won't hear it until they switch it back on." : ""
         return "Step \(step.id): \(did.joined(separator: ", and ")). \(desk.whenHeard)\(silenced)"
     }
 
@@ -318,6 +319,20 @@ extension Tools {
         case "pause": desk.pause(); return "The song is paused."
         case "start_over": desk.startOver(); return "The session plays from its first step, and adds one step each time round the loop."
         default: throw Refusal("action should be play, pause or start_over.")
+        }
+    }
+
+    @MainActor
+    private static func stageSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
+        switch try arguments.require("view", arguments.text("view")) {
+        case "stage":
+            desk.showStage()
+            return "They see the ring now."
+        case "studio":
+            let open = try arguments.text("track").map { try find($0, in: desk.session.song) }
+            desk.showStudio(opening: open)
+            return "They see the timeline now\(open.flatMap { desk.session.song.tracks[$0] }.map { ", with \($0.name) open" } ?? "")."
+        default: throw Refusal("view should be stage or studio.")
         }
     }
 

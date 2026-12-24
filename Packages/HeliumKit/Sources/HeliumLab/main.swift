@@ -201,7 +201,7 @@ case "poses":
     }
 
 case "timeline":
-    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3))), beat = 2.0, pictures = 0
+    var stage = try Rehearsal(width: Int(number(2)), height: Int(number(3))), beat = 2.0, taken = 0
     stage.input.arrangement = finished
     stage.input.isIdle = false
     stage.input.scale = number(3) / 800
@@ -216,8 +216,8 @@ case "timeline":
             }
             now = time
             stage.draw()
-            pictures += 1
-            try stage.save(URL(filePath: arguments[1]).appending(path: String(format: "%02d-%@-%.2f.png", pictures, name, time)))
+            taken += 1
+            try stage.save(URL(filePath: arguments[1]).appending(path: String(format: "%02d-%@-%.2f.png", taken, name, time)))
         }
     }
     func open(_ lane: Lane) -> StageInput.OpenTrack? { played.song.tracks[lane].map { StageInput.OpenTrack(lane: lane, rows: NoteRows(for: $0, on: lane)) } }

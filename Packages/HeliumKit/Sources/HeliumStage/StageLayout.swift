@@ -53,7 +53,8 @@ public struct TimelineLayout: Equatable, Sendable {
     /// The part of a lane that is glass, and the part of that glass that has rows.
     static let glass = 0.80, rows = 0.95
 
-    public func rowHeight(_ rows: NoteRows.Span, in lane: Lane) -> CGFloat { self.lane(lane).height * Self.glass * Self.rows / rows.count }
+    public func rowHeight(_ rows: NoteRows.Span, in lane: Lane) -> CGFloat { Self.rowHeight(rows, in: self.lane(lane).height) }
+    public static func rowHeight(_ rows: NoteRows.Span, in height: CGFloat) -> CGFloat { height * glass * Self.rows / rows.count }
 
     /// The middle of a row.
     public func y(ofRow row: Double, _ rows: NoteRows.Span, in lane: Lane) -> CGFloat {
@@ -72,6 +73,9 @@ public struct NoteRows: Hashable, Sendable {
     private var kind = Kind.pitches
     /// Rows of pitches have the number of their pitch. Others count from 0.
     public private(set) var range = 0..<1
+
+    /// Every row there could be.
+    public var limits: Range<Int> { kind == .pitches ? 0..<128 : range }
 
     /// What part of all the rows there could be is in view.
     public struct Span: Hashable, Sendable {

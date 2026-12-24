@@ -1,4 +1,5 @@
 import HeliumSong
+import HeliumStage
 import SwiftUI
 
 @main
@@ -7,11 +8,12 @@ struct HeliumStudioApp: App {
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
-            ContentView(studio: delegate.studio, conversation: delegate.conversation)
+            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor)
                 .frame(minWidth: 560, minHeight: 360)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
         .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
     }
@@ -20,12 +22,14 @@ struct HeliumStudioApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let studio: Studio
     let conversation: Conversation
-    private let spaceKey: SpaceKey
+    let editor: NoteEditor
+    private let keys: Keys
 
     override init() {
         studio = Studio()
         conversation = Conversation(with: studio)
-        spaceKey = SpaceKey(studio: studio, conversation: conversation)
+        editor = NoteEditor(in: studio)
+        keys = Keys(studio: studio, conversation: conversation, editor: editor)
         super.init()
     }
 
@@ -47,15 +51,20 @@ struct StudioCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Song") { studio.newSong() }
-                .keyboardShortcut("n")
-            Menu("Open Song") {
-                ForEach(studio.songs, id: \.self) { file in
-                    Toggle(file.deletingPathExtension().lastPathComponent, isOn: Binding { studio.file == file } set: { _ in studio.openSong(file) })
-                }
-                if !studio.songs.isEmpty { Divider() }
-                Toggle("Disco Demo", isOn: Binding { studio.file == nil } set: { _ in studio.openDemo() })
-            }
+            SongMenu(studio: studio, hasShortcuts: true)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button(studio.undoable.map { "Undo “\($0)”" } ?? "Undo") { undo(UndoManager.undo) { studio.undo() } }
+                .keyboardShortcut("z")
+            Button(studio.redoable.map { "Redo “\($0)”" } ?? "Redo") { undo(UndoManager.redo) { studio.redo() } }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+        CommandGroup(before: .toolbar) {
+            Toggle("Stage", isOn: Binding { studio.view == .ring } set: { _ in studio.view = .ring })
+                .keyboardShortcut("1", modifiers: [])
+            Toggle("Studio", isOn: Binding { studio.view == .timeline } set: { _ in studio.view = .timeline })
+                .keyboardShortcut("2", modifiers: [])
+            Divider()
         }
         CommandMenu("Song") {
             Button(studio.isPlaying ? "Pause" : "Play") { studio.togglePlaying() }
@@ -71,13 +80,13 @@ struct StudioCommands: Commands {
         }
         CommandMenu("Tracks") {
             ForEach(Lane.allCases, id: \.self) { lane in
-                let name = studio.session.song.tracks[lane]?.name
+                let name = studio.song.tracks[lane]?.name
                 Toggle(name ?? "Empty", isOn: Binding { studio.isHeard(lane) } set: { studio.setHeard($0, lane) })
                     .keyboardShortcut(KeyEquivalent(Character("\(lane.rawValue + 1)")))
                     .disabled(name == nil)
             }
             Divider()
-            Button("Hear All Tracks") { Lane.allCases.forEach { studio.setHeard(true, $0) } }
+            Button("Hear All Tracks") { studio.hearAll() }
                 .keyboardShortcut("0")
         }
         CommandMenu("Agent") {
@@ -98,5 +107,10 @@ struct StudioCommands: Commands {
             Button("Choose an Agent…") { conversation.isChoosing = true }
                 .keyboardShortcut("k")
         }
+    }
+
+    /// While somebody types, these are about the text.
+    private func undo(_ step: (UndoManager) -> () -> Void, _ song: () -> Void) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSText { text.undoManager.map(step)?() } else { song() }
     }
 }

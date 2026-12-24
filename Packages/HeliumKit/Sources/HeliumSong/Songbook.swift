@@ -21,12 +21,21 @@ public struct Songbook: Sendable {
         return files.filter { $0.pathExtension == "helium" }.map { ($0, changed($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
+    /// How to remember where a song is. In this folder its name is enough, so that the folder can move.
+    public func address(of file: URL) -> String {
+        file.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path ? file.lastPathComponent : file.path
+    }
+
+    public func locate(_ address: String) -> URL {
+        address.hasPrefix("/") ? URL(fileURLWithPath: address) : folder.appending(path: address)
+    }
+
     /// A file for a new song, that doesn't take the place of another.
-    public func file(for title: String) -> URL {
+    public func file(for title: String, in other: URL? = nil) -> URL {
         let name = title.map { "/:\\".contains($0) || $0.isNewline ? "-" : String($0) }.joined().prefix(80).trimmingCharacters(in: .init(charactersIn: ". "))
         let base = name.isEmpty ? "Song" : name
         let names = sequence(first: 1) { $0 + 1 }.lazy.map { $0 == 1 ? base : "\(base) \($0)" }
-        return names.map { folder.appending(path: $0 + ".helium") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
+        return names.map { (other ?? folder).appending(path: $0 + ".helium") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
     }
 
     private struct File: Codable {

@@ -5,19 +5,27 @@ import HeliumTalk
 import SwiftUI
 
 struct ContentView: View {
-    let studio: Studio
+    @Bindable var studio: Studio
     @Bindable var conversation: Conversation
+    let editor: NoteEditor
 
     @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The controls step aside when the pointer rests and nothing has changed for a while.
     @State private var isResting = false
     @State private var activity = 0
+    @State private var isShowingSteps = false
+    @State private var hasRoomForSteps = true
+    @State private var title = ""
+
+    private var isTimeline: Bool { studio.view == .timeline }
 
     var body: some View {
         Stage(clock: studio.clock, input: input)
-            .overlay { Words(conversation: conversation) }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline) }
+            .overlay { timeline }
             .ignoresSafeArea()
+            .onGeometryChange(for: Bool.self) { StageLayout.hasRoomForSteps(in: $0.size) } action: { hasRoomForSteps = $0 }
             .overlay(alignment: .bottom) {
                 GlassEffectContainer {
                     HStack(spacing: 10) {
@@ -29,27 +37,165 @@ struct ContentView: View {
                 .opacity(isResting ? 0 : 1)
                 .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
             }
+            .overlay(alignment: .bottom) {
+                if isTimeline, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
+            }
+            .animation(.smooth(duration: 0.3), value: conversation.isListening)
             .background(.black)
+            .toolbar { toolbar }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .windowToolbarFullScreenVisibility(.onHover)
+            .onOpenURL { studio.openSong($0) }
+            .alert("Rename Song", isPresented: $studio.isRenaming) {
+                TextField("Name", text: $title)
+                Button("Rename") { studio.rename(to: title) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .onChange(of: studio.isRenaming) { title = studio.session.title }
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: studio.caption) { activity += 1 }
             .onChange(of: studio.isPlaying) { activity += 1 }
+            .onChange(of: studio.view) { activity += 1 }
             .onChange(of: conversation.isQuiet) { activity += 1 }
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, !isTimeline, studio.isPlaying, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
     }
 
+    /// It appears once the ring has unrolled, and makes way before it rolls up again.
+    private var timeline: some View {
+        TimelineOverlay(studio: studio, editor: editor, open: open?.lane)
+            .overlay(alignment: .topTrailing) {
+                if hasRoomForSteps {
+                    StepList(studio: studio)
+                        .frame(width: 286)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
+                        .offset(x: isTimeline ? 0 : 24)
+                }
+            }
+            .opacity(isTimeline ? 1 : 0)
+            .allowsHitTesting(isTimeline)
+            .accessibilityHidden(!isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.5) : .smooth(duration: 0.2), value: isTimeline)
+    }
+
+    /// The lane somebody hums on grows in the timeline too.
+    private var open: StageInput.OpenTrack? {
+        if conversation.humming.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
+        return editor.lane.map { .init(lane: $0, rows: editor.rows) }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Menu {
+                SongMenu(studio: studio)
+            } label: {
+                Text(studio.session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .padding(.leading, 6)
+            .modifier(Rests(isResting: isResting))
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .principal) {
+            ViewSwitch(view: $studio.view).modifier(Rests(isResting: isResting))
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .primaryAction) {
+            Button { isShowingSteps.toggle() } label: {
+                Image(systemName: "list.bullet").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .popover(isPresented: $isShowingSteps, arrowEdge: .bottom) { StepList(studio: studio).frame(width: 300, height: 420) }
+            .help("Steps")
+            .accessibilityLabel("Steps")
+            .opacity(isTimeline && !hasRoomForSteps ? 1 : 0)
+            .allowsHitTesting(isTimeline && !hasRoomForSteps)
+            .accessibilityHidden(!isTimeline || hasRoomForSteps)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
     private var input: StageInput {
         var input = studio.stage
+        input.open = open
         input.isCalm = reduceMotion
         input.attention = conversation.attention
         input.voice = { [level = conversation.ear.level] in level.value }
         return input
+    }
+}
+
+private struct Rests: ViewModifier {
+    let isResting: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isResting ? 0 : 1)
+            .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
+    }
+}
+
+// MARK: - Stage or studio
+
+private struct ViewSwitch: View {
+    @Binding var view: StageInput.View
+
+    @Namespace private var space
+
+    var body: some View {
+        HStack(spacing: 0) {
+            part("Stage", .ring)
+            part("Studio", .timeline)
+        }
+        .padding(3)
+        .glassEffect(.regular, in: .capsule)
+        .animation(.smooth(duration: 0.35), value: view)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("View")
+    }
+
+    private func part(_ name: LocalizedStringKey, _ part: StageInput.View) -> some View {
+        Button { view = part } label: {
+            Text(name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(view == part ? .primary : .secondary)
+                .padding(.horizontal, 16)
+                .frame(height: 28)
+                .background { if view == part { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "part", in: space) } }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(view == part ? .isSelected : [])
+    }
+}
+
+/// What somebody says while the ring isn't there to hold it.
+private struct Bubble: View {
+    let words: String
+
+    var body: some View {
+        Text(words)
+            .font(.system(size: 19, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 560)
+            .fixedSize(horizontal: false, vertical: true)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .padding(.bottom, 92)
+            .contentTransition(.opacity)
+            .animation(.smooth(duration: 0.3), value: words)
+            .transition(.opacity)
     }
 }
 
@@ -202,6 +348,7 @@ private struct ConnectButton: View {
 
 private struct Words: View {
     let conversation: Conversation
+    let isShown: Bool
 
     private struct Word: Hashable {
         var index: Int
@@ -209,7 +356,6 @@ private struct Words: View {
     }
 
     var body: some View {
-        let isShown = conversation.isListening
         GeometryReader { window in
             let room = StageLayout.words(in: window.size), size = letterSize(in: room)
             Lines(gap: size * 0.26, height: size * 1.16) {

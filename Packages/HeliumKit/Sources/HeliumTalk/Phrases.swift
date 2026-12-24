@@ -51,6 +51,9 @@ public enum Phrases {
         (startOver, ["start over", "play|take? it|song? from top|start|beginning", "play it|song? again"]),
         (undo, ["undo it|that?", "undo last one|step|change|thing", "take it|that back", "go back"]),
         (redo, ["redo it|that?", "put|bring it|that back"]),
+        (showStudio, ["show|open me? timeline|studio|tracks|notes", "go|switch|take me? back? to timeline|studio|tracks", "timeline|studio view?"]),
+        (showStage, ["show|open me? ring|stage|visualizer", "go|switch|take me? back? to ring|stage|visualizer", "close timeline|studio", "ring|stage view?"]),
+        (openTrack, ["show|open|edit me?", "let me see|edit"].flatMap { ["\($0) TRACK track|notes?", "\($0) notes of|in|for TRACK"] }),
         (faster, ["SOME faster|quicker", "make|play|take it|song? SOME faster|quicker SOME", "speed it|song? up SOME"]),
         (slower, ["SOME slower", "make|play|take it|song? SOME slower SOME", "slow it|song? down SOME"]),
         (tempo, [
@@ -76,6 +79,16 @@ public enum Phrases {
 
     private static func playback(_ action: String) -> Meaning {
         { _, _ in .use(tool: "playback_set", ["action": .text(action)]) }
+    }
+
+    private static let showStudio = view("studio"), showStage = view("stage")
+
+    private static func view(_ name: String) -> Meaning {
+        { _, _ in .use(tool: "stage_set", ["view": .text(name)]) }
+    }
+
+    private static let openTrack: Meaning = { match, _ in
+        match.track.map { .use(tool: "stage_set", ["view": "studio", "track": .text($0.name)]) }
     }
 
     private static let undo: Meaning = { _, session in
