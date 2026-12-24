@@ -1,0 +1,22 @@
+/* What the looks add to the studio's own stylesheet. */
+#screen { isolation: isolate; opacity: 0; transition: opacity 1.2s; }
+.lit #screen { opacity: 1; }
+#screen canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#orb, #aurora { pointer-events: none; visibility: hidden; }
+
+header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
+#looks { grid-column: 2; transition: opacity .4s; }
+#looks, #views { display: flex; height: 36px; border-radius: 18px; padding: 3px; }
+#looks button, #views button { position: relative; height: 30px; padding: 0 16px; border-radius: 15px; font-size: 13px; font-weight: 500; color: var(--dim); transition: color .3s, background .3s; }
+#looks button::after, #views button::after { content: ""; position: absolute; inset: -7px 0; }
+#looks button[aria-pressed=true], #views button[aria-pressed=true] { color: var(--ink); background: rgba(255, 255, 255, .17); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .35), 0 1px 4px rgba(0, 0, 0, .25); }
+#views { grid-column: auto; } #views button { padding: 0 12px; }
+
+#about { position: absolute; left: 50%; bottom: calc(max(28px, env(safe-area-inset-bottom)) + 74px); translate: -50% 6px; width: max-content; max-width: min(520px, calc(100vw - 40px)); text-align: center; text-wrap: balance; font-size: 15px; line-height: 1.4; color: rgba(235, 235, 245, .82); text-shadow: 0 0 16px #000, 0 0 5px #000; opacity: 0; filter: blur(8px); pointer-events: none; transition: opacity .5s, filter .5s, translate .7s var(--ease); }
+#about.in { opacity: 1; filter: none; translate: -50% 0; transition-delay: .25s; }
+[data-view=studio] #looks { opacity: 0; pointer-events: none; }
+.quiet #about, [data-phase=listen] #about, [data-view=studio] #about, #app:has(#tip:not([hidden])) #about { opacity: 0; }
+
+@media (max-width: 1000px) { #name { display: none; } #agent { width: 36px; padding: 0 !important; } #agent span { display: none; } }
+@media (max-width: 760px) { #lights { display: none; } header { padding: 0 12px; grid-template-columns: auto minmax(0, 1fr); } #looks { grid-column: 1; } #right { grid-column: 2; } #looks button, #views button { padding: 0 10px; } }
+@media (max-width: 560px) { #views { position: absolute; top: 60px; left: 12px; } #looks button, #views button { padding: 0 13px; } }
