@@ -236,6 +236,7 @@ public struct StageDirector {
         frame.uniforms.needle = Float(needle)
         frame.uniforms.length = round + (timeline.length - round) * flat
         frame.uniforms.thickness = 0.0042 - 0.0012 * flat
+        frame.uniforms.stout = 1
         frame.uniforms.rest = 0.034 + 0.166 * flat
         frame.uniforms.wet = 0.40 * (1 - flat) * (1 - flat)
 
