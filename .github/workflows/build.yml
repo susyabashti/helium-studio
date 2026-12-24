@@ -32,6 +32,14 @@ jobs:
             exit 1
           }
 
+      # Another server may be down, and that is no reason to stop here.
+      - name: Sound files from the web
+        continue-on-error: true
+        working-directory: Packages/HeliumKit
+        env:
+          TEST_RUNNER_HELIUM_WEB: 1
+        run: xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -only-testing:HeliumSoundTests/DownloadTests
+
       - name: Pictures and sound
         working-directory: Packages/HeliumKit
         run: |
