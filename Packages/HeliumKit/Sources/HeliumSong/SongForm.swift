@@ -63,6 +63,20 @@ public struct SongForm: Hashable, Sendable {
 
     /// How long the song is.
     public var beats: Double { order.reduce(0) { $0 + Double($1.times) } * Song.beats }
+    public var seconds: Double { beats * 60 / tempo }
+
+    /// The next time a section comes, from a turn on, or else the first time.
+    public func turn(of id: Section.ID, from turn: Int = 0) -> Int? {
+        order.indices.first { $0 >= turn && order[$0].section == id } ?? order.firstIndex { $0.section == id }
+    }
+
+    /// The one section that somebody can mean by a name, however they write it. Nil if there is none, or more than one.
+    public func section(called name: String) -> Section? {
+        let plain = { (name: String) in name.lowercased().filter { $0.isLetter || $0.isNumber } }, wanted = plain(name)
+        if let exact = sections.first(where: { plain($0.name) == wanted }) { return exact }
+        let close = sections.filter { !wanted.isEmpty && (plain($0.name).contains(wanted) || wanted.contains(plain($0.name))) }
+        return close.count == 1 ? close[0] : nil
+    }
 
     /// The turn that plays at a beat, counted from the start of the song.
     public func turn(at beat: Double) -> Int { order.indices.first { beats(of: $0).upperBound > beat } ?? order.count - 1 }

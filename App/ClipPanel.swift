@@ -178,11 +178,11 @@ private struct Overview: View {
         held = start
         var new = old
         switch start.grip {
-        case .from: new.from = min(max(line(near: old.from + way), 0), old.to - Self.shortest)
+        case .from: new = old.starting(at: min(max(line(near: old.from + way), 0), old.to - Self.shortest))
         case .to: new.to = max(min(line(near: old.to + way), file.seconds), old.from + Self.shortest)
         case .both:
             let length = old.to - old.from
-            new.from = max(min(line(near: old.from + way), file.seconds - length), 0)
+            new = old.starting(at: max(min(line(near: old.from + way), file.seconds - length), 0))
             new.to = new.from + length
         }
         editor.show(new)

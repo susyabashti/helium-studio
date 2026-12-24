@@ -6,8 +6,14 @@ public enum Tools {
         Helium Studio is a music studio that is open on this person's Mac. They hear and see every change as you make it, so \
         this is a live performance: act first, talk little, and make one musical move at a time.
 
-        The song is one loop of 4 bars with 4 beats each. Time is counted in beats from 0 up to 16, so bar 1 starts at 0, bar 2 \
+        A song starts as one loop of 4 bars with 4 beats each. Time is counted in beats from 0 up to 16, so bar 1 starts at 0, bar 2 \
         at 4, bar 3 at 8 and bar 4 at 12. Nothing depends on the tempo. A change starts on the next bar, so it never breaks the beat.
+
+        A loop can become a whole song with sections, such as verses and choruses, played in an order. Each section is a loop of 4 \
+        bars, counted from 0 to 16 again, with its own notes and chords. Tracks sound the same everywhere: instrument, mix and \
+        effects are for the whole song. Either one section goes round and round, or the song plays from start to end. Tools that \
+        write notes work on the section that plays. In a song with several sections, name the one you mean, because the song moves on \
+        while you work.
 
         Call session_get once before your first change. After that every answer tells you what changed, so there is no need to \
         read the session again unless the person changed something themselves. Independent changes can be made in parallel.
@@ -18,10 +24,17 @@ public enum Tools {
         - Leave gaps. Off-beats and rests make people move more than more notes do.
         - Vary velocity: strong beats near 1, ghost notes near 0.4.
         - Change one thing when asked for one thing, and keep what already works.
+        - Make a song out of a good loop: copy it with section_add, then let the sections differ. Fewer tracks in the intro and the \
+        verse, everything and something new in the chorus, a break before the last one. Most sections go round twice.
 
         When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. Helium \
         counts them in, and what they hum plays the moment they stop. When they want their own voice in the song, with words, call \
         vocals_record instead. vocals_set then turns it into other voices.
+
+        When they want a voice or a sound that nobody here can make, find a sound file and add it with audio_add: a file on this Mac \
+        if they name one, or else one from the web. Search for one that everybody may use, such as public domain or Creative Commons, \
+        in the tempo and the key of the song if you can, and take the https link to the file itself. Put who made it and the license \
+        into credit. You can't hear it, so read what audio_add says about it.
 
         Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
         """
@@ -29,10 +42,11 @@ public enum Tools {
     public static let all: [Tool] = [
         Tool(
             name: "session_get", title: "Read the song",
-            about: "Reads the song: tempo, chords, tracks with their instrument, mix and effects, and the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
+            about: "Reads the song: tempo, sections and their order, chords, tracks with their instrument, mix and effects, and the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
             schema: object([
                 ("detail", #"{"type":"string","enum":["summary","notes"],"description":"summary is the default. notes adds what every track plays."}"#),
-                ("track", #"{"type":"string","description":"Only the notes of this track."}"#),
+                ("track", #"{"type":"string","description":"Only the notes of this track, or all about its sound file."}"#),
+                ("section", section),
             ]),
             isReadOnly: true
         ),
@@ -46,12 +60,13 @@ public enum Tools {
         ),
         Tool(
             name: "track_add", title: "Add a track",
-            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for 7 tracks, and one more for a voice.\n\nInstruments: " + Instrument.played.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
+            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for \(Lane.count) tracks. In a song with sections, it plays in the one you name, and has nothing to play in the others yet.\n\nInstruments: " + Instrument.played.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
             schema: object([
                 ("name", #"{"type":"string","description":"What to call it, such as Bass or Strings."}"#),
                 ("instrument", choice(Instrument.played.map(\.name))),
                 ("notes", notes),
                 ("repeat_every", repeatEvery),
+                ("section", section),
                 ("level", level),
                 ("pan", pan),
                 ("effects", #"{"type":"object","additionalProperties":{"type":"number"},"description":"Amounts from 0 to 1 by the name of the effect, such as {\"echo\":0.4}. Every instrument comes with a little of what suits it, so most tracks need none. See effect_set."}"#),
@@ -60,10 +75,10 @@ public enum Tools {
         ),
         Tool(
             name: "track_update", title: "Change a track’s sound",
-            about: "Changes a track's instrument, or bends its sound. The notes, mix and effects stay. See track_add for the instruments.",
+            about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.",
             schema: object([
                 ("track", track),
-                ("instrument", choice(Instrument.allCases.map(\.name))),
+                ("instrument", choice(Instrument.played.map(\.name))),
                 ("brightness", #"{"type":"number","description":"-1 is dark, 0 is as it was made, 1 is bright."}"#),
                 ("attack", #"{"type":"number","description":"Seconds a note takes to start. 0.002 is a click, 0.5 swells."}"#),
                 ("release", #"{"type":"number","description":"Seconds a note takes to die away."}"#),
@@ -72,15 +87,16 @@ public enum Tools {
         ),
         Tool(
             name: "track_remove", title: "Take a track out",
-            about: "Takes a track out of the song. To silence it for a while, use mix_set with mute.",
+            about: "Takes a track out of the whole song. To silence it for a while, use mix_set with mute, and to leave it out of one section, section_set with rest.",
             schema: object([("track", track), ("caption", caption)], required: ["track"])
         ),
         Tool(
             name: "chords_set", title: "Set the chords",
-            about: "Sets the chords of the song and plays them as held chords on the chords track, which is added if there is none. Other tracks keep their notes, so rewrite the ones that no longer fit. For a rhythm of stabs, use notes_write.",
+            about: "Sets the chords of a section and plays them as held chords on the chords track, which is added if there is none. Other tracks keep their notes, so rewrite the ones that no longer fit. For a rhythm of stabs, use notes_write.",
             schema: object([
                 ("chords", #"{"type":"array","description":"Played in order, and repeated until the loop of 16 beats is full.","items":{"type":"object","properties":{"name":{"type":"string","description":"Such as Dm7, Fmaj7, G, Bb6, F#m7b5, Csus4 or C/E."},"beats":{"type":"number","description":"How long it lasts. One bar is 4."}},"required":["name","beats"]}}"#),
                 ("track", #"{"type":"string","description":"The track that plays them, if it isn't the one called Chords."}"#),
+                ("section", section),
                 ("caption", caption),
             ], required: ["chords"])
         ),
@@ -94,12 +110,13 @@ public enum Tools {
                 ("from", #"{"type":"number","description":"With replace: the first beat to replace. 0 if you leave it out."}"#),
                 ("to", #"{"type":"number","description":"With replace: replace up to this beat. 16 if you leave it out."}"#),
                 ("repeat_every", repeatEvery),
+                ("section", section),
                 ("caption", caption),
             ], required: ["track", "notes"])
         ),
         Tool(
             name: "effect_set", title: "Set an effect",
-            about: "Sets how much of an effect a track goes through. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".",
+            about: "Sets how much of an effect a track goes through, in all sections. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".",
             schema: object([
                 ("track", track),
                 ("effect", choice(Effect.allCases.map(\.rawValue))),
@@ -109,7 +126,7 @@ public enum Tools {
         ),
         Tool(
             name: "mix_set", title: "Set the mix",
-            about: "Sets a track's volume, its place between left and right, and whether it is heard.",
+            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.",
             schema: object([
                 ("track", track),
                 ("level", level),
@@ -125,9 +142,46 @@ public enum Tools {
             schema: object([("bpm", #"{"type":"number","description":"Beats per minute, 40 to 240."}"#), ("caption", caption)], required: ["bpm"])
         ),
         Tool(
-            name: "playback_set", title: "Play or pause",
-            about: "Plays or pauses the song. The first change to a song starts it, so this is only needed when the person asks for it.",
-            schema: object([("action", #"{"type":"string","enum":["play","pause","start_over"],"description":"start_over plays the session from its first step, adding one step each time round the loop."}"#)], required: ["action"])
+            name: "section_add", title: "Add a section",
+            about: "Adds a section to the song, such as a chorus. It starts as a copy of another one, so that you only change what should be different. The first one makes a song with sections out of the loop, which becomes the verse.",
+            schema: object([
+                ("name", #"{"type":"string","description":"What to call it, such as \#(SongForm.names.dropLast().joined(separator: ", ")) or \#(SongForm.names.last!)."}"#),
+                ("like", #"{"type":"string","description":"The section it starts as a copy of. The one that plays if you leave it out. none starts it with nothing to play."}"#),
+                ("after", #"{"type":"string","description":"The section it comes after. It comes last if you leave it out."}"#),
+                ("times", times),
+                ("caption", caption),
+            ], required: ["name"])
+        ),
+        Tool(
+            name: "section_set", title: "Change a section",
+            about: "Says which tracks are heard in a section, lets it play the same as another one, renames it, or takes it out. Its notes and chords are changed with notes_write and chords_set.",
+            schema: object([
+                ("section", #"{"type":"string","description":"The name of the section."}"#),
+                ("rest", #"{"type":"array","items":{"type":"string"},"description":"Tracks that are silent in it from now on. They keep their notes."}"#),
+                ("play", #"{"type":"array","items":{"type":"string"},"description":"Tracks that are heard in it again."}"#),
+                ("like", #"{"type":"string","description":"Another section. The tracks in play get the same to play as there. Without play, all of them do, and the chords come along."}"#),
+                ("name", #"{"type":"string","description":"Another name for it."}"#),
+                ("remove", #"{"type":"boolean","description":"true takes it out of the song."}"#),
+                ("caption", caption),
+            ], required: ["section"])
+        ),
+        Tool(
+            name: "order_set", title: "Set the order of the song",
+            about: "Sets the order in which the sections are played, from start to end. The same section can come more than once. Give the whole order, because it replaces the one there is.",
+            schema: object([
+                ("order", #"{"type":"array","description":"Such as [{\"section\":\"Intro\"},{\"section\":\"Verse\",\"times\":2},{\"section\":\"Chorus\",\"times\":2}].","items":{"type":"object","properties":{"section":{"type":"string","description":"The name of the section."},"times":\#(times)},"required":["section"]}}"#),
+                ("caption", caption),
+            ], required: ["order"])
+        ),
+        Tool(
+            name: "playback_set", title: "Play, pause, or go somewhere",
+            about: "Plays or pauses the song, goes to a section, and says whether that one goes round or the whole song is played. The first change to a song starts it, and a change to a section goes there, so this is only needed when the person asks for it. The whole song from the start is mode song with action start_over.",
+            schema: object([
+                ("action", #"{"type":"string","enum":["play","pause","start_over","replay"],"description":"play is the default. start_over begins at the first beat. replay shows how the song came to be: it adds one step each time round the loop."}"#),
+                ("mode", #"{"type":"string","enum":["loop","song"],"description":"loop stays with one section, and song plays all of them in their order. It stays as it is if you leave it out."}"#),
+                ("section", #"{"type":"string","description":"The name of a section to go to."}"#),
+                ("place", #"{"type":"integer","description":"Instead of section: its place in the order, counted from 1, for one that comes several times."}"#),
+            ])
         ),
         Tool(
             name: "stage_set", title: "Show the stage, the studio or the projector",
@@ -161,6 +215,7 @@ public enum Tools {
                 ("listen", #"{"type":"boolean","description":"true when the person is about to hum. false is the default."}"#),
                 ("track", #"{"type":"string","description":"The track it is for. With listen, a track by that name is changed, or added if there is none. Lead if you leave it out. The notes are moved by whole octaves to where that track plays."}"#),
                 ("feel", #"{"type":"string","enum":["tight","natural","loose"],"description":"How closely the notes keep to the beat. tight puts them on the grid and is the default, natural leaves some of how it was sung, loose leaves all of it."}"#),
+                ("section", stay),
             ])
         ),
         Tool(
@@ -168,6 +223,7 @@ public enum Tools {
             about: "Records the person's own voice for one time round the loop, and plays it with the song from then on. Helium counts them in, takes the music out of the recording if the microphone hears it, and adds it as a step. It answers when they are done, which takes about 15 seconds. Call it right away and say nothing first.",
             schema: object([
                 ("track", #"{"type":"string","description":"A recorded voice to sing again, or a new name for one more voice. Vocals if you leave it out."}"#),
+                ("section", stay),
             ])
         ),
         Tool(
@@ -179,8 +235,37 @@ public enum Tools {
                 ("shift", #"{"type":"number","description":"Semitones up or down, -24 to 24, on top of what the voice does. Only 12 and -12 stay in the key for sure."}"#),
                 ("delay_ms", #"{"type":"number","description":"Plays it this much later, or earlier below 0, when it doesn't sit on the beat. -500 to 500."}"#),
                 ("clean", #"{"type":"boolean","description":"true leaves out the music and the room that the microphone heard. false plays the whole recording."}"#),
+                ("section", section),
                 ("caption", caption),
             ])
+        ),
+        Tool(
+            name: "audio_add", title: "Add a sound file",
+            about: "Adds a sound file as a track of its own: a voice, a loop, or any other sound. It is stretched to the speed of the song, with its bars on the bars of the song, and it stays in tune. A long one runs on through the sections that follow. The answer says how long it is, how fast, in what key, and when there is something to hear in it. That can take a few seconds for a file from the web.\n\nWAV, AIFF, CAF, MP3, M4A and FLAC work, up to 10 minutes long.",
+            schema: object([
+                ("file", #"{"type":"string","description":"A full path on this Mac, such as ~/Downloads/vocals.wav, or the https link to a sound file. The link to a web page about it doesn't work."}"#),
+                ("name", #"{"type":"string","description":"What to call the track, such as Vocals. The name of the file if you leave it out."}"#),
+                ("section", section),
+                ("credit", #"{"type":"string","description":"For a file from the web: who made it and what the license is, such as \"Jane Doe, CC BY 4.0\". The person gets to see it."}"#),
+                ("source", #"{"type":"string","description":"The page that says so."}"#),
+            ] + clip + [("caption", caption)], required: ["file"])
+        ),
+        Tool(
+            name: "audio_set", title: "Change a sound file",
+            about: "Changes which part of a sound file a track plays, when, how fast and how high. Without anything to change it says what there is to know about the file. Its effects, level and plug-ins are those of any track.",
+            schema: object([
+                ("track", #"{"type":"string","description":"The track that plays it. It can be left out if there is only one."}"#),
+                ("section", section),
+            ] + clip + [
+                ("credit", #"{"type":"string","description":"Who made it and what the license is."}"#),
+                ("source", #"{"type":"string","description":"The page that says so."}"#),
+                ("caption", caption),
+            ])
+        ),
+        Tool(
+            name: "session_export", title: "Export the song",
+            about: "Writes the finished song to a sound file in the Helium Studio folder in Music, as the person hears it now, and says where it is. Use it only when they ask for it.",
+            schema: object([("format", #"{"type":"string","enum":["wav","m4a"],"description":"wav keeps everything and is the default. m4a is small enough to send."}"#)])
         ),
         Tool(
             name: "plugins_find", title: "Look for plug-ins",
@@ -204,7 +289,7 @@ public enum Tools {
     ]
 
     /// These wait for the person or for something to load, and other calls can come in meanwhile.
-    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set"].contains(tool) }
+    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export"].contains(tool) }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }
@@ -215,6 +300,21 @@ public enum Tools {
     // MARK: - Arguments that several tools share
 
     private static let track = #"{"type":"string","description":"The name of the track."}"#
+    private static let section = #"{"type":"string","description":"The name of the section it is about, or all for every one of them. The one that plays if you leave it out."}"#
+    private static let stay = #"{"type":"string","description":"The section to do it in. The one that plays if you leave it out."}"#
+    private static let times = #"{"type":"integer","description":"How many times round it goes before the next one begins. 1 if you leave it out."}"#
+    /// What is heard of a sound file.
+    private static let clip = [
+        ("from", #"{"type":"number","description":"The second of the file it begins at. From the first sound on if you leave it out."}"#),
+        ("to", #"{"type":"number","description":"The second of the file it ends at."}"#),
+        ("at", #"{"type":"number","description":"The beat of the section it begins on, from 0 up to 16. If you leave it out, the bars of the file lie on the bars of the song."}"#),
+        ("bpm", #"{"type":"number","description":"How fast the file is, if you know that better than Helium does. 0 leaves it at its own speed, which is right for talking and for single sounds."}"#),
+        ("key", #"{"type":"string","description":"The key it is in, if you know, such as A minor."}"#),
+        ("fit_key", #"{"type":"boolean","description":"true moves it up or down into the key of the song. Good for voices and melodies, and wrong for drums."}"#),
+        ("shift", #"{"type":"number","description":"Semitones up or down, -12 to 12. More than 4 sounds like somebody else."}"#),
+        ("repeat_every", #"{"type":"number","description":"Starts it again after so many beats, such as 4 for a loop of one bar. If you leave it out, it starts again with the loop in which it is over."}"#),
+        ("runs_on", #"{"type":"boolean","description":"true lets it carry on through the sections that follow, like a tape. false starts it again each time the section goes round."}"#),
+    ]
     private static let caption = #"{"type":"string","description":"Two to six words that say what changed, shown under the picture."}"#
     private static let level = #"{"type":"number","description":"In decibels, -40 to 12. 0 is as the instrument was made, which suits most songs. 3 is a clear step."}"#
     private static let pan = #"{"type":"number","description":"-1 is left, 0 is the middle, 1 is right."}"#

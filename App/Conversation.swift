@@ -80,7 +80,7 @@ final class Conversation {
         listening = (Task {
             do {
                 let end: Ear.End = untilQuiet ? .quiet { isDone.isSet } : .when { isDone.isSet }
-                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: studio.session.song)) { words in
+                let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: studio.form)) { words in
                     Task { @MainActor in if !isDone.isDropped { self.words = words } }
                 }
                 guard !isDone.isDropped else { return }
@@ -162,7 +162,7 @@ final class Conversation {
             hasTalked = true
             Studio.settings.set(true, forKey: "hasTalked")
         }
-        switch Phrases.order(for: sentence, in: studio.session) {
+        switch Phrases.order(for: sentence, in: studio.session, turn: studio.turn) {
         case .neverMind:
             stopWorking()
         case .hum(let track):
@@ -343,9 +343,17 @@ final class Conversation {
     }
 
     private func follow(_ event: Partner.Event) {
-        let song = studio.session.song
-        guard isWorking, case .reaches(_, let name?) = event, let track = Phrases.find(name, in: song) else { return }
-        lane = Lane.allCases.first { song.tracks[$0]?.name == track.name }
+        guard isWorking, let musician else { return }
+        switch event {
+        case .looksUp:
+            show("\(musician.name) is looking on the web")
+        case .reaches(_, let name):
+            show("\(musician.name) is on it")
+            let song = studio.session.song
+            if let name, let track = Phrases.find(name, in: song) { lane = Lane.allCases.first { song.tracks[$0]?.name == track.name } }
+        case .says:
+            break
+        }
     }
 
     /// Never mind.

@@ -721,7 +721,7 @@ final class Studio: Desk {
     private let songbook = Songbook()
     var folder: URL { songbook.folder }
     /// Another one for every song that is opened, to know whether it is still the same.
-    private var number = 0
+    private(set) var number = 0
     /// Where the song is kept. The demo has no file until somebody changes it.
     private(set) var file: URL?
     private(set) var songs: [URL] = []

@@ -213,6 +213,17 @@ public struct Clip: Hashable, Codable, Sendable {
         return clip
     }
 
+    /// The same, but from another second of the file on. The bars of the file stay on the bars of the song, so it may begin a few
+    /// beats later or earlier.
+    public func starting(at second: Double) -> Clip {
+        var clip = self
+        clip.from = second
+        guard let tempo else { return clip }
+        let bar = Song.beatsPerBar, bars = (beat / bar).rounded(.down) * bar, place = (beat - bars + (second - from) * tempo / 60 + 0.05).truncatingRemainder(dividingBy: bar)
+        clip.beat = bars + max((place < 0 ? place + bar : place) - 0.05, 0)
+        return clip
+    }
+
     /// How much faster than in the file it plays.
     public func speed(at songTempo: Double) -> Double { tempo.map { songTempo / $0 } ?? 1 }
 

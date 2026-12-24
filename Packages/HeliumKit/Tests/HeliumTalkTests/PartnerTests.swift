@@ -100,6 +100,37 @@ private final class Events: Sendable {
         #expect(heard.first { $0["id"]?.number == 92 }?["error"]?["code"]?.number == -32601)
     }
 
+    /// It finds voices on the web by itself. Files and commands stay out of reach.
+    @Test func theWebIsForLookingThingsUp() async throws {
+        let options = #"[{"optionId": "always", "name": "Always", "kind": "allow_always"}, {"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}]"#
+        let agent = try ScriptedAgent(Self.greeting + """
+            m = hear(); answer(m, {"sessionId": "s1"})
+            m = hear()
+            update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "I'll look for one."})
+            update(sessionUpdate="tool_call", toolCallId="a", title="Searching the Web", kind="search")
+            update(sessionUpdate="tool_call_update", toolCallId="a", title="Searching the Web", kind="search", status="completed")
+            update(sessionUpdate="tool_call", toolCallId="b", title="Fetch https://example.com/voices", kind="fetch")
+            calls = [
+                {"toolCallId": "b"}, {"toolCallId": "c", "title": "Fetching", "kind": "fetch"}, {"toolCallId": "d", "title": "grep verse", "kind": "search"},
+                {"toolCallId": "e", "title": "curl https://example.com", "kind": "execute"}, {"toolCallId": "f", "title": "Edit song.txt", "kind": "edit"},
+            ]
+            for number, call in enumerate(calls):
+                send({"id": 90 + number, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": call, "options": \(options)}})
+                hear()
+            update(sessionUpdate="tool_call", toolCallId="g", title="mcp__helium__audio_add", rawInput={"file": "https://example.com/voice.wav"})
+            answer(m, {"stopReason": "end_turn"})
+            hear()
+            """)
+        let events = Events(), partner = try agent.partner { events.add($0) }
+        _ = try await partner.ask("find some vocals", song: "")
+        await partner.stop()
+        #expect(events.all == [.says("I'll look for one."), .looksUp, .looksUp, .reaches(tool: "audio_add", track: nil)])
+        let answers = (90..<95).map { number in agent.heard.first { $0["id"]?.number == Double(number) }?["result"]?["outcome"]?["optionId"]?.text }
+        #expect(answers == ["yes", "yes", "no", "no", "no"])
+        let new = agent.heard.first { $0["method"]?.text == "session/new" }?["params"]
+        #expect(new?["_meta"]?["claudeCode"]?["options"]?["tools"] == ["WebSearch", "WebFetch"])
+    }
+
     @Test func aQuestionWaitsForWhatWasSaidBefore() async throws {
         let agent = try ScriptedAgent("""
             m = hear()

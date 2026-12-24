@@ -166,6 +166,31 @@ struct ClipTests {
         return form
     }
 
+    /// Whoever cuts something off the beginning of a file wants the rest of it to stay on the beat.
+    @Test func anotherStartKeepsTheBars() {
+        let clip = Clip(audio: "abc", from: 2, to: 60, tempo: 120)
+        for (second, beat) in [(2.0, 0.0), (2.5, 1), (4, 0), (3.99, 0), (11.75, 3.5), (0, 0), (1.5, 3), (1.99, 0)] {
+            let new = clip.starting(at: second)
+            #expect(new.from == second && abs(new.beat - beat) < 1e-9, "From second \(second) it begins on beat \(new.beat)")
+        }
+        var later = clip
+        later.beat = 9
+        #expect(later.starting(at: 2.5).beat == 10 && later.starting(at: 1.5).beat == 8 && later.starting(at: 1).beat == 11)
+        later.tempo = nil
+        #expect(later.starting(at: 7).beat == 9)
+    }
+
+    @Test func aSectionIsFoundByWhatPeopleCallIt() {
+        var form = SongForm()
+        #expect(form.section(called: "loop")?.id == 1 && form.section(called: "verse") == nil && form.section(called: "") == nil)
+        for (id, name) in [(2, "Pre-Chorus"), (3, "Chorus"), (4, "Verse"), (5, "Verse 2")] { form.apply(.addSection(id, name: name, like: nil)) }
+        #expect(form.section(called: "the chorus")?.id == 3 && form.section(called: "CHORUS")?.id == 3 && form.section(called: "pre chorus")?.id == 2)
+        #expect(form.section(called: "verse 1")?.id == 4 && form.section(called: "verse2")?.id == 5 && form.section(called: "bridge") == nil)
+        form.apply(.order([.init(4), .init(3, times: 2), .init(4), .init(3)]))
+        #expect(form.turn(of: 4, from: 1) == 2 && form.turn(of: 4, from: 3) == 0 && form.turn(of: 3) == 1 && form.turn(of: 9) == nil)
+        #expect(abs(form.seconds - 8 * 16 * 60 / 122) < 1e-9)
+    }
+
     private func place(_ song: Arrangement, _ beat: Double) -> Double? {
         song.parts.first { $0.lane == .vocals && $0.from <= beat && beat < $0.to && $0.track.clip != nil }?.reel?.place(at: beat)
     }

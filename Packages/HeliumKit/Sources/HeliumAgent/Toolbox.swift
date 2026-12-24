@@ -11,31 +11,37 @@ extension Tools {
         guard waits(call.tool) else { return run(call, on: desk) }
         do {
             let arguments = try Arguments(call.arguments)
-            if call.tool == "hum_get" {
+            switch call.tool {
+            case "audio_add": return ToolAnswer(try await audioAdd(arguments, desk))
+            case "audio_set": return ToolAnswer(try await audioSet(arguments, desk))
+            case "session_export": return ToolAnswer(try await sessionExport(arguments, desk))
+            case "plugin_set": return ToolAnswer(try await plugInSet(arguments, desk))
+            case "hum_get":
                 guard try arguments.flag("listen") == true else { return run(call, on: desk) }
+                try goThere(arguments, desk)
                 let step = try await hum(try arguments.text("track"))
-                guard let lane = step.changes.first?.lane, let track = desk.session.song.tracks[lane] else { return ToolAnswer("The melody is gone already.", isError: true) }
+                guard let (track, place) = changed(by: step, desk) else { return ToolAnswer("The melody is gone already.", isError: true) }
                 return ToolAnswer("""
-                    Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrument.name), plays them now. There is nothing left to do unless they asked for another instrument or feel.
+                    Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrument.name), plays them now\(place). There is nothing left to do unless they asked for another instrument or feel.
                     notes: [\(NoteList.write(track.notes, for: track.instrument))]
                     """)
-            }
-            if call.tool == "plugin_set" { return ToolAnswer(try await plugInSet(arguments, desk)) }
-            if call.tool == "vocals_record" {
+            case "vocals_record":
+                try goThere(arguments, desk)
                 let step = try await sing(try arguments.text("track"))
-                guard let lane = step.changes.first?.lane, let track = desk.session.song.tracks[lane], let vocal = track.vocal else { return ToolAnswer("The recording is gone already.", isError: true) }
-                return ToolAnswer("Step \(step.id): the person sang, and \(track.name) plays it now, as \(vocal.voice.rawValue)\(sung(vocal, in: desk.session)). There is nothing left to do unless they asked for another voice, which is vocals_set.")
-            }
-            let seconds = try arguments.number("wait_seconds", in: 1...50) ?? 50
-            guard let sentence = await nextSentence(seconds) else {
-                return ToolAnswer("Nobody has said anything yet. Call voice_next again to keep listening, unless the person wants to stop.")
-            }
-            return ToolAnswer("""
-                The person said: “\(sentence)”
-                It was spoken and turned into text, so a word may be wrong. Make the change right away, then call voice_next again.
+                guard let (track, place) = changed(by: step, desk), let vocal = track.vocal else { return ToolAnswer("The recording is gone already.", isError: true) }
+                return ToolAnswer("Step \(step.id): the person sang, and \(track.name) plays it now\(place), as \(vocal.voice.rawValue)\(sung(vocal, in: desk.session)). There is nothing left to do unless they asked for another voice, which is vocals_set.")
+            default:
+                let seconds = try arguments.number("wait_seconds", in: 1...50) ?? 50
+                guard let sentence = await nextSentence(seconds) else {
+                    return ToolAnswer("Nobody has said anything yet. Call voice_next again to keep listening, unless the person wants to stop.")
+                }
+                return ToolAnswer("""
+                    The person said: “\(sentence)”
+                    It was spoken and turned into text, so a word may be wrong. Make the change right away, then call voice_next again.
 
-                \(run(ToolCall(tool: "session_get", arguments: "{}"), on: desk).text)
-                """)
+                    \(run(ToolCall(tool: "session_get", arguments: "{}"), on: desk).text)
+                    """)
+            }
         } catch {
             return ToolAnswer((error as? Refusal)?.text ?? error.localizedDescription, isError: true)
         }
@@ -57,6 +63,9 @@ extension Tools {
             case "effect_set": return ToolAnswer(try effectSet(arguments, desk))
             case "mix_set": return ToolAnswer(try mixSet(arguments, desk))
             case "tempo_set": return ToolAnswer(try tempoSet(arguments, desk))
+            case "section_add": return ToolAnswer(try sectionAdd(arguments, desk))
+            case "section_set": return ToolAnswer(try sectionSet(arguments, desk))
+            case "order_set": return ToolAnswer(try orderSet(arguments, desk))
             case "playback_set": return ToolAnswer(try playbackSet(arguments, desk))
             case "stage_set": return ToolAnswer(try stageSet(arguments, desk))
             case "undo": return ToolAnswer(try undo(arguments, desk))
@@ -76,34 +85,22 @@ extension Tools {
 
     @MainActor
     private static func sessionGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let session = desk.session, song = session.song, moment = desk.moment
-        let only = try arguments.text("track").map { try find($0, in: song) }
+        let session = desk.session, scope = try scope(arguments, desk), form = scope.form, moment = desk.moment
+        let only = try arguments.text("track").map { try find($0, in: scope.song) }
         let wantsNotes = try arguments.text("detail") == "notes" || only != nil
 
-        var lines = ["“\(session.title)”, \(song.tempo.plain) BPM, \(moment.isPlaying ? "playing" : "paused"). A loop of 4 bars, beats 0 to 16."]
-        if !song.chords.isEmpty {
-            lines.append("Chords: " + song.chords.map { "\($0.name) for \($0.beats.plain) beats" }.joined(separator: ", ") + ".")
-        }
-        lines.append(song.tracks.isEmpty ? "There are no tracks yet." : "Tracks:")
-        for lane in Lane.allCases {
-            guard let track = song.tracks[lane], only == nil || only == lane else { continue }
-            var parts = track.vocal.map { ["a recorded voice, \($0.voice.rawValue)\(sung($0, in: session))"] } ?? [track.instrument.name, count(track.notes)]
-            if let vocal = track.vocal, vocal.shift != 0 { parts.append("\(vocal.shift.plain) semitones") }
-            if track.instrument.hasPitch, let low = track.notes.map(\.pitch).min(), let high = track.notes.map(\.pitch).max() {
-                parts.append("\(Pitch.name(low)) to \(Pitch.name(high))")
+        var lines = ["“\(session.title)”, \(form.tempo.plain) BPM, \(moment.isPlaying ? "playing" : "paused"). \(shape(of: form, desk))"]
+        if form.sections.count > 1, only == nil { lines += ["Sections:"] + form.sections.map { "- \($0.name): \(contents(of: $0, form))" } }
+        for section in scope.sections {
+            let song = section.loop, place = form.sections.count > 1 ? " in “\(section.name)”" : ""
+            if !song.chords.isEmpty { lines.append("Chords\(place): \(chords(of: song)).") }
+            lines.append(song.tracks.isEmpty ? "There are no tracks yet." : "Tracks\(place):")
+            for lane in Lane.allCases {
+                guard let track = song.tracks[lane], only == nil || only == lane else { continue }
+                lines.append("- \(track.name): \(describe(track, on: lane, in: section, desk).joined(separator: "; "))")
+                if wantsNotes, track.instrument.playsNotes, track.hasContent { lines.append("  notes: [\(NoteList.write(track.notes, for: track.instrument))]") }
+                if wantsNotes, let clip = track.clip, let file = session.audio.first(where: { $0.id == clip.audio }) { lines.append("  \(describe(file))") }
             }
-            if track.mix.level != 0 { parts.append("\(track.mix.level.plain) dB") }
-            if track.mix.pan != 0 { parts.append("pan \(track.mix.pan.plain)") }
-            if track.mix.isMuted { parts.append("muted") }
-            if desk.silenced.contains(lane) { parts.append("silenced by the person") }
-            if track.timbre.brightness != 0 { parts.append("brightness \(track.timbre.brightness.plain)") }
-            if let attack = track.timbre.attack { parts.append("attack \(attack.plain)") }
-            if let release = track.timbre.release { parts.append("release \(release.plain)") }
-            let effects = effects(of: track)
-            if !effects.isEmpty { parts.append(effects) }
-            if !track.plugIns.isEmpty { parts.append("plug-ins: " + track.plugIns.map { $0.name + ($0.isOn ? "" : " (off)") }.joined(separator: ", ")) }
-            lines.append("- \(track.name): \(parts.joined(separator: "; "))")
-            if wantsNotes, track.vocal == nil { lines.append("  notes: [\(NoteList.write(track.notes, for: track.instrument))]") }
         }
         if only == nil, !session.steps.isEmpty {
             lines.append("Steps:")
@@ -112,10 +109,46 @@ extension Tools {
         return lines.joined(separator: "\n")
     }
 
+    /// How a track sounds, and what it does in a section.
+    @MainActor
+    private static func describe(_ track: Track, on lane: Lane, in section: SongForm.Section, _ desk: any Desk) -> [String] {
+        let session = desk.session, isLoop = desk.form.sections.count == 1
+        var parts = [track.instrument.playsNotes ? track.instrument.name : track.instrument == .vocals ? "a recorded voice" : "a sound file"]
+        if let vocal = track.vocal { parts[0] += ", \(vocal.voice.rawValue)\(sung(vocal, in: session))" }
+        if let clip = track.clip { parts.append(describe(clip, at: section.loop.tempo)) }
+        if track.instrument.playsNotes, track.hasContent || isLoop { parts.append(count(track.notes)) }
+        if let vocal = track.vocal, vocal.shift != 0 { parts.append("\(vocal.shift.plain) semitones") }
+        if track.instrument.hasPitch, let low = track.notes.map(\.pitch).min(), let high = track.notes.map(\.pitch).max() {
+            parts.append("\(Pitch.name(low)) to \(Pitch.name(high))")
+        }
+        if track.isResting { parts.append("rests here") } else if !track.hasContent, !isLoop { parts.append("has nothing to play here") }
+        if track.mix.level != 0 { parts.append("\(track.mix.level.plain) dB") }
+        if track.mix.pan != 0 { parts.append("pan \(track.mix.pan.plain)") }
+        if track.mix.isMuted { parts.append("muted") }
+        if desk.silenced.contains(lane) { parts.append("silenced by the person") }
+        if track.timbre.brightness != 0 { parts.append("brightness \(track.timbre.brightness.plain)") }
+        if let attack = track.timbre.attack { parts.append("attack \(attack.plain)") }
+        if let release = track.timbre.release { parts.append("release \(release.plain)") }
+        let effects = effects(of: track)
+        if !effects.isEmpty { parts.append(effects) }
+        if !track.plugIns.isEmpty { parts.append("plug-ins: " + track.plugIns.map { $0.name + ($0.isOn ? "" : " (off)") }.joined(separator: ", ")) }
+        return parts
+    }
+
+    private static func chords(of song: Song) -> String { song.chords.map { "\($0.name) for \($0.beats.plain) beats" }.joined(separator: ", ") }
+
+    /// The chords of a section, and who plays in it.
+    private static func contents(of section: SongForm.Section, _ form: SongForm) -> String {
+        let tracks = section.loop.tracks, turn = form.turn(of: section.id) ?? 0, heard = form.lanes(in: turn)
+        let players = Lane.allCases.filter(heard.contains).compactMap { tracks[$0]?.name }, resting = Lane.allCases.compactMap { tracks[$0] }.filter { $0.isResting && $0.hasContent }.map(\.name)
+        return [chords(of: section.loop), players.isEmpty ? "nothing plays yet" : join(players) + (players.count == 1 ? " plays" : " play"), resting.isEmpty ? "" : join(resting) + (resting.count == 1 ? " rests" : " rest")]
+            .filter { !$0.isEmpty }.joined(separator: "; ")
+    }
+
     @MainActor
     private static func humGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         guard let hum = desk.session.hum else { throw Refusal("Nobody has hummed anything in this song yet. Call hum_get with listen set to true when the person is ready to hum.") }
-        var song = desk.session.song, middle = 70.0, instrument = Instrument.softLead, place = ", moved to where a lead plays"
+        var song = try scope(arguments, desk).song, middle = 70.0, instrument = Instrument.softLead, place = ", moved to where a lead plays"
         let named = try arguments.text("track").map { try find($0, in: song) }
         if let lane = named, let track = song.tracks[lane], track.instrument.hasPitch {
             let pitches = track.notes.map(\.pitch).sorted()
@@ -132,10 +165,11 @@ extension Tools {
 
     @MainActor
     private static func trackAdd(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let song = desk.session.song
+        let scope = try scope(arguments, desk), song = scope.song
         let name = try arguments.require("name", arguments.text("name"))
         let instrument = try arguments.require("instrument", arguments.choice("instrument", Instrument.self))
-        guard instrument != .vocals else { throw Refusal("Only the person can sing. Call vocals_record when they are ready.") }
+        guard instrument != .vocals else { throw Refusal("Only the person can sing. Call vocals_record when they are ready. A voice from a sound file is added with audio_add.") }
+        guard instrument != .audio else { throw Refusal("Sound files are added with audio_add.") }
         if let lane = lane(called: name, in: song) {
             throw Refusal("There is a track called \(song.tracks[lane]!.name) already. Change it with notes_write or track_update, or choose another name.")
         }
@@ -149,9 +183,10 @@ extension Tools {
         track.mix.level = try arguments.number("level", in: levels) ?? 0
         track.mix.pan = try arguments.number("pan", in: -1...1) ?? 0
         track.effects = try arguments.amounts("effects", Effect.self)
-        let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", [.add(lane, track)])
-        let effects = effects(of: track)
-        return "Step \(step.id): added \(name), \(instrument.name), \(count(notes))\(effects.isEmpty ? "" : ", with \(effects)"). \(desk.whenHeard)"
+        let changes = scope.sections.enumerated().map { index, section in (index == 0 ? Change.add(lane, track) : .write(lane, notes, from: 0, to: Song.beats)).within(section.id) }
+        let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", changes)
+        let effects = effects(of: track), elsewhere = scope.sections.count < scope.form.sections.count ? " It has nothing to play in the other sections yet." : ""
+        return "Step \(step.id): added \(name), \(instrument.name), \(count(notes))\(scope.place)\(effects.isEmpty ? "" : ", with \(effects)").\(elsewhere) \(desk.whenHeard(in: scope.sections))"
     }
 
     @MainActor
@@ -159,8 +194,8 @@ extension Tools {
         let (lane, track) = try track(arguments, desk)
         var changes: [Change] = [], did: [String] = []
         if let instrument = try arguments.choice("instrument", Instrument.self) {
-            guard track.vocal == nil else { throw Refusal("\(track.name) is a recorded voice. Change it with vocals_set.") }
-            guard instrument != .vocals, instrument.isKit == track.instrument.isKit, instrument.isPercussion == track.instrument.isPercussion else {
+            guard track.instrument.playsNotes else { throw Refusal(track.instrument == .vocals ? "\(track.name) is a recorded voice. Change it with vocals_set." : "\(track.name) plays a sound file. Change it with audio_set.") }
+            guard instrument.playsNotes, instrument.isKit == track.instrument.isKit, instrument.isPercussion == track.instrument.isPercussion else {
                 throw Refusal("\(track.name) plays \(track.instrument.name), and its notes mean nothing to \(instrument.name). Add a new track with track_add, and take this one out if it is no longer needed.")
             }
             changes.append(.instrument(lane, instrument))
@@ -173,7 +208,7 @@ extension Tools {
         }
         for (name, path) in [("attack", \Timbre.attack), ("release", \Timbre.release)] {
             guard let seconds = try arguments.number(name, in: 0...5) else { continue }
-            guard track.instrument.hasPitch else { throw Refusal("\(track.name) is \(track.vocal == nil ? track.instrument.name : "a recorded voice"), which has no \(name). Its brightness can be changed.") }
+            guard track.instrument.hasPitch else { throw Refusal("\(track.name) is \(track.instrument.playsNotes ? track.instrument.name : track.instrument == .vocals ? "a recorded voice" : "a sound file"), which has no \(name). Its brightness can be changed.") }
             timbre[keyPath: path] = seconds
             did.append("has \(name) set to \(seconds.plain) seconds")
         }
@@ -181,21 +216,21 @@ extension Tools {
         guard !did.isEmpty else { throw Refusal("Say what to change: instrument, brightness, attack or release.") }
 
         let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) \(did[0])", changes)
-        return "Step \(step.id): \(track.name) \(did.joined(separator: ", and ")). \(desk.whenHeard)"
+        return "Step \(step.id): \(track.name) \(did.joined(separator: ", and ")). \(desk.whenHeard())"
     }
 
     @MainActor
     private static func trackRemove(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let (lane, track) = try track(arguments, desk)
         let step = desk.add(did: try arguments.text("caption") ?? "Took out \(track.name)", [.remove(lane)])
-        return "Step \(step.id): took out \(track.name). Left are \(list(desk.session.song)). \(desk.whenHeard)"
+        return "Step \(step.id): took out \(track.name). Left are \(list(desk.session.song)). \(desk.whenHeard())"
     }
 
     // MARK: - Notes
 
     @MainActor
     private static func chordsSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let song = desk.session.song
+        let scope = try scope(arguments, desk), song = scope.song
         let chords = try (arguments.list("chords") ?? []).map { entry in
             guard let name = entry["name"]?.text, let beats = entry["beats"]?.number, beats >= 0.5 else {
                 throw Refusal("Each chord needs a name and a number of beats, such as {\"name\":\"Dm7\",\"beats\":4}.")
@@ -206,10 +241,10 @@ extension Tools {
         }
         guard !chords.isEmpty else { throw Refusal("chords is missing.") }
         let total = chords.reduce(0) { $0 + $1.beats }
-        guard total <= Song.beats else { throw Refusal("These chords last \(total.plain) beats, and the loop has 16. Make them shorter, or use fewer.") }
+        guard total <= Song.beats else { throw Refusal("These chords last \(total.plain) beats, and \(scope.form.isLoop ? "the loop" : "a section") has 16. Make them shorter, or use fewer.") }
 
         let notes = Chord.notes(chords), names = chords.map(\.name).joined(separator: ", ")
-        var changes: [Change] = [.chords(chords)], player: Lane
+        var changes = scope.each(.chords(chords)), player: Lane
         if let wanted = try arguments.text("track") {
             player = try find(wanted, in: song)
         } else if let lane = lane(called: "Chords", in: song) {
@@ -219,45 +254,46 @@ extension Tools {
                 throw Refusal("All \(Lane.count) tracks are in use: \(list(song)). Name the track that should play the chords.")
             }
             player = free
-            changes.append(.add(free, Track(name: "Chords", instrument: .polySynth)))
+            changes.append(Change.add(free, Track(name: "Chords", instrument: .polySynth)).within(scope.sections[0].id))
         }
         if let track = song.tracks[player], !track.instrument.hasPitch { throw Refusal("\(track.name) can't play chords.") }
-        changes.append(.write(player, notes, from: 0, to: Song.beats))
+        changes += scope.each(.write(player, notes, from: 0, to: Song.beats))
 
         let step = desk.add(did: try arguments.text("caption") ?? names, changes)
-        let others = Lane.allCases.filter { $0 != player }.compactMap { song.tracks[$0] }.filter { $0.instrument.hasPitch }
+        let others = Lane.allCases.filter { $0 != player }.compactMap { song.tracks[$0] }.filter { $0.instrument.hasPitch && $0.isPlaying }
         let warning = song.chords == chords || others.isEmpty ? "" : " \(join(others.map(\.name))) still \(others.count == 1 ? "has its" : "have their") old notes, so rewrite what no longer fits."
         let voicings = Set(chords.map(\.name)).count > 8 ? "" : " as " + chords.reduce(into: [String]()) { list, chord in
             let voicing = "\(chord.name) (\((chord.pitches ?? []).map(Pitch.name).joined(separator: " ")))"
             if !list.contains(voicing) { list.append(voicing) }
         }.joined(separator: ", ")
         let track = desk.session.song.tracks[player]!
-        return "Step \(step.id): \(track.name), \(track.instrument.name), plays the chords\(voicings). \(desk.whenHeard)\(warning)"
+        return "Step \(step.id): \(track.name), \(track.instrument.name), plays the chords\(scope.place)\(voicings). \(desk.whenHeard(in: scope.sections))\(warning)"
     }
 
     @MainActor
     private static func notesWrite(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let (lane, track) = try track(arguments, desk)
-        guard track.vocal == nil else { throw Refusal("\(track.name) is a recorded voice and has no notes. To give the melody to an instrument, ask the person to hum it with hum_get.") }
+        let scope = try scope(arguments, desk), lane = try track(arguments, desk).0, track = scope.song.tracks[lane]!
+        guard track.instrument != .audio else { throw Refusal("\(track.name) plays a sound file and has no notes. Change it with audio_set, or add another track with track_add.") }
+        guard track.instrument.playsNotes else { throw Refusal("\(track.name) is a recorded voice and has no notes. To give the melody to an instrument, ask the person to hum it with hum_get.") }
         let notes = try NoteList.read(arguments.list("notes") ?? [], for: track.instrument, repeatEvery: repeatEvery(arguments))
         let from = try arguments.number("from", in: 0...Song.beats) ?? 0, to = try arguments.number("to", in: 0...Song.beats) ?? Song.beats
         let change: Change, did: String
         switch try arguments.text("mode") ?? "replace" {
         case "add":
             guard !notes.isEmpty else { throw Refusal("There are no notes to add.") }
-            guard track.notes.count + notes.count <= 512 else { throw Refusal("\(track.name) would have more than 512 notes.") }
+            guard scope.sections.allSatisfy({ ($0.loop.tracks[lane]?.notes.count ?? 0) + notes.count <= 512 }) else { throw Refusal("\(track.name) would have more than 512 notes.") }
             change = .write(lane, notes, from: 0, to: 0)
             did = "added \(count(notes)) to \(track.name)"
         case "replace":
             guard from < to else { throw Refusal("from should be less than to.") }
             guard notes.allSatisfy({ $0.beat >= from && $0.beat < to }) else { throw Refusal("Some notes start outside beats \(from.plain) to \(to.plain), which is the part you are replacing.") }
-            if notes.isEmpty, from == 0, to == Song.beats { throw Refusal("notes is missing. To silence a track, use mix_set with mute, or track_remove.") }
+            if notes.isEmpty, from == 0, to == Song.beats { throw Refusal("notes is missing. To silence a track, use mix_set with mute, or track_remove. To leave it out of one section, use section_set with rest.") }
             change = .write(lane, notes, from: from, to: to)
             did = "\(track.name) has \(count(notes, "new note"))" + (to - from < Song.beats ? " from beat \(from.plain) to \(to.plain)" : "")
         default: throw Refusal("mode should be replace or add.")
         }
-        let step = desk.add(did: try arguments.text("caption") ?? "New notes for \(track.name)", [change])
-        return "Step \(step.id): \(did). \(desk.whenHeard)"
+        let step = desk.add(did: try arguments.text("caption") ?? "New notes for \(track.name)", scope.each(change))
+        return "Step \(step.id): \(did)\(scope.place). \(desk.whenHeard(in: scope.sections))"
     }
 
     private static func repeatEvery(_ arguments: Arguments) throws -> Double? {
@@ -273,7 +309,7 @@ extension Tools {
         let amount = try arguments.require("amount", arguments.number("amount", in: 0...1))
         let did = amount == 0 ? "\(track.name) without \(effect.rawValue)" : "\(effect.rawValue.capitalized) on \(track.name)"
         let step = desk.add(did: try arguments.text("caption") ?? did, [.effect(lane, effect, amount)])
-        return "Step \(step.id): \(effect.rawValue) on \(track.name) went from \(track.amount(of: effect).plain) to \(amount.plain). \(desk.whenHeard)"
+        return "Step \(step.id): \(effect.rawValue) on \(track.name) went from \(track.amount(of: effect).plain) to \(amount.plain). \(desk.whenHeard())"
     }
 
     @MainActor
@@ -305,14 +341,14 @@ extension Tools {
         guard let first = did.first else { throw Refusal("Say what to change: level, pan, mute or solo.") }
         let step = desk.add(did: try arguments.text("caption") ?? caption ?? first.prefix(1).uppercased() + first.dropFirst(), changes)
         let silenced = desk.silenced.contains(lane) ? " The person has silenced \(track.name) by hand, so they won't hear it until they switch it back on." : ""
-        return "Step \(step.id): \(did.joined(separator: ", and ")). \(desk.whenHeard)\(silenced)"
+        return "Step \(step.id): \(did.joined(separator: ", and ")). \(desk.whenHeard())\(silenced)"
     }
 
     @MainActor
     private static func tempoSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let tempo = try arguments.require("bpm", arguments.number("bpm", in: Song.tempos)), old = desk.session.song.tempo
         let step = desk.add(did: try arguments.text("caption") ?? "\(tempo.plain) beats per minute", [.tempo(tempo)])
-        return "Step \(step.id): the tempo went from \(old.plain) to \(tempo.plain) BPM. \(desk.whenHeard)"
+        return "Step \(step.id): the tempo went from \(old.plain) to \(tempo.plain) BPM. \(desk.whenHeard())"
     }
 
     // MARK: - Voices
@@ -327,10 +363,13 @@ extension Tools {
 
     @MainActor
     private static func vocalsSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let song = desk.session.song, singers = Lane.allCases.filter { song.tracks[$0]?.vocal != nil }
+        let scope = try scope(arguments, desk), song = scope.song, singers = Lane.allCases.filter { lane in scope.form.sections.contains { $0.loop.tracks[lane]?.vocal != nil } }
         guard let first = singers.first else { throw Refusal("Nobody has sung yet. Call vocals_record when the person is ready to sing.") }
         let lane = try arguments.text("track").map { try find($0, in: song) } ?? first
-        guard let track = song.tracks[lane], var vocal = track.vocal else { throw Refusal("\(song.tracks[lane]?.name ?? "That") is not a recorded voice. Those are \(join(singers.map { song.tracks[$0]!.name })).") }
+        // What somebody sang may be in another section.
+        guard let section = (scope.sections + scope.form.sections).first(where: { $0.loop.tracks[lane]?.vocal != nil }), let track = section.loop.tracks[lane], var vocal = track.vocal else {
+            throw Refusal("\(song.tracks[lane]?.name ?? "That") is not a recorded voice. Those are \(join(singers.map { song.tracks[$0]!.name })).")
+        }
         guard try arguments.text("track") != nil || singers.count == 1 else { throw Refusal("Say which voice: \(join(singers.map { song.tracks[$0]!.name })).") }
 
         var did: [String] = []
@@ -351,8 +390,8 @@ extension Tools {
             did.append(isClean ? "has nothing but the voice in it" : "is the whole recording")
         }
         guard let caption = did.first else { throw Refusal("Say what to change: voice, shift, delay_ms or clean.") }
-        let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) \(caption)", [.vocal(lane, vocal)])
-        return "Step \(step.id): \(track.name) \(did.joined(separator: ", and ")). \(desk.whenHeard)"
+        let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) \(caption)", scope.form.changes(on: lane, to: vocal, in: section.id))
+        return "Step \(step.id): \(track.name) \(did.joined(separator: ", and ")). \(desk.whenHeard(in: [section]))"
     }
 
     // MARK: - Plug-ins
@@ -382,7 +421,7 @@ extension Tools {
         if try arguments.flag("remove") == true {
             list.remove(at: index)
             let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) without \(plugIn.name)", [.plugIns(lane, list)])
-            return "Step \(step.id): took \(plugIn.name) off \(track.name). \(desk.whenHeard)"
+            return "Step \(step.id): took \(plugIn.name) off \(track.name). \(desk.whenHeard())"
         }
 
         // All of the names are checked before anything moves.
@@ -425,7 +464,7 @@ extension Tools {
         (now[place].settings, now[place].isOn) = (after.0, isOn)
         let did = isNew ? "\(track.name) goes through \(plugIn.name)" : wanted.isEmpty ? "\(plugIn.name) on \(track.name) is \(isOn ? "on" : "off")" : "\(plugIn.name) adjusted on \(track.name)"
         let step = desk.add(did: try arguments.text("caption") ?? did, [.plugIns(lane, now)])
-        return "Step \(step.id): \(did)\(turned.isEmpty ? "" : ", with \(join(turned))"). \(desk.whenHeard)" + (isNew ? "\n\(readout(after.1))" : "")
+        return "Step \(step.id): \(did)\(turned.isEmpty ? "" : ", with \(join(turned))"). \(desk.whenHeard())" + (isNew ? "\n\(readout(after.1))" : "")
     }
 
     private static func describe(_ knob: PlugIn.Knob, _ value: Double) -> String {
@@ -449,16 +488,6 @@ extension Tools {
         let tempo = try arguments.number("bpm", in: Song.tempos) ?? Song.defaultTempo
         desk.startNewSong(title: title, tempo: tempo)
         return "“\(title)” is open and empty, at \(tempo.plain) BPM. “\(old)” is kept in the Song menu. Drums or chords are a good first track."
-    }
-
-    @MainActor
-    private static func playbackSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        switch try arguments.require("action", arguments.text("action")) {
-        case "play": desk.play(); return "The song is playing."
-        case "pause": desk.pause(); return "The song is paused."
-        case "start_over": desk.startOver(); return "The session plays from its first step, and adds one step each time round the loop."
-        default: throw Refusal("action should be play, pause or start_over.")
-        }
     }
 
     @MainActor
@@ -506,7 +535,7 @@ extension Tools {
         }
         guard step.isOn != isOn else { return "Step \(step.id), “\(step.did)”, is \(isOn ? "on" : "off") already." }
         desk.setStep(step.id, isOn: isOn)
-        return "Step \(step.id), “\(step.did)”, is \(isOn ? "back" : "off"). \(desk.whenHeard)"
+        return "Step \(step.id), “\(step.did)”, is \(isOn ? "back" : "off"). \(desk.whenHeard())"
     }
 
     // MARK: - Saying it
@@ -515,19 +544,68 @@ extension Tools {
 
     private static func count(_ notes: [Note], _ word: String = "note") -> String { "\(notes.count) \(word)\(notes.count == 1 ? "" : "s")" }
 
-    private static func effects(of track: Track) -> String {
+    static func effects(of track: Track) -> String {
         Effect.allCases.filter { track.amount(of: $0) > 0 }.map { "\($0.rawValue) \(track.amount(of: $0).plain)" }.joined(separator: ", ")
+    }
+
+    // MARK: - Finding sections
+
+    /// The sections that a call is about.
+    struct Scope {
+        let form: SongForm
+        let sections: [SongForm.Section]
+
+        /// What plays in the first of them.
+        var song: Song { sections[0].loop }
+        /// The same change in each of them.
+        func each(_ change: Change) -> [Change] { sections.map { change.within($0.id) } }
+        /// Where something happens. A song that is a single loop has only one place.
+        var place: String { form.sections.count == 1 ? "" : sections.count > 1 ? " in all sections" : " in “\(sections[0].name)”" }
+    }
+
+    /// The section they name, all of them, or the one that plays.
+    @MainActor
+    static func scope(_ arguments: Arguments, _ desk: any Desk) throws -> Scope {
+        let form = desk.form
+        guard let name = try arguments.text("section") else { return Scope(form: form, sections: [form.section(in: desk.turn)]) }
+        if form.section(called: name) == nil, ["all", "every", "everywhere", "allsections"].contains(Arguments.simple(name)) { return Scope(form: form, sections: form.sections) }
+        return Scope(form: form, sections: [try find(section: name, in: form)])
+    }
+
+    static func find(section name: String, in form: SongForm) throws -> SongForm.Section {
+        if let section = form.section(called: name) { return section }
+        throw Refusal(form.sections.count == 1
+            ? "The song is a single loop so far, and has no section called \(name). Leave section out, or add one with section_add."
+            : "There is no section called \(name). The sections are \(join(form.sections.map(\.name))).")
+    }
+
+    /// Goes to the section where the person is about to sing.
+    @MainActor
+    private static func goThere(_ arguments: Arguments, _ desk: any Desk) throws {
+        guard let name = try arguments.text("section") else { return }
+        let form = desk.form, section = try find(section: name, in: form)
+        guard form.section(in: desk.turn).id != section.id, let turn = form.turn(of: section.id, from: desk.turn) else { return }
+        desk.setLooping(true)
+        desk.go(to: turn)
     }
 
     // MARK: - Finding tracks
 
+    /// The track that a step is about, and in which section.
     @MainActor
-    private static func track(_ arguments: Arguments, _ desk: any Desk) throws -> (Lane, Track) {
+    private static func changed(by step: Step, _ desk: any Desk) -> (track: Track, place: String)? {
+        let form = desk.form
+        guard let change = step.changes.last(where: { $0.lane != nil }), let lane = change.lane, let section = form[change.section ?? SongForm.first], let track = section.loop.tracks[lane] else { return nil }
+        return (track, form.sections.count > 1 ? " in “\(section.name)”" : "")
+    }
+
+    @MainActor
+    static func track(_ arguments: Arguments, _ desk: any Desk) throws -> (Lane, Track) {
         let song = desk.session.song, lane = try find(arguments.require("track", arguments.text("track")), in: song)
         return (lane, song.tracks[lane]!)
     }
 
-    private static func find(_ name: String, in song: Song) throws -> Lane {
+    static func find(_ name: String, in song: Song) throws -> Lane {
         if let lane = lane(called: name, in: song) { return lane }
         // “The piano” is clear enough when there is only one.
         let wanted = Arguments.simple(name), close = song.tracks.filter {
@@ -542,11 +620,11 @@ extension Tools {
         Lane.allCases.first { lane in song.tracks[lane].map { Arguments.simple($0.name) == Arguments.simple(name) } == true }
     }
 
-    private static func list(_ song: Song) -> String {
+    static func list(_ song: Song) -> String {
         song.tracks.isEmpty ? "no tracks" : join(Lane.allCases.compactMap { song.tracks[$0]?.name })
     }
 
-    private static func join(_ names: [String]) -> String {
+    static func join(_ names: [String]) -> String {
         names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names.last!
     }
 }

@@ -344,9 +344,9 @@ case "hear":
         @Sendable func time() -> String { String(format: "%5d ms", Int(start.duration(to: .now) / .milliseconds(1))) }
         print(path)
         // As if the key was let go at the end of the recording, and then as if the microphone was clicked.
-        let held = try await ear.hear(until: .when { false }, expecting: Phrases.expected(in: played.song)) { print(time(), $0) }
+        let held = try await ear.hear(until: .when { false }, expecting: Phrases.expected(in: played.form)) { print(time(), $0) }
         print(time(), "= \(held)")
-        let clicked = try await ear.hear(until: .quiet { false }, expecting: Phrases.expected(in: played.song)) { _ in }
+        let clicked = try await ear.hear(until: .quiet { false }, expecting: Phrases.expected(in: played.form)) { _ in }
         print(time(), "= \(clicked) (clicked)")
     }
 

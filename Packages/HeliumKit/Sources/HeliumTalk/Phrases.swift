@@ -20,11 +20,13 @@ public enum Phrases {
         case nothingToDo(String)
     }
 
-    public static func order(for sentence: String, in session: Session) -> Order? {
+    /// `turn` is the place in the order that plays, for "the next part" and the like.
+    public static func order(for sentence: String, in session: Session, turn: Int = 0) -> Order? {
         var words = words(in: sentence)
+        let start = Match(form: session.form, turn: turn)
         while true {
             for (pattern, meaning) in patterns {
-                if let match = match(words[...], pattern[...], in: session), let order = meaning(match, session) { return order }
+                if let match = match(words[...], pattern[...], in: session, so: start), let order = meaning(match, session) { return order }
             }
             guard let politer = withoutPoliteness(words) else { return nil }
             words = politer
@@ -34,18 +36,26 @@ public enum Phrases {
     // MARK: - What they mean
 
     private struct Match {
+        var form: SongForm
+        /// The place in its order that plays.
+        var turn: Int
         var track: Track?
         var number: Double?
         var size = Size.plain
         var voice: Voice?
+        var place: Place?
     }
+
+    /// Where in a song: the section that plays, another one, or one of the times that it comes.
+    private enum Place { case here, section(SongForm.Section), turn(Int) }
 
     private enum Size { case small, plain, large }
 
     private typealias Meaning = @Sendable (Match, Session) -> Order?
 
     /// `a|b` is one word or the other, and `a?` may be missing. TRACK is any name of a track, NUMBER a number, VOICE one that
-    /// a recording can be turned into, and SOME may be words such as "a little" or "much". "The" is never heard.
+    /// a recording can be turned into, PLACE a section such as "second verse" or "this part", and SOME may be words such as
+    /// "a little" or "much". "The" is never heard.
     private static let phrases: [(Meaning, [String])] = [
         (neverMind, ["never mind", "nevermind|cancel", "cancel|forget|scratch it|that"]),
         (anotherVoice, openings(["record|sing|add a? another|second|backing voice|vocal|vocals|singer"])),
@@ -61,7 +71,26 @@ public enum Phrases {
         } + ["use|try|add? a|an? VOICE voice", "give me a|an? VOICE voice?"]),
         (play, ["play|start|resume it|song|music?", "start|keep playing|going", "continue"]),
         (pause, ["pause|stop it|song|music|playing?", "hold on"]),
-        (startOver, ["start over", "play|take? it|song? from top|start|beginning", "play it|song? again"]),
+        (startOver, ["start over", "play|take? it|song? from top|start|beginning", "play it|song? again", "go|jump|skip back? to top|start|beginning"]),
+        (wholeSong, openings([
+            "play|hear|start whole|entire|full|complete song|thing|track|tune from? top|start|beginning?", "play|hear it|song|this? from start|beginning|top to end|finish|bottom", "play|hear it|song|this? all? way? through",
+        ])),
+        (loop, ["loop|repeat it|this", "loop|repeat PLACE", "keep looping|repeating it|this?", "keep looping|repeating|playing PLACE", "stay here", "stay in|on|with? PLACE"]),
+        (goOn, ["stop|quit looping|repeating it|this?", "stop|quit looping|repeating PLACE", "don't loop|repeat it|this?", "go|move|carry|play on", "go|move|carry|play on with it|song", "let it|song go|move|play|run on"]),
+        (nextPart, ["go|skip|jump|move|play? on|ahead|forward? to? next part|section|bit", "skip this? part|section|bit"]),
+        (lastPart, ["go|skip|jump|move|play? back? to? previous part|section|bit", "go|skip|jump|move back a|one part|section|bit"]),
+        (goTo, [
+            "go|jump|skip|move|switch on|back|ahead|forward|over|straight|right? to PLACE", "take|bring me|us back|ahead|forward|over|straight|right? to PLACE", "play|start PLACE", "start|begin at PLACE",
+        ] + openings(["hear PLACE"])),
+        (goOnFrom, ["play|start|begin|go|continue|take? it|song? on? from PLACE on|onwards?"]),
+        (rest, [
+            "mute|silence|skip|lose|cut TRACK in|during|for? PLACE", "no|without TRACK in|during|for? PLACE", "take|leave|keep TRACK out of|in|during|for? PLACE", "turn|switch TRACK off in|during|for? PLACE",
+            "turn|switch off TRACK in|during|for? PLACE",
+        ]),
+        (unrest, [
+            "unmute TRACK in|during|for? PLACE", "bring|put TRACK back in|into|for? PLACE", "bring|put back TRACK in|into|for? PLACE", "turn|switch TRACK back? on in|during|for? PLACE",
+            "turn|switch on TRACK in|during|for? PLACE",
+        ]),
         (undo, ["undo it|that?", "undo last one|step|change|thing", "take it|that back", "go back"]),
         (redo, ["redo it|that?", "put|bring it|that back"]),
         (showStudio, ["show|open me? timeline|studio|tracks|notes", "go|switch|take me? back? to timeline|studio|tracks", "timeline|studio view?"]),
@@ -119,6 +148,57 @@ public enum Phrases {
     private static func playback(_ action: String) -> Meaning {
         { _, _ in .use(tool: "playback_set", ["action": .text(action)]) }
     }
+
+    // MARK: - Sections
+
+    /// From its first beat to its last. All there is to a single loop is heard anyway.
+    private static let wholeSong: Meaning = { match, _ in .use(tool: "playback_set", match.form.isLoop ? ["action": "play"] : ["mode": "song", "action": "start_over"]) }
+
+    private static let loop: Meaning = { match, _ in match.form.isLoop && match.place != nil ? nil : playback(at: match.place, mode: match.form.isLoop ? nil : "loop") }
+    private static let goTo: Meaning = { match, _ in match.form.isLoop ? nil : playback(at: match.place) }
+    private static let goOnFrom: Meaning = { match, _ in match.form.isLoop ? nil : playback(at: match.place, mode: "song") }
+    private static let goOn: Meaning = { match, _ in match.form.isLoop ? nil : playback(at: nil, mode: "song") }
+
+    private static let nextPart = part(1, "This is the last part"), lastPart = part(-1, "This is the first part")
+
+    private static func part(_ step: Int, _ end: String) -> Meaning {
+        { match, _ in
+            let turn = match.turn + step
+            guard !match.form.isLoop else { return nil }
+            return match.form.order.indices.contains(turn) ? playback(at: .turn(turn)) : .nothingToDo(end)
+        }
+    }
+
+    private static func playback(at place: Place?, mode: String? = nil) -> Order {
+        var arguments: [String: JSON] = ["action": "play"]
+        if let mode { arguments["mode"] = .text(mode) }
+        switch place {
+        case .section(let section): arguments["section"] = .text(section.name)
+        case .turn(let turn): arguments["place"] = .number(Double(turn + 1))
+        case .here, nil: break
+        }
+        return .use(tool: "playback_set", .object(arguments))
+    }
+
+    private static let rest = resting(true), unrest = resting(false)
+
+    /// Only for a section as a whole. One of the times that it comes would have to become a section of its own first.
+    private static func resting(_ isResting: Bool) -> Meaning {
+        { match, _ in
+            guard match.form.sections.count > 1, let name = match.track?.name else { return nil }
+            let section: SongForm.Section
+            switch match.place {
+            case .here: section = match.form.section(in: match.turn)
+            case .section(let named): section = named
+            case .turn, nil: return nil
+            }
+            guard let track = section.loop.tracks.values.first(where: { $0.name == name }) else { return nil }
+            if track.isResting == isResting { return .nothingToDo("\(name): \(isResting ? "already silent" : "already") in \(section.name)") }
+            return .use(tool: "section_set", ["section": .text(section.name), isResting ? "rest" : "play": [.text(name)]])
+        }
+    }
+
+    // MARK: - The stage
 
     private static let showStudio = view("studio"), showStage = view("stage"), showProjector = view("projector")
     private static let project: Meaning = { _, _ in .use(tool: "stage_set", ["project": true]) }
@@ -192,7 +272,7 @@ public enum Phrases {
 
     // MARK: - Matching
 
-    private static func match(_ words: ArraySlice<String>, _ pattern: ArraySlice<String>, in session: Session, so far: Match = Match()) -> Match? {
+    private static func match(_ words: ArraySlice<String>, _ pattern: ArraySlice<String>, in session: Session, so far: Match) -> Match? {
         guard var next = pattern.first else { return words.isEmpty ? far : nil }
         let rest = pattern.dropFirst()
         let isOptional = next.hasSuffix("?")
@@ -200,7 +280,7 @@ public enum Phrases {
 
         switch next {
         case "TRACK":
-            let song = session.song
+            let song = far.form.sections[0].loop
             for count in stride(from: min(4, words.count), to: 0, by: -1) {
                 guard let track = find(words.prefix(count).joined(separator: " "), in: song, lastVoice: session.lastVoice) else { continue }
                 var match = far
@@ -218,6 +298,13 @@ public enum Phrases {
                 var match = far
                 match.voice = voice
                 if let found = Self.match(words.dropFirst(name.count), rest, in: session, so: match) { return found }
+            }
+        case "PLACE":
+            for count in stride(from: min(5, words.count), to: 0, by: -1) {
+                guard let place = place(Array(words.prefix(count)), in: far.form, from: far.turn) else { continue }
+                var match = far
+                match.place = place
+                if let found = Self.match(words.dropFirst(count), rest, in: session, so: match) { return found }
             }
         case "SOME":
             for (amount, size) in amounts where words.starts(with: amount) {
@@ -252,10 +339,11 @@ public enum Phrases {
         }.joined(separator: " ")
     }
 
-    /// Words worth listening for: the names of the tracks, and what people say in a studio and nowhere else.
-    public static func expected(in song: Song) -> [String] {
-        let words = ["bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector", "vocals", "vocoder", "auto-tune", "choir", "harmony"]
-        return words + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name }
+    /// Words worth listening for: the names of the tracks and the sections, and what people say in a studio and nowhere else.
+    public static func expected(in form: SongForm) -> [String] {
+        let song = form.sections[0].loop
+        let words = ["verse", "chorus", "pre-chorus", "intro", "outro", "bridge", "bass", "hi-hat", "clap", "snare", "kick drum", "cowbell", "tambourine", "arpeggiator", "arpeggio", "synth", "pad", "chord", "BPM", "reverb", "phaser", "off-beats", "livelier", "projector", "vocals", "vocoder", "auto-tune", "choir", "harmony"]
+        return words + Instrument.played.map(\.name) + Lane.allCases.compactMap { song.tracks[$0]?.name } + form.sections.map(\.name)
     }
 
     /// Nobody ends a sentence on its last word. “On”, “in” and “more” are not among these, because people do end on them.
@@ -284,6 +372,45 @@ public enum Phrases {
         if let opening = openings.first(where: { words.count > $0.count && words.starts(with: $0) }) { return Array(words.dropFirst(opening.count)) }
         if let closing = closings.first(where: { words.count > $0.count && words.suffix($0.count).elementsEqual($0) }) { return words.dropLast(closing.count) }
         return nil
+    }
+
+    // MARK: - Sections
+
+    private static let numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    private static let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
+
+    /// The one place in the song that somebody can mean by this: "chorus", "verse two", "second verse", "last chorus", "this part".
+    /// A longer sentence with the name of a section in it is not one.
+    private static func place(_ words: [String], in form: SongForm, from turn: Int) -> Place? {
+        func plain(_ words: some Sequence<String>) -> String { words.joined().lowercased().filter { $0.isLetter || $0.isNumber } }
+        if let exact = form.sections.first(where: { plain([$0.name]) == plain(words) }) { return .section(exact) }
+
+        var words = words.map { word in numbers.firstIndex(of: word).map { String($0 + 1) } ?? word }
+        let isPart = words.count > 1 && ["part", "section", "bit"].contains(words.last)
+        if words == ["here"] || isPart && words.count == 2 && ["this", "current"].contains(words[0]) { return .here }
+        if isPart { words.removeLast() }
+        guard let first = words.first, let last = words.last else { return nil }
+
+        /// The sections with this name, whatever number comes after it. More than one may be meant by "choruses".
+        func family(_ words: some Sequence<String>) -> [SongForm.Section] {
+            let name = plain(words)
+            return form.sections.filter { section in
+                let base = plain([String(section.name.reversed().drop { $0.isNumber || $0 == " " }.reversed())])
+                return !base.isEmpty && ["", "s", "es"].contains { base + $0 == name }
+            }
+        }
+        func numbered(_ number: Int, _ sections: [SongForm.Section]) -> SongForm.Section? {
+            sections.first { $0.name.hasSuffix("\(number)") } ?? (number == 1 ? sections.first { $0.name.last?.isNumber == false } : nil)
+        }
+        if words.count > 1, let number = Int(last) { return numbered(number, family(words.dropLast())).map(Place.section) }
+        if words.count > 1, let count = ordinals.firstIndex(of: first) ?? (["last", "final", "next"].contains(first) ? -1 : nil) {
+            let sections = family(words.dropFirst()), turns = form.order.indices.filter { turn in sections.contains { $0.id == form.order[turn].section } }
+            if count > 0, let section = sections.first(where: { $0.name.hasSuffix("\(count + 1)") }) { return .section(section) }
+            if first == "next" { return turns.first { $0 > turn }.map(Place.turn) }
+            return (count < 0 ? turns.last : turns.indices.contains(count) ? turns[count] : nil).map(Place.turn)
+        }
+        let sections = family(words)
+        return sections.count == 1 ? .section(sections[0]) : nil
     }
 
     // MARK: - Tracks

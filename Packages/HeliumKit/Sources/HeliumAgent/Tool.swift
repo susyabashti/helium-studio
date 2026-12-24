@@ -1,7 +1,5 @@
 import Foundation
 
-import Foundation
-
 /// Something an agent can do. The names and texts are all it gets to see, so they say everything it needs to know.
 public struct Tool: Sendable {
     public var name: String

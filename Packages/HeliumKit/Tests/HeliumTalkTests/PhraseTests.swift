@@ -6,12 +6,12 @@ import Testing
 @Suite struct PhraseTests {
     private var disco: Session { DiscoSession.session }
 
-    private func use(_ sentence: String, in session: Session? = nil) -> String? {
-        guard case .use(let tool, let arguments) = Phrases.order(for: sentence, in: session ?? disco) else { return nil }
-        let words = ["view", "track", "action", "level", "bpm", "mute", "solo", "step", "on", "project"].compactMap { name -> String? in
+    private func use(_ sentence: String, in session: Session? = nil, turn: Int = 0) -> String? {
+        guard case .use(let tool, let arguments) = Phrases.order(for: sentence, in: session ?? disco, turn: turn) else { return nil }
+        let words = ["view", "track", "action", "level", "bpm", "mute", "solo", "step", "on", "project", "mode", "section", "place", "rest", "play"].compactMap { name -> String? in
             guard let value = arguments[name] else { return nil }
             if case .bool(let flag) = value { return "\(name)=\(flag)" }
-            return "\(name)=\(value.text ?? "?")"
+            return "\(name)=\(value.text ?? value.list?.compactMap(\.text).joined(separator: ",") ?? "?")"
         }
         return ([tool] + words).joined(separator: " ")
     }
@@ -116,11 +116,89 @@ import Testing
         #expect(Phrases.order(for: "let me hum it again", in: session) == .hum(track: nil))
     }
 
+    /// Verse, Chorus twice, Verse, Verse 2, Pre-Chorus, Chorus.
+    private var song: Session {
+        var session = disco
+        session.add(did: "Sections", [.renameSection(1, "Verse"), .addSection(2, name: "Chorus", like: 1), .addSection(3, name: "Verse 2", like: 1), .addSection(4, name: "Pre-Chorus", like: 1)])
+        session.add(did: "An order", [.order([.init(1), .init(2, times: 2), .init(1), .init(3), .init(4), .init(2)])])
+        return session
+    }
+
+    @Test(arguments: [
+        ("Play the whole song", "playback_set action=start_over mode=song"),
+        ("Let me hear the full song from the top, please", "playback_set action=start_over mode=song"),
+        ("Play it all the way through", "playback_set action=start_over mode=song"),
+        ("play the song from start to finish", "playback_set action=start_over mode=song"),
+        ("Go back to the beginning", "playback_set action=start_over"),
+        ("Loop the chorus", "playback_set action=play mode=loop section=Chorus"),
+        ("Hey Helium, can you loop this?", "playback_set action=play mode=loop"),
+        ("Loop this part", "playback_set action=play mode=loop"),
+        ("repeat the pre-chorus", "playback_set action=play mode=loop section=Pre-Chorus"),
+        ("Stay here", "playback_set action=play mode=loop"),
+        ("Stay on the chorus", "playback_set action=play mode=loop section=Chorus"),
+        ("Stop looping", "playback_set action=play mode=song"),
+        ("okay, go on", "playback_set action=play mode=song"),
+        ("Move on with the song", "playback_set action=play mode=song"),
+        ("Go to the chorus", "playback_set action=play section=Chorus"),
+        ("Take me back to the verse", "playback_set action=play section=Verse"),
+        ("Play the chorus again", "playback_set action=play section=Chorus"),
+        ("Let me hear verse two", "playback_set action=play section=Verse 2"),
+        ("Play verse one", "playback_set action=play section=Verse"),
+        ("jump to the second verse", "playback_set action=play section=Verse 2"),
+        ("Jump to the second chorus", "playback_set action=play place=6"),
+        ("Play the last chorus", "playback_set action=play place=6"),
+        ("Loop the last chorus", "playback_set action=play mode=loop place=6"),
+        ("skip to the next chorus", "playback_set action=play place=2"),
+        ("Play from the chorus", "playback_set action=play mode=song section=Chorus"),
+        ("take it from the second verse", "playback_set action=play mode=song section=Verse 2"),
+        ("Go on from here", "playback_set action=play mode=song"),
+        ("Next part", "playback_set action=play place=2"),
+        ("Move on to the next section", "playback_set action=play place=2"),
+        ("Skip this part", "playback_set action=play place=2"),
+        ("No drums in the chorus", "section_set section=Chorus rest=Drums"),
+        ("Take the bass line out of verse two", "section_set section=Verse 2 rest=Bass"),
+        ("Mute the drums here", "section_set section=Verse rest=Drums"),
+        ("turn the piano off in this part", "section_set section=Verse rest=Piano"),
+        ("mute the drums", "mix_set track=Drums mute=true"),
+        ("play it again", "playback_set action=start_over"),
+    ])
+    func itFindsItsWayThroughASong(_ sentence: String, _ wanted: String) {
+        #expect(use(sentence, in: song) == wanted)
+    }
+
+    @Test func itKnowsWhereInTheSongItIs() {
+        var session = song
+        #expect(use("next part", in: session, turn: 2) == "playback_set action=play place=4" && use("the previous part", in: session, turn: 2) == "playback_set action=play place=2")
+        #expect(use("the next chorus", in: session, turn: 1) == nil && use("go to the next chorus", in: session, turn: 1) == "playback_set action=play place=6")
+        #expect(Phrases.order(for: "Next section", in: session, turn: 5) == .nothingToDo("This is the last part"))
+        #expect(Phrases.order(for: "go back one section", in: session) == .nothingToDo("This is the first part"))
+        #expect(use("Mute the drums in this section", in: session, turn: 5) == "section_set section=Chorus rest=Drums")
+        #expect(Phrases.order(for: "Bring the drums back in the chorus", in: session) == .nothingToDo("Drums: already in Chorus"))
+        session.add(did: "No drums", [Change.rest(.drums, true).within(2)])
+        #expect(Phrases.order(for: "No drums in the chorus", in: session) == .nothingToDo("Drums: already silent in Chorus"))
+        #expect(use("Bring the drums back in the chorus", in: session) == "section_set section=Chorus play=Drums")
+        #expect(Set(["Chorus", "Verse 2", "Tambourine", "outro"]).isSubset(of: Phrases.expected(in: session.form)))
+    }
+
+    /// Two verses at once, one of the times that a chorus comes, or a part that the song doesn't have.
+    @Test func itLeavesUnclearSectionsToTheAgent() {
+        for sentence in [
+            "No drums in the verses", "No drums in the last chorus", "Play the bridge", "Loop the bridge", "Go to verse 4", "play the fourth chorus", "Play the piano part from the chorus", "Add a chorus",
+            "the chorus", "Loop the chorus twice", "Drop the drums in the chorus", "Make the chorus louder", "Play the chorus without the drums", "Start with the chorus",
+        ] { #expect(Phrases.order(for: sentence, in: song) == nil, "\(sentence)") }
+        for sentence in ["Loop the chorus", "Next part", "Stop looping", "go on", "No drums here"] { #expect(Phrases.order(for: sentence, in: disco) == nil, "\(sentence)") }
+        #expect(use("Play the whole song") == "playback_set action=play" && use("Loop it") == "playback_set action=play")
+        var single = disco
+        single.add(did: "Copied", [.addSection(2, name: "Chorus", like: 1), .renameSection(1, "Verse 1")])
+        #expect(use("No drums in the verse", in: single) == "section_set section=Verse 1 rest=Drums" && use("no drums in the choruses", in: single) == "section_set section=Chorus rest=Drums")
+        #expect(use("go to the first verse", in: single) == "playback_set action=play place=1" && use("go to verse 1", in: single) == "playback_set action=play section=Verse 1")
+    }
+
     @Test func theBassIsNoBase() {
         #expect(Phrases.corrected("Make the base livelier.") == "Make the bass livelier.")
         #expect(Phrases.corrected("Base, cords and a new baseline!") == "Bass, chords and a new bass line!")
         #expect(Phrases.corrected("a basement  record") == "a basement  record")
-        #expect(Phrases.expected(in: disco.song).contains("Tambourine"))
+        #expect(Phrases.expected(in: disco.form).contains("Tambourine"))
     }
 
     @Test func someWordsAreNeverTheLast() {

@@ -11,12 +11,44 @@ final class TestDesk: Desk {
     var silenced: Set<Lane> = []
     var landing: Double { Arrangement.nextBar(after: moment.beat) }
 
-    func add(did: String, _ changes: [Change]) -> Step { session.add(did: did, changes) }
+    /// How the song is played: which turn, round and round or not, and what was asked for last.
+    var course = Course(SongForm())
+    var form: SongForm { session.form }
+    var turn: Int { min(course.turn, form.order.count - 1) }
+    var isLooping: Bool { course.isLooping || form.isLoop }
+    var number = 0, asked: [String] = []
+
+    func add(did: String, _ changes: [Change]) -> Step {
+        let step = session.add(did: did, changes)
+        course.change(to: form, at: landing, goingTo: changes.last { $0.section != nil }?.section)
+        return step
+    }
     func setStep(_ id: Step.ID, isOn: Bool) { session.setStep(id, isOn: isOn) }
     func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
-    func startOver() { moment.beat = 0 }
+    func startOver() { asked.append("start over") }
+    func playSong() { asked.append("play the song"); _ = (setLooping(false), go(to: 0)) }
+    func replay() { asked.append("replay") }
+    func go(to turn: Int) { _ = course.go(to: turn, at: landing) }
+    func setLooping(_ isLooping: Bool) { course.setLooping(isLooping, at: moment.beat) }
+
+    /// The sound files that somebody can find, by the ends of their names.
+    var files: [String: Audio] = [:]
+    var prepared: [Clip] = []
+    /// The person opens another song while a file is on its way.
+    var isInterrupted = false
+    func learn(_ place: URL) async throws -> Audio {
+        if isInterrupted { number += 1 }
+        guard let file = files[place.lastPathComponent] else { throw Refusal("There is nothing at \(place.absoluteString).") }
+        return file
+    }
+    func prepare(_ clip: Clip, of file: Audio, at tempo: Double) async { prepared.append(clip) }
+    func add(did: String, _ changes: [Change], with file: Audio) -> Step {
+        session.keep(file)
+        return add(did: did, changes)
+    }
+    func export(as kind: SoundKind) async throws -> URL { URL(filePath: "/Music/\(session.title).\(kind.rawValue)") }
     /// What the person sees. Nil is the ring.
     var shown: Set<Lane>?
     func showStage() { shown = nil }

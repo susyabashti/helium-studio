@@ -5,6 +5,14 @@ import HeliumSong
 @MainActor
 public protocol Desk: AnyObject {
     var session: Session { get }
+    /// The song as it is put together: its sections, and the order they are played in.
+    var form: SongForm { get }
+    /// The place in the order that plays, or that would.
+    var turn: Int { get }
+    /// That section goes round and round. Otherwise the song goes on to the next one.
+    var isLooping: Bool { get }
+    /// Another one for every song that is opened, to know whether it is still the same.
+    var number: Int { get }
     /// Where the song is now.
     var moment: Moment { get }
     /// Tracks the person silenced by hand. That is about what they want to hear, and not part of the song.
@@ -19,11 +27,28 @@ public protocol Desk: AnyObject {
     var plugIns: [PlugIn.Model] { get }
     /// Loads a plug-in, turns some of its knobs, and answers with what it is like then: all that is set in it, and its knobs.
     func turn(_ knobs: (PlugIn.Knob) -> Double?, of plugIn: PlugIn) async throws -> (settings: Data?, knobs: [PlugIn.Knob])
+    /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
+    func learn(_ place: URL) async throws -> Audio
+    /// Has a part of a sound file ready, so that it can be heard from its first moment on.
+    func prepare(_ clip: Clip, of file: Audio, at tempo: Double) async
+    /// Adds a step that uses a sound file.
+    func add(did: String, _ changes: [Change], with file: Audio) -> Step
+    /// Writes the song to a sound file, without the tracks that are silenced, and answers where it is.
+    func export(as kind: SoundKind) async throws -> URL
     /// Puts the open song away and starts an empty one.
     func startNewSong(title: String, tempo: Double)
     func play()
     func pause()
+    /// From the first beat on: of the song, or of the section that goes round.
     func startOver()
+    /// The whole song, from its first beat to its last.
+    func playSong()
+    /// Tells how the song came to be, one step after another.
+    func replay()
+    /// Goes to another place in the order.
+    func go(to turn: Int)
+    /// Stays with the section that plays, or goes on from here to the end of the song.
+    func setLooping(_ isLooping: Bool)
     /// Shows the ring.
     func showStage()
     /// Shows the timeline, with one track open to see its notes, or none.
@@ -37,10 +62,15 @@ public protocol Desk: AnyObject {
 }
 
 extension Desk {
-    /// When the last change will be heard.
-    var whenHeard: String {
-        let moment = moment
+    /// When the last change will be heard: in some of the sections, or everywhere.
+    func whenHeard(in sections: [SongForm.Section] = []) -> String {
+        let moment = moment, form = form, here = form.section(in: turn).id
         guard moment.isPlaying else { return "The song is paused, so it will be heard when it plays again." }
+        // A section that goes round makes way for the one that has changed. A song that is played to its end does not.
+        if !isLooping, let first = sections.first, !sections.contains(where: { $0.id == here }) {
+            let next = form.order[min(turn + 1, form.order.count)...].first { turn in sections.contains { $0.id == turn.section } }
+            return next.flatMap { form[$0.section] }.map { "It is heard when “\($0.name)” comes." } ?? "“\(first.name)” is over already, so it is heard the next time the song gets there."
+        }
         let seconds = (max(landing - moment.beat, 0) / moment.beatsPerSecond * 10).rounded() / 10
         return "It is heard from the next bar on, in \(seconds.plain) \(seconds == 1 ? "second" : "seconds")."
     }
