@@ -18,8 +18,9 @@ public enum Tools {
         first change. Say what you did in everyday words, because most people here never learned music.
 
         Time is counted in beats from 0 up to 16. That is one loop of 4 bars, so bar 1 starts at 0, bar 2 at 4, bar 3 at 8 and bar 4 at \
-        12, at any speed. A change starts on the next bar, so it never breaks the beat. Every answer tells you what changed, so there \
-        is no need to read the session again unless the person changed something. Independent changes can be made in parallel.
+        12, at any speed. What you change is heard from the next bar on, and everything that belongs to one request is heard together \
+        and undone together. Every answer tells you what changed, so there is no need to read the session again unless the person \
+        changed something. Independent changes can be made in parallel.
 
         A loop can become a song with sections, such as verses and choruses. Each is a loop of its own, with its own notes and chords. \
         Instruments, mix and effects are for the whole song. Tools that write notes work on the section that plays, so name the one you \
@@ -43,7 +44,7 @@ public enum Tools {
         one, or else one from the web that everybody may use, such as public domain or Creative Commons, in the tempo and the key of \
         the song if you can. Put who made it and the license into credit. You can't hear it, so read what audio_add says about it.
 
-        When they drop a recording on Helium for you to make music from, session_get says so. Call reference_get to listen to it first.
+        session_get says when they dropped a recording for you. Listen to it with reference_get first.
 
         Give each change a caption of two to six words. It appears under the picture.
         """
@@ -51,9 +52,9 @@ public enum Tools {
     public static let all: [Tool] = [
         Tool(
             name: "session_get", title: "Read the song",
-            about: "Reads the song: tempo, sections and their order, chords, tracks with their instrument, mix and effects, and the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
+            about: "Reads the song: tempo, sections and their order, chords, tracks with their instrument, mix and effects, and the last of the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
             schema: object([
-                ("detail", #"{"type":"string","enum":["summary","notes"],"description":"summary is the default. notes adds what every track plays."}"#),
+                ("detail", #"{"type":"string","enum":["summary","notes","steps"],"description":"summary is the default. notes adds what every track plays, and steps lists all steps from the first one on."}"#),
                 ("track", #"{"type":"string","description":"Only the notes of this track, or all about its sound file."}"#),
                 ("section", section),
             ]),
@@ -135,7 +136,7 @@ public enum Tools {
                 turned down as well.
                 - chorus makes a sound wide from 0.6 on.
                 - drive makes chords and melodies thicker and rougher from 0.3 on. It flattens drums and basses, so it takes away their \
-                punch. For drums that hit harder, turn the other tracks down with mix_set.
+                punch. For drums that hit harder, use mix_set.
                 """,
             schema: object([
                 ("track", track),
@@ -146,7 +147,7 @@ public enum Tools {
         ),
         Tool(
             name: "mix_set", title: "Set the mix",
-            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.\n\nThe song as a whole is kept from getting too loud, so in a full song, turning a track up mostly squeezes everything else. To bring something out, or to make the drums hit harder, turn all the others down by 3 to 6 instead, the bass too.",
+            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.\n\nThe song as a whole always comes out about as loud as other music, so only the differences between tracks count. To bring something out, or to make the drums hit harder, turn it up by 3 to 6, or turn all the others down by as much, the bass too.",
             schema: object([
                 ("track", track),
                 ("level", level),
@@ -217,7 +218,7 @@ public enum Tools {
         ),
         Tool(
             name: "undo", title: "Undo a step",
-            about: "Leaves a step out of the song, or puts it back. The steps after it stay. Without a step it undoes the last one. When someone says \"undo the piano\", they usually mean the step that added it.",
+            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
             schema: object([
                 ("step", #"{"type":"integer","description":"The number of the step, from session_get or from the answer that made it."}"#),
                 ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),

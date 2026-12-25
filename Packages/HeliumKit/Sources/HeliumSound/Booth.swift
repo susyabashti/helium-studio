@@ -59,6 +59,12 @@ final class Booth {
     func sound(for recipe: Recipe) -> Sound? { sound(for: .voice(recipe)) }
     func sound(for cut: Cut) -> Sound? { sound(for: .cut(cut)) }
 
+    /// What is there already, for somebody who only listens. Nothing is made for them.
+    var finished: Hearing.Sources {
+        func find(_ order: Order) -> Sound? { ready.last { $0.order == order }?.sound }
+        return Hearing.Sources { find(.voice($0)) } file: { find(.cut($0)) } tones: { self.tones(for: $0) }
+    }
+
     /// Nil as long as it isn't there. Then it is on its way, unless the recording or the file is gone.
     private func sound(for order: Order) -> Sound? {
         wanted.insert(order)

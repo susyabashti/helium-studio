@@ -20,9 +20,14 @@ public protocol Desk: AnyObject {
 
     /// Adds a step to the session, and plays the result from the next bar on. Starts a song that never played.
     func add(did: String, _ changes: [Change]) -> Step
-    func setStep(_ id: Step.ID, isOn: Bool)
+    /// Leaves steps out of the song, or puts them back.
+    func setSteps(_ ids: [Step.ID], isOn: Bool)
     /// The beat the last change starts on.
     var landing: Double { get }
+    /// The song that is heard meanwhile, if the last change waits until all is done that somebody asked for in the same breath.
+    var stillHeard: SongForm? { get }
+    /// What a loop sounds like, for an agent that can't hear it. Nobody hears it meanwhile. Nil if there is no telling.
+    func listen(to song: Song) async -> Impression?
     /// The effects by others that are installed on this Mac.
     var plugIns: [PlugIn.Model] { get }
     /// Loads a plug-in, turns some of its knobs, and answers with what it is like then: all that is set in it, and its knobs.
@@ -79,6 +84,7 @@ extension Desk {
     /// When the last change will be heard: in some of the sections, or everywhere.
     func whenHeard(in sections: [SongForm.Section] = []) -> String {
         let moment = moment, form = form, here = form.section(in: turn).id
+        if stillHeard != nil { return "It is heard together with the rest of what they asked for, once you are done." }
         guard moment.isPlaying else { return "The song is paused, so it will be heard when it plays again." }
         // A section that goes round makes way for the one that has changed. A song that is played to its end does not.
         if !isLooping, let first = sections.first, !sections.contains(where: { $0.id == here }) {

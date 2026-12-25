@@ -27,6 +27,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 - A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
 - A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
 - A change starts on the next bar, so it never breaks the beat. The first change to a song also starts it playing.
+- Everything an agent does for one request is one change, however many calls that takes. It is heard together and undone together; see [One request, one change](#one-request-one-change).
 - Each answer says what changed and when it will be heard. The agent does not have to read the whole song again.
 - An error says how to fix the call. For example: "There is no track called keys. The tracks are Drums, Bass and Chords."
 - Tools that change the song take an optional `caption`, a few words that appear under the ring when the change is heard.
@@ -35,7 +36,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `session_get` | optional `detail`: `summary` or `notes`, `track`, `section` | Reads the tempo, sections and their order, chords, tracks and list of steps |
+| `session_get` | optional `detail`: `summary`, `notes` or `steps`, `track`, `section` | Reads the tempo, sections and their order, chords, tracks and the last 24 steps, or all of them |
 | `session_new` | `title`, optional `bpm` | Starts an empty song. The one that was open is kept |
 | `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `section`, `level`, `pan`, `effects` | Adds a track, up to 24 |
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
@@ -54,7 +55,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
-| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
+| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request |
 | `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
 | `plugins_find` | optional `search` | Lists the Audio Unit effects on this Mac |
@@ -76,13 +77,39 @@ A recording that you drop on the ring is no part of the song. `session_get` says
 - Antigravity leaves out the sound that a tool answers with. When Helium starts it, it gets the recording together with the sentence instead.
 - Claude can't listen to sound yet. The answer tells an agent without ears to say so instead of guessing.
 
+## One request, one change
+
+"Make it dreamier" can take an agent five calls: slower, a softer bass, new chords, more room. Heard one by one, a bar apart, some of them clash with what is still to come. So whatever changes the music that plays waits until the agent is done, and then all of it is heard from the next bar on. No change waits longer than 20 seconds.
+
+- A new track doesn't wait, unless something else does already. It can only add to what is there. That is why an empty song still grows track by track while you listen.
+- Sections are heard at once too, and take along what has waited.
+- What you do by hand never waits.
+- One undo takes back the whole request, by voice, with ⌘Z or with the `undo` tool. In the list of steps each part of it can still be left out by itself.
+- "Never mind" while the agent is at work takes back what it has done for that sentence.
+
+Helium knows when the agent that it started is done with a sentence. With an agent that runs somewhere else, a change is heard once three seconds have passed without another one, or when the agent asks for the next sentence with `voice_next`. Codex says which of its calls belong to one request. With other agents, a new request begins after ten seconds without a call.
+
+## Long sessions
+
+An agent reads everything that was ever said in a conversation again for each new sentence, so its answers get slower and use up more of your plan. The song says most of it anyway. So after 15 sentences, or once a lot has piled up, the agent that Helium starts gets a fresh conversation.
+
+- The new one is made while nobody is waiting, and the old one answers until it is ready. Then the old one is closed.
+- It begins with the song as it is, your first sentence about it and the last few, and what the agent said to them. The model and the thinking that you chose stay. A recording that the song was made from is still there to listen to.
+- It also happens after you open another song.
+- An agent that can't close a conversation keeps each of them for 40 sentences, because the old ones stay behind until you quit.
+
+An agent that you started yourself keeps its own conversation. For it as well, `session_get` lists only the latest steps of a long session, unless it asks for all.
+
 ## Playing for people who never learned music
 
-Most people know what they want when they hear it, but not what it is called. An agent knows the words, but it can't hear what it does. So the texts that every agent gets, without anything to install, close both gaps:
+Most people know what they want when they hear it, but not what it is called. An agent knows the words, but it can't hear what it does. So the texts that every agent gets, without anything to install, close both gaps, and Helium listens for the agent:
 
 - [PlainWords.swift](../Packages/HeliumKit/Sources/HeliumAgent/PlainWords.swift) says how to work with somebody who asks for a mood, a place or a band: play something first, make changes big enough to notice, keep what they liked when it isn't right yet, and write captions in everyday words.
-- `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drums hit harder when the other tracks are turned down, not when drums are turned up. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
+- `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drive takes the punch out of drums. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
+- The answer to a change says what Helium heard. If nobody would notice it, if the other tracks cover a new one, or if the drums stand out less than before, the agent learns it while the change still waits, and can put it right before you hear it.
 - `track_add` describes each instrument with words that people use for it, such as "a music box" for a high bell.
+
+To know this, Helium plays the section to itself, many times faster than you would hear it, once with the change and once without. It compares how loud, how bright and how wide a track is, and how far it comes through in the song ([Listening.swift](../Packages/HeliumKit/Sources/HeliumAgent/Listening.swift)). That takes less than a second, stays on your Mac, and never touches what is playing. It can tell that a change is there, not that it is beautiful. Plug-ins are left out, because they only work in the song that plays.
 
 After a guess at a mood, an agent may ask one short question, such as "Calmer, or more to dance to?" The agent that Helium starts has its last line shown for that, even though a change is usually told by its caption alone.
 

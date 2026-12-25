@@ -8,12 +8,13 @@ extension Tools {
     public static func answer(
         _ call: ToolCall, on desk: any Desk, nextSentence: (Double) async -> String?, hum: (String?) async throws -> Step, sing: (String?) async throws -> Step
     ) async -> ToolAnswer {
-        guard waits(call.tool) else { return run(call, on: desk) }
+        let before = desk.form
+        guard waits(call.tool) else { return await listening(run(call, on: desk), to: call, since: before, on: desk) }
         do {
             let arguments = try Arguments(call.arguments)
             switch call.tool {
-            case "audio_add": return ToolAnswer(try await audioAdd(arguments, desk))
-            case "audio_set": return ToolAnswer(try await audioSet(arguments, desk))
+            case "audio_add": return await listening(ToolAnswer(try await audioAdd(arguments, desk)), to: call, since: before, on: desk)
+            case "audio_set": return await listening(ToolAnswer(try await audioSet(arguments, desk)), to: call, since: before, on: desk)
             case "session_export": return ToolAnswer(try await sessionExport(arguments, desk))
             case "plugin_set": return ToolAnswer(try await plugInSet(arguments, desk))
             case "hum_get":
@@ -88,7 +89,7 @@ extension Tools {
     private static func sessionGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let session = desk.session, scope = try scope(arguments, desk), form = scope.form, moment = desk.moment
         let only = try arguments.text("track").map { try find($0, in: scope.song) }
-        let wantsNotes = try arguments.text("detail") == "notes" || only != nil
+        let detail = try arguments.text("detail") ?? "summary", wantsNotes = detail == "notes" || only != nil
 
         var lines = ["“\(session.title)”, \(form.tempo.plain) BPM, \(moment.isPlaying ? "playing" : "paused"). \(shape(of: form, desk))"]
         if form.sections.count > 1, only == nil { lines += ["Sections:"] + form.sections.map { "- \($0.name): \(contents(of: $0, form))" } }
@@ -106,11 +107,16 @@ extension Tools {
         if !desk.missing.isEmpty { lines.append(String(missing(desk).dropFirst())) }
         if only == nil, let reference = desk.reference { lines.append(mention(of: reference)) }
         if only == nil, !session.steps.isEmpty {
-            lines.append("Steps:")
-            lines += session.steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
+            // In a long session these would be most of what an agent has to read each time, and it is hardly ever about an old one.
+            let steps = detail == "steps" ? session.steps[...] : session.steps.suffix(recent), left = session.steps.count - steps.count
+            lines.append(left == 0 ? "Steps:" : "The last \(steps.count) of \(session.steps.count) steps (detail steps lists all of them):")
+            lines += steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
         }
         return lines.joined(separator: "\n")
     }
+
+    /// How many steps an agent gets to see without asking for all of them.
+    private static let recent = 24
 
     /// How a track sounds, and what it does in a section.
     @MainActor
@@ -552,8 +558,11 @@ extension Tools {
             throw Refusal(isOn ? "No step is off." : "Every step is off already.")
         }
         guard step.isOn != isOn else { return "Step \(step.id), \(step.did.quoted), is \(isOn ? "on" : "off") already." }
-        desk.setStep(step.id, isOn: isOn)
-        return "Step \(step.id), \(step.did.quoted), is \(isOn ? "back" : "off"). \(desk.whenHeard())"
+        // Whoever says “undo that” means all that came of their last request, and not a part of it.
+        let all = wanted == nil ? desk.session.together(with: step) : [step]
+        desk.setSteps(all.map(\.id), isOn: isOn)
+        let what = all.count == 1 ? "Step \(step.id), \(step.did.quoted), is" : "Steps \(join(all.map { "\($0.id)" })), all that was done for \(step.said?.quoted ?? "one request"), are"
+        return "\(what) \(isOn ? "back" : "off"). \(desk.whenHeard())"
     }
 
     // MARK: - Saying it

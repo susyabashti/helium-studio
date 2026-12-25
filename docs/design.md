@@ -19,6 +19,8 @@ Moving between them is one movement of the same shape. There is never a cut to a
 3. The new notes are written at the needle over one full turn, with sparks where they land.
 4. The change joins the list of steps as "what you said" and "what was done". Any step can be switched off later without losing the ones after it.
 
+One sentence is one change, also when the agent needs several steps for it. They are heard together on the same bar, the captions follow one another, and one undo takes all of them back. In the list they stand together under what you said: a click on the sentence takes out all of it, and a click on a line only that. If you said it in the agent's own app, Helium doesn't know the words, so only the lines stand together.
+
 A hummed line is drawn in white light exactly as you sang it. Then it settles onto the notes of the key and takes the colour of its track.
 
 A recorded voice stays white. It is drawn as the line you sang on a ring of its own, inside all of the others. When you turn it into a choir or a harmony, the line parts into as many lines as there are voices, and each keeps to what that voice sings.
@@ -146,7 +148,7 @@ The looks were designed in a web page first. To see it, serve the `design` folde
 | Hold Space | Talk |
 | 1, 2, 3 | Stage, Studio, Projector |
 | L | Stay with this section, or play on |
-| Command Z | Undo the last step |
+| Command Z | Undo the last change, with everything that was done for it |
 | Command L | Next look. With Shift, the one before |
 | Command comma | The settings, with a picture of every look |
 | Drag on the picture | Look around it |

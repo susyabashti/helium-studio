@@ -34,7 +34,7 @@ let package = Package(
         .testTarget(name: "HeliumSongTests", dependencies: ["HeliumSong"]),
         .testTarget(name: "HeliumSoundTests", dependencies: ["HeliumSound", "HeliumDSP"], resources: [.copy("Files")]),
         .testTarget(name: "HeliumStageTests", dependencies: ["HeliumStage"]),
-        .testTarget(name: "HeliumAgentTests", dependencies: ["HeliumAgent"]),
+        .testTarget(name: "HeliumAgentTests", dependencies: ["HeliumAgent", "HeliumSound"]),
         .testTarget(name: "HeliumTalkTests", dependencies: ["HeliumTalk"]),
     ],
     swiftLanguageModes: [.v6],

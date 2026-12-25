@@ -22,6 +22,17 @@ public struct Reference: Sendable {
     }
 }
 
+/// A recording on its way to an agent, together with a sentence.
+public struct GivenRecording: Sendable {
+    /// What to know about it.
+    public var words: String
+    public var sound: Recording
+    /// The sentence is about it.
+    public var isNew: Bool
+
+    public init(words: String, sound: Recording, isNew: Bool) { (self.words, self.sound, self.isNew) = (words, sound, isNew) }
+}
+
 extension Tools {
     /// Agents take only so much at once. The rest is there when they ask for it.
     static let longestPart = 240.0
@@ -45,14 +56,18 @@ extension Tools {
         return answer
     }
 
-    /// The recording and what to know about it, for an agent that gets both together with the message.
+    /// The recording, for an agent that gets it together with the message. Nil if there is none, or if this agent asks for it.
     @MainActor
-    public static func handOver(_ desk: any Desk) -> (words: String, sound: Recording)? {
-        guard let reference = desk.reference else { return nil }
+    public static func handOver(_ desk: any Desk) -> GivenRecording? {
+        guard let reference = desk.reference, reference.isAlong else { return nil }
         desk.reference?.isNew = false
         let part = reference.recording.part(from: 0, to: longestPart), isAll = part.seconds > reference.recording.seconds - 0.01
         let sent = isAll ? "The sound comes next." : "Its first \(longestPart.plain) seconds come next. You can't hear the rest, so tell them where you stopped."
-        return (about(reference, sent: sent + " Work it out by ear: there is no file to open and no command to run."), part)
+        let words = reference.isNew ? about(reference, sent: sent + " Work it out by ear: there is no file to open and no command to run.") : """
+            “\(reference.file.name)” is \(describe(reference.file))
+            \(sent) They gave it to you earlier, and it is here in case they talk about it now.
+            """
+        return GivenRecording(words: words, sound: part, isNew: reference.isNew)
     }
 
     private static func about(_ reference: Reference, sent: String) -> String {

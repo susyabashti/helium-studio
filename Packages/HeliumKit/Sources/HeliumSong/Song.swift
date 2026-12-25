@@ -121,6 +121,14 @@ public enum Change: Hashable, Codable, Sendable {
     /// The change itself, in whatever section it is.
     public var plain: Change { if case .within(_, let change) = self { change.plain } else { self } }
 
+    /// It is about the sections and their order, and not about what is heard in them.
+    public var isAboutOrder: Bool {
+        switch self {
+        case .addSection, .renameSection, .removeSection, .order: true
+        default: false
+        }
+    }
+
     /// It is about what is played, and every section has its own.
     var isForOneSection: Bool {
         switch self {

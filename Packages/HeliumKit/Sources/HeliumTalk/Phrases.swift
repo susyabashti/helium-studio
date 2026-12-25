@@ -233,7 +233,7 @@ public enum Phrases {
     }
 
     private static let redo: Meaning = { _, session in
-        session.steps.last { !$0.isOn }.map { .use(tool: "undo", ["step": .number(Double($0.id)), "on": true]) }
+        session.steps.contains { !$0.isOn } ? .use(tool: "undo", ["on": true]) : nil
     }
 
     private static let faster = speed(1), slower = speed(-1)

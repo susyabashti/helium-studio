@@ -23,7 +23,11 @@ final class TestDesk: Desk {
         course.change(to: form, at: landing, goingTo: changes.last { $0.section != nil }?.section)
         return step
     }
-    func setStep(_ id: Step.ID, isOn: Bool) { session.setStep(id, isOn: isOn) }
+    func setSteps(_ ids: [Step.ID], isOn: Bool) { session.setSteps(ids, isOn: isOn) }
+    var stillHeard: SongForm?
+    /// Listens for the agent, if a test wants to know what it is told.
+    var ear: ((Song) async -> Impression)?
+    func listen(to song: Song) async -> Impression? { await ear?(song) }
     func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
@@ -122,6 +126,11 @@ struct ToolTests {
         let given = try #require(Tools.handOver(desk))
         #expect(given.sound.samples.count == 2400 && given.words.hasPrefix("“My tune” is 300 seconds long") && given.words.contains("Its first 240 seconds come next.") && given.words.contains("Making music from it:"))
         #expect(succeed("session_get", "{}").contains("It came with their message."))
+        // A conversation that begins later has never heard it.
+        let again = try #require(Tools.handOver(desk))
+        #expect(given.isNew && !again.isNew && again.sound == given.sound && again.words.contains("They gave it to you earlier") && !again.words.contains("Making music from it:"))
+        desk.reference?.isAlong = false
+        #expect(Tools.handOver(desk) == nil, "This one asks for it")
         refuse("reference_get", #"{"from":20,"to":10}"#, "less than")
         #expect(desk.session.steps.isEmpty)
     }
@@ -284,6 +293,28 @@ struct ToolTests {
         #expect(succeed("undo", #"{"on":true}"#).contains("Step 8, “Added the lead line”, is back"))
         #expect(succeed("undo", #"{"step":4}"#).contains("Bass walks"))
         #expect(succeed("undo", #"{"step":4}"#).contains("off already"))
+    }
+
+    @Test func undoTakesAllThatWasDoneForARequest() {
+        desk.session = DiscoSession.session
+        for (did, first) in [("Slower", nil), ("Softer", 9), ("Darker", 9)] { desk.session.add(said: "Make it dreamier", did: did, [.tempo(90)], with: first) }
+        #expect(succeed("undo", #"{"step":10}"#).contains("Step 10, “Softer”, is off"))
+        #expect(succeed("undo", "{}").contains("Steps 9 and 11, all that was done for “Make it dreamier”, are off"))
+        #expect(desk.session.song == DiscoSession.session.song)
+        #expect(succeed("undo", #"{"on":true}"#).contains("Steps 9, 10 and 11, all that was done for “Make it dreamier”, are back"))
+        desk.stillHeard = desk.form
+        #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("heard together with the rest"))
+    }
+
+    /// Or an agent would have more and more to read for each sentence.
+    @Test func aLongStoryIsToldFromTheEnd() {
+        desk.session = DiscoSession.session
+        #expect(succeed("session_get", "{}").contains("\nSteps:\n1. "))
+        for bpm in 100..<150 { desk.session.add(did: "\(bpm) beats per minute", [.tempo(Double(bpm))]) }
+        let short = succeed("session_get", "{}"), long = succeed("session_get", #"{"detail":"steps"}"#)
+        #expect(short.contains("The last 24 of 58 steps (detail steps lists all of them):\n35. ") && short.hasSuffix("\n58. 149 beats per minute"))
+        #expect(long.contains("\nSteps:\n1. ") && long.hasSuffix("\n58. 149 beats per minute") && !long.contains("notes:"))
+        #expect(succeed("undo", #"{"step":1}"#).contains("Step 1"))
     }
 
     @Test func soloMutesTheOthers() {

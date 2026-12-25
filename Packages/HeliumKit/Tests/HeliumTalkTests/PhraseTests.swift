@@ -243,9 +243,8 @@ import Testing
         #expect(use("drums back in", in: session) == "mix_set track=Drums mute=false")
         #expect(use("Mute the drums", in: session) == nil)
         #expect(use("Redo", in: session) == nil)
-        let last = session.steps.last!.id
-        session.setStep(last, isOn: false)
-        #expect(use("Put that back", in: session) == "undo step=\(last) on=true")
+        session.setStep(session.steps.last!.id, isOn: false)
+        #expect(use("Put that back", in: session) == "undo on=true")
         #expect(Phrases.order(for: "Never mind", in: session) == .neverMind)
     }
 
