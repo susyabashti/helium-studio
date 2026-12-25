@@ -26,6 +26,8 @@ struct Random {
         state ^= state << 13; state ^= state >> 17; state ^= state << 5;
         return float(int32_t(state)) * (1.0f / 2147483648.0f);
     }
+    // One that goes its own way from here on.
+    Random another() { next(); return { (state * 0x9E3779B9u) | 1 }; }
 };
 
 // A value that glides to where it is told to go.
