@@ -26,6 +26,7 @@ final class Conversation {
                 start()
             }
         }
+        if let place = UserDefaults.standard.string(forKey: "dropOnLaunch") { attach(URL(filePath: place)) }
     }
 
     // MARK: - What to show
