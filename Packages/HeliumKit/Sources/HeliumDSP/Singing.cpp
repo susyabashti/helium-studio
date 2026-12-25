@@ -123,7 +123,7 @@ void sing(const Recording &voice, const HeliumSinger &singer, double stretch, Lo
 void speak(Loop &loop, const HeliumArrangement &a, double rate) {
     struct Band { std::array<Filter, 2> in, outL, outR; float open = 0, gain = 1; };
     struct Tone { std::array<Oscillator, 3> saws; float hz = 0; Glide level; };
-    const Waves waves; Random random{0x51F15EEDu}; std::array<Band, 24> bands; std::array<Tone, 8> tones; Filter hiss; hiss.tune(4500, .7, rate);
+    const Waves &waves = Waves::shared(); Random random{0x51F15EEDu}; std::array<Band, 24> bands; std::array<Tone, 8> tones; Filter hiss; hiss.tune(4500, .7, rate);
     for (size_t b = 0; b < bands.size(); ++b) {
         const double hz = 110 * std::pow(8500.0 / 110, double(b) / double(bands.size() - 1));
         for (auto *f : { &bands[b].in, &bands[b].outL, &bands[b].outR }) for (auto &s : *f) s.tune(hz, 5.2, rate);

@@ -54,6 +54,7 @@ struct HeliumEngine {
         for (auto &l : wantLevel) l.store(1);
         volume.k = approach(.015, rate); duck.value = duck.target = 1; duckDown = approach(.004, rate); duckUp = approach(.085, rate); duck.k = duckUp;
         airL.highShelf(2200, 5.5, rate); airR.highShelf(2200, 5.5, rate); for (auto &v : leads) v.prepare(waves, rate); echo.time(.75 * rate / tempo);
+        for (size_t k = 0; k < HELIUM_LANE_COUNT; ++k) noise[k].state = 0x9E3779B9u * uint32_t(2 * k + 1);
         away.k = approach(.09, rate); trim.value = trim.target = 1; trim.k = approach(.25, rate); publish(0);
     }
     ~HeliumEngine() { delete score; delete incoming.load(); sweep(); }
@@ -90,7 +91,7 @@ struct HeliumEngine {
     }
 
     void burst(int at, double length, Burst::Kind kind, double hz, double q, float v, int lane, float send = 0, float pan = 0, double swell = 0) {
-        auto &b = bursts.take(); b.lane = lane; b.start(at, length, kind, hz, q, v, rate); b.send = send; b.pan = place(pan); if (swell > 0) b.swellFor(swell, rate);
+        auto &b = bursts.take(); b.lane = lane; b.noise = noise[size_t(lane)].another(); b.start(at, length, kind, hz, q, v, rate); b.send = send; b.pan = place(pan); if (swell > 0) b.swellFor(swell, rate);
     }
     void skin(int at, double hz, double second, double drop, double length, float v, int lane) { auto &s = skins.take(); s.lane = lane; s.start(at, hz, second, drop, length, v, rate); }
 
@@ -193,7 +194,7 @@ struct HeliumEngine {
         piano.each([&](PianoKey &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
         tones.each([&](ToneNote &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames); });
         bursts.each([&](Burst &b) {
-            wake(b.lane); mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
+            wake(b.lane); mono.fill(0); b.render(mono.data(), frames); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
             for (size_t i = 0; i < size_t(frames); ++i) { l[lane][i] += mono[i] * b.pan.left; r[lane][i] += mono[i] * b.pan.right; late[(from + i) % kLate] += mono[i] * send; }
         });
 
@@ -221,7 +222,8 @@ struct HeliumEngine {
         }
         room.render(roomIn.data(), outL, outR, frames, .30f);
         for (int i = 0; i < frames; ++i) { const float g = .92f * trim.next(); outL[i] = airL.run(outL[i]) * g; outR[i] = airR.run(outR[i]) * g; }
-        limiter.render(outL, outR, frames); stepBack(outL, outR, frames);
+        if (bare) for (int i = 0; i < frames; ++i) { outL[i] *= Limiter::rest(); outR[i] *= Limiter::rest(); } else limiter.render(outL, outR, frames);
+        stepBack(outL, outR, frames);
         for (int i = 0; i < frames; ++i) { const float v = volume.next(); outL[i] *= v; outR[i] *= v; }
     }
 
@@ -267,7 +269,8 @@ struct HeliumEngine {
         }
     }
 
-    const double rate; const Waves waves;
+    bool bare = false;                           // never limited, so that what two songs sound like can be added up
+    const double rate; const Waves &waves = Waves::shared();
     // What the control thread asks for. Only the latest value matters, so nothing can pile up while the sound is off.
     std::atomic<Score *> incoming{nullptr}, retired{nullptr}; std::atomic<bool> wantPlaying{false}; std::atomic<double> wantBeat{kNowhere};
     std::atomic<float> wantVolume{1}, wantAway{0}, wantTrim{1}; std::array<std::atomic<float>, HELIUM_LANE_COUNT> wantLevel;
@@ -280,7 +283,8 @@ struct HeliumEngine {
     // What reaches the room later, because the sound it belongs to is still in an insert.
     static constexpr size_t kLate = 1 << 16; std::array<float, kLate> late{}; size_t lateAt = 0; std::array<int, HELIUM_LANE_COUNT> behind{};
     std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away, trim; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
-    Random noise{0x9E3779B9u};
+    // Each track has its own, so that it sounds the same whatever else plays.
+    std::array<Random, HELIUM_LANE_COUNT> noise;
     Pool<Burst, 96> bursts; Pool<Kick, 8> kicks; Pool<Skin, 24> skins; Pool<SynthPad, 64> pads; Pool<OrganKey, 40> organ; Pool<BassNote, 16> bass; Pool<PianoKey, 56> piano; Pool<Bell, 48> bells; Pool<ToneNote, 96> tones;
     std::array<Lead, HELIUM_LANE_COUNT> leads; std::array<Strip, HELIUM_LANE_COUNT> strip; Echo echo; Room room; Biquad airL, airR; Limiter limiter;
 };
@@ -310,6 +314,7 @@ void helium_engine_set_level(HeliumEngine *engine, int32_t lane, float level) { 
 void helium_engine_set_volume(HeliumEngine *engine, float volume) { engine->wantVolume.store(volume, std::memory_order_relaxed); }
 void helium_engine_set_away(HeliumEngine *engine, float away) { engine->wantAway.store(away, std::memory_order_relaxed); }
 void helium_engine_set_trim(HeliumEngine *engine, float trim) { engine->wantTrim.store(trim, std::memory_order_relaxed); }
+void helium_engine_set_bare(HeliumEngine *engine) { engine->bare = true; }
 HeliumClock helium_engine_clock(const HeliumEngine *engine) {
     const double to = engine->wantBeat.load(std::memory_order_acquire); HeliumClock clock = engine->clock();
     if (to != kNowhere) { clock.beat = to; clock.hostTime = 0; }                         // already there, as far as anyone can tell

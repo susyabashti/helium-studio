@@ -15,7 +15,7 @@ public enum SoundFile {
     }
 
     /// The same with an engine that has its song already.
-    static func render(_ synth: Synth, from start: Double = 0, beats: Double, tempo: Double, trim: Double) -> (left: [Float], right: [Float]) {
+    static func render(_ synth: Synth, from start: Double = 0, beats: Double, tempo: Double, trim: Double = 0) -> (left: [Float], right: [Float]) {
         let frames = Int(beats * 60 / tempo * synth.sampleRate), block = 512
         synth.setTrim(trim)
         synth.seek(to: start)

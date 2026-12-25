@@ -97,6 +97,21 @@ final class Booth {
         for instrument in recorded { await unpacking[instrument]?.value }
     }
 
+    /// The same, for somebody who can't wait any longer than this.
+    func prepare(_ arrangement: Arrangement, within limit: Duration) async {
+        let (waiting, end) = AsyncStream<Never>.makeStream()
+        Task {
+            await prepare(arrangement)
+            end.finish()
+        }
+        let alarm = Task {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        for await _ in waiting {}
+        alarm.cancel()
+    }
+
     /// The song has asked for all it needs, and that stays, however much it is. Of the rest only the last few are kept, for
     /// somebody who changes their mind.
     func tidy() {

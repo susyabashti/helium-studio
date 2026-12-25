@@ -51,6 +51,28 @@ struct HearingTests {
         #expect(listen(heard.left, heard.right).punch > listen(plain.left, plain.right).punch + 1.5)
     }
 
+    /// In a big song it only plays what has changed, and adds that to what it knows. That has to come out as if it had played all of it.
+    @Test func whatHasChangedIsEnoughToPlay() async {
+        var song = DiscoSession.session.form.sections[0].loop
+        let free = Lane.allCases.filter { song.tracks[$0] == nil }
+        for (lane, instrument) in zip(free, [Instrument.warmPad, .bell, .eightOhEightKit, .shaker]) {
+            let notes = instrument.isKit ? [Note(.kick, beat: 0.5, length: 0.5), Note(.clap, beat: 4, length: 0.5)] : [0, 4, 8, 12].map { Note(beat: $0, length: 3, pitch: 62) }
+            song.tracks[lane] = Track(name: "\(instrument)", instrument: instrument, notes: notes)
+        }
+        let (pad, bell, kit, shaker) = (free[0], free[1], free[2], free[3])
+        _ = await hearing.listen(to: song)
+        let changes: [(String, (inout Song) -> Void)] = [
+            ("quieter", { $0.tracks[.bass]!.mix.level -= 6 }), ("in a large room, with an echo", { ($0.tracks[pad]!.effects[.reverb], $0.tracks[pad]!.effects[.echo]) = (0.9, 0.6) }),
+            ("pushed aside", { $0.tracks[pad]!.effects[.pump] = 1 }), ("two at once", { ($0.tracks[bell]!.mix.pan, $0.tracks[shaker]!.effects[.lowpass]) = (-0.8, 0.5) }),
+            ("driven drums", { $0.tracks[.drums]!.effects[.drive] = 0.5 }), ("gone", { $0.tracks[shaker] = nil }), ("without its kick", { $0.tracks[kit]!.mix.isMuted = true }), ("faster", { $0.tempo = 140 }),
+        ]
+        for (name, change) in changes {
+            change(&song)
+            let quick = await hearing.listen(to: song), whole = await Hearing(rate: rate, sources: .init { _ in nil } file: { _ in nil } tones: { _ in nil }).listen(to: song)
+            #expect(quick.difference(from: whole) < 0.01 && abs(quick.loudness - whole.loudness) < 0.01 && abs(quick.punch - whole.punch) < 0.01 && abs(quick.width - whole.width) < 0.001, "\(name)")
+        }
+    }
+
     /// Or a quiet verse would be as loud as the chorus.
     @Test func sectionsKeepTheirDistance() async {
         var form = DiscoSession.session.form

@@ -118,6 +118,8 @@ final class Synth: @unchecked Sendable {
     func setVolume(_ volume: Double) { helium_engine_set_volume(engine, Float(volume)) }
 
     func setAway(_ way: Double) { helium_engine_set_away(engine, Float(way)) }
+    /// Leaves out the limiter, for listening only. Then the sound of a song is the sum of the sounds of its tracks. Set it before the first note.
+    func setBare() { helium_engine_set_bare(engine) }
     /// Turns the mix down before the limiter, by so many decibels.
     func setTrim(_ decibels: Double) { helium_engine_set_trim(engine, Float(pow(10, decibels / 20))) }
 

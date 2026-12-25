@@ -13,6 +13,8 @@ struct Waves {
     // Drawbars from the 16-foot bar up, and the partials of a struck string.
     Wavetable drawbars{{.80, .85, .55, .50, 0, .32, 0, .26, 0, .08, 0, .07}};
     Wavetable strings{{1, .62, .40, .30, .17, .13, .07, .06, .035, .02}};
+    // They are the same for everybody, and take a while to make.
+    static const Waves &shared() { static const Waves waves; return waves; }
 };
 
 struct Stereo { float left, right; };
@@ -42,13 +44,13 @@ struct Voice { bool active = false; uint32_t born = 0; int wait = 0, lane = 0; }
 // A burst of filtered noise: claps, hats, tambourine, and the click at the front of keys and kicks.
 struct Burst : Voice {
     enum Kind { Band, High };
-    Filter filter; float gain = 0, fade = 1, swell = 0, up = 1; int left = 0; Kind kind = Band; float send = 0; Stereo pan{1, 1};
+    Filter filter; float gain = 0, fade = 1, swell = 0, up = 1; int left = 0; Kind kind = Band; float send = 0; Stereo pan{1, 1}; Random noise{1};
     void start(int delay, double length, Kind type, double hz, double q, float level, double rate) {
         wait = delay; left = int((length + .02) * rate); kind = type; filter.tune(hz, q, rate); gain = level;
         fade = float(std::pow(.0008 / std::max(double(level), .001), 1.0 / (length * rate)));
     }
     void swellFor(double seconds, double rate) { up = 0; swell = float(1 / (seconds * rate)); }
-    void render(float *out, int frames, Random &noise) {
+    void render(float *out, int frames) {
         for (int i = 0; i < frames; ++i) {
             if (wait > 0) { --wait; continue; }
             if (left-- <= 0) { active = false; return; }

@@ -3,7 +3,7 @@ import HeliumSong
 
 /// The open song, as the tools see it. The app is one.
 @MainActor
-public protocol Desk: AnyObject {
+public protocol Desk: AnyObject, Sendable {
     var session: Session { get }
     /// The song as it is put together: its sections, and the order they are played in.
     var form: SongForm { get }

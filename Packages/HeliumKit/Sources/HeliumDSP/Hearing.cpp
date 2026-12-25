@@ -4,6 +4,7 @@
 #include "HeliumDSP.h"
 #include "Parts.hpp"
 #include <memory>
+#include <utility>
 
 using namespace helium;
 
@@ -44,6 +45,33 @@ double keenness(double hertz) {
     return by * by * 1.5849;
 }
 
+// Two filters for each half of an octave, on one side. All bands take a step together, which is several times faster than one band
+// after another.
+class Bands {
+public:
+    explicit Bands(double rate) {
+        for (size_t k = 0; k < kCount; ++k) {
+            const double middle = 45 * std::pow(2, double(k) / 2); Filter f; f.tune(middle, 2.4, rate);
+            a1_[k] = f.a1; a2_[k] = f.a2; a3_[k] = f.a3; k_[k] = f.k; keen_[k] = float(keenness(middle));
+        }
+    }
+    void run(float in) {
+        for (size_t k = 0; k < kCount; ++k) {
+            const float v3 = in - s2_[k], v1 = a1_[k] * s1_[k] + a2_[k] * v3, v2 = s2_[k] + a2_[k] * s1_[k] + a3_[k] * v3, x = k_[k] * v1;
+            s1_[k] = 2 * v1 - s1_[k]; s2_[k] = 2 * v2 - s2_[k];
+            const float w3 = x - t2_[k], w1 = a1_[k] * t1_[k] + a2_[k] * w3, w2 = t2_[k] + a2_[k] * t1_[k] + a3_[k] * w3, y = k_[k] * w1;
+            t1_[k] = 2 * w1 - t1_[k]; t2_[k] = 2 * w2 - t2_[k]; power_[k] += y * y;
+        }
+    }
+    // The power on both sides since the last time.
+    void take(Bands &other, float *levels, float share) { for (size_t k = 0; k < HELIUM_BANDS; ++k) levels[k] = (std::exchange(power_[k], 0.0f) + std::exchange(other.power_[k], 0.0f)) * keen_[k] * share; }
+
+private:
+    static constexpr size_t kCount = (HELIUM_BANDS + 3) / 4 * 4;                          // processors take four at a time
+    using Row = std::array<float, kCount>;
+    Row a1_{}, a2_{}, a3_{}, k_{}, keen_{}, s1_{}, s2_{}, t1_{}, t2_{}, power_{};
+};
+
 }  // namespace
 
 HeliumImpression helium_listen(const float *left, const float *right, int32_t frames, double rate, float *levels) {
@@ -59,14 +87,11 @@ HeliumImpression helium_listen(const float *left, const float *right, int32_t fr
     std::sort(strokes.begin(), strokes.end());
     const auto stroked = [&](size_t percent) { return strokes.empty() ? 0.0 : 10 * std::log10(double(strokes[strokes.size() * percent / 100]) + 1e-12); };
 
-    // Two filters for each half of an octave, on both sides.
-    if (levels) for (int band = 0; band < HELIUM_BANDS; ++band) {
-        const double middle = 45 * std::pow(2, band / 2.0), by = keenness(middle) / double(moment);
-        std::array<Filter, 4> f; for (auto &one : f) one.tune(middle, 2.4, rate);
+    if (levels) {
+        const Bands ear(rate); Bands a = ear, b = ear;
         for (size_t at = 0, m = 0; m < count / moment; ++m) {
-            float power = 0;
-            for (const size_t end = at + moment; at < end; ++at) { const float x = f[1].run(f[0].run(left[at]).band).band, y = f[3].run(f[2].run(right[at]).band).band; power += x * x + y * y; }
-            levels[m * HELIUM_BANDS + size_t(band)] = power * float(by);
+            for (const size_t end = at + moment; at < end; ++at) { a.run(left[at]); b.run(right[at]); }
+            a.take(b, levels + m * HELIUM_BANDS, 1 / float(moment));
         }
     }
     return { loudness(tenths), all > 0 ? float(10 * std::log10(change / all)) : 0, float(stroked(97) - stroked(50)), all > 0 ? float(apart / (2 * all)) : 0 };

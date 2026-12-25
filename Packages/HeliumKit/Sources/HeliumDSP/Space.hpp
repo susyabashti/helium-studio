@@ -106,6 +106,8 @@ public:
         guard_.render(l, r, frames);
     }
     void clear() { left_.clear(); right_.clear(); cut_ = 0; guard_.clear(); }
+    // What it does to a sound that is too quiet to be held back.
+    static float rest() { static const float gain = decibels(kMakeUp); return gain; }
 
 private:
     static constexpr float kThreshold = -9, kKnee = 6, kRatio = 14, kMakeUp = .4f;

@@ -16,35 +16,89 @@ final class Hearing {
 
     /// It sounds different once something that was missing is there.
     private struct Loop: Equatable {
-        var arrangement: Arrangement, missing: Int
+        var arrangement: Arrangement, missing: Set<Lane>
     }
 
     init(rate: Double, sources: Sources) { (self.rate, self.sources) = (rate, sources) }
 
-    /// So quiet that the limiter has nothing to do. Its work would hide how loud the song is.
-    private nonisolated static let trim = -24.0
-
     /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play.
     func listen(to song: Song) async -> Impression {
-        let arrangement = Arrangement(always: song), pieces = arrangement.parts.flatMap(arrangement.pieces(of:))
-        let missing = pieces.count { $0.recipe.map { sources.voice($0) == nil } ?? $0.cut.map { sources.file($0) == nil } ?? false }
-            + arrangement.parts.count { $0.track.instrument.isRecorded && sources.tones($0.track.instrument) == nil }
-        let loop = Loop(arrangement: arrangement, missing: missing)
+        let arrangement = Arrangement(always: song), missing = Set(arrangement.parts.filter { part in
+            part.track.instrument.isRecorded && sources.tones(part.track.instrument) == nil
+                || arrangement.pieces(of: part).contains { $0.recipe.map { sources.voice($0) == nil } ?? $0.cut.map { sources.file($0) == nil } ?? false }
+        }.map(\.lane)), loop = Loop(arrangement: arrangement, missing: missing)
         if let index = heard.firstIndex(where: { $0.loop == loop }) {
             heard.append(heard.remove(at: index))
             return await heard.last!.task.value
         }
-        let synth = Synth(sampleRate: rate), tempo = song.tempo, rate = rate
-        synth.setArrangement(arrangement, sound: sources.voice, file: sources.file, tones: sources.tones)
+        let mix = mix(of: song, without: missing), rate = rate
         let task = Task.detached(priority: .utility) {
-            let sound = SoundFile.render(synth, beats: Song.beats, tempo: tempo, trim: Self.trim)
-            var impression = Impression(left: sound.left, right: sound.right, rate: rate)
-            impression.loudness -= Self.trim
-            return impression
+            let sound = await mix.value
+            return Impression(left: sound.left, right: sound.right, rate: rate)
         }
         heard = heard.suffix(63) + [(loop, task)]
         return await task.value
     }
+
+    // MARK: - Playing to itself
+
+    private typealias Mix = (left: [Float], right: [Float])
+
+    /// The last few songs as sound, one for each section that somebody works on.
+    private var mixes: [(song: Song, missing: Set<Lane>, sound: Task<Mix, Never>)] = []
+
+    /// Most of a big song stays as it was from one change to the next. So only the tracks that have changed are played, as they were and
+    /// as they are, and the difference goes into the sound that is there already.
+    private func mix(of song: Song, without missing: Set<Lane>) -> Task<Mix, Never> {
+        for index in mixes.indices.reversed() where mixes[index].missing == missing {
+            guard let lanes = Self.changes(from: mixes[index].song, to: song), lanes.count * 2 + 1 < song.tracks.count else { continue }
+            let old = mixes.remove(at: index), before = play(Self.only(lanes, of: old.song)), after = play(Self.only(lanes, of: song))
+            let sound = Task.detached(priority: .utility) {
+                var mix = await old.sound.value
+                let before = await before.value, after = await after.value
+                for i in mix.left.indices { mix.left[i] += after.left[i] - before.left[i] }
+                for i in mix.right.indices { mix.right[i] += after.right[i] - before.right[i] }
+                return mix
+            }
+            mixes.append((song, missing, sound))
+            return sound
+        }
+        let sound = play(song)
+        if song.tracks.count > 3 { mixes = mixes.suffix(7) + [(song, missing, sound)] }
+        return sound
+    }
+
+    private func play(_ song: Song) -> Task<Mix, Never> {
+        let synth = Synth(sampleRate: rate), tempo = song.tempo
+        synth.setBare()
+        synth.setArrangement(Arrangement(always: song), sound: sources.voice, file: sources.file, tones: sources.tones)
+        return Task.detached(priority: .utility) { SoundFile.render(synth, beats: Song.beats, tempo: tempo) }
+    }
+
+    /// The tracks that tell one song from another. Nil if they have more to tell them apart, or don't have the same kicks. A kick pushes
+    /// all the others aside, so another one changes everything.
+    private static func changes(from old: Song, to song: Song) -> Set<Lane>? {
+        var same = old
+        same.tracks = song.tracks
+        guard same == song, kicks(of: old) == kicks(of: song) else { return nil }
+        return Set(song.tracks.keys).union(old.tracks.keys).filter { song.tracks[$0] != old.tracks[$0] }
+    }
+
+    /// Some tracks of a song, and the kicks that push them aside.
+    private static func only(_ lanes: Set<Lane>, of song: Song) -> Song {
+        var few = song
+        few.tracks = kicks(of: song).merging(song.tracks.filter { lanes.contains($0.key) }) { $1 }
+        return few
+    }
+
+    private static func kicks(of song: Song) -> [Lane: Track] {
+        song.tracks.compactMapValues { track in
+            guard track.instrument.isKit, track.isPlaying, !track.mix.isMuted, track.notes.contains(where: { $0.drum == .kick }) else { return nil }
+            return Track(name: "", instrument: track.instrument, notes: track.notes.filter { $0.drum == .kick })
+        }
+    }
+
+    // MARK: - Balance
 
     /// How far a song is turned down as a whole, in decibels, so that it is no louder than others. The limiter at the end would do that
     /// too, but it can only do it by pressing down whatever stands out, and that is the drums. It is the same for all sections, or a quiet
