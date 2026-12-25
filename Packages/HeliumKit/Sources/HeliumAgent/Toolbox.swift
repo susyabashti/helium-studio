@@ -88,7 +88,7 @@ extension Tools {
     private static func sessionGet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let session = desk.session, scope = try scope(arguments, desk), form = scope.form, moment = desk.moment
         let only = try arguments.text("track").map { try find($0, in: scope.song) }
-        let wantsNotes = try arguments.text("detail") == "notes" || only != nil
+        let detail = try arguments.text("detail") ?? "summary", wantsNotes = detail == "notes" || only != nil
 
         var lines = ["“\(session.title)”, \(form.tempo.plain) BPM, \(moment.isPlaying ? "playing" : "paused"). \(shape(of: form, desk))"]
         if form.sections.count > 1, only == nil { lines += ["Sections:"] + form.sections.map { "- \($0.name): \(contents(of: $0, form))" } }
@@ -105,11 +105,16 @@ extension Tools {
         }
         if !desk.missing.isEmpty { lines.append(String(missing(desk).dropFirst())) }
         if only == nil, !session.steps.isEmpty {
-            lines.append("Steps:")
-            lines += session.steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
+            // In a long session these would be most of what an agent has to read each time, and it is hardly ever about an old one.
+            let steps = detail == "steps" ? session.steps[...] : session.steps.suffix(recent), left = session.steps.count - steps.count
+            lines.append(left == 0 ? "Steps:" : "The last \(steps.count) of \(session.steps.count) steps (detail steps lists all of them):")
+            lines += steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }
         }
         return lines.joined(separator: "\n")
     }
+
+    /// How many steps an agent gets to see without asking for all of them.
+    private static let recent = 24
 
     /// How a track sounds, and what it does in a section.
     @MainActor

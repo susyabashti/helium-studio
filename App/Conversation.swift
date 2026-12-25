@@ -384,7 +384,7 @@ final class Conversation {
         let steps = studio.session.steps
         lastStep = steps.last?.id ?? 0
         do {
-            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text))
+            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text), number: { [studio] in await studio.number })
             show(reply.line(besideAChange: studio.session.steps != steps), briefly: true)
         } catch {
             guard partner == starting else { return }

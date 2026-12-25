@@ -81,6 +81,8 @@ public final class SoundEngine {
         guard let form else { return }
         balancing?.cancel()
         balancing = Task {
+            try? await Task.sleep(for: .milliseconds(150))                   // more may follow at once, such as from a hand on a fader
+            guard !Task.isCancelled else { return }
             let trim = await hearing.trim(for: form)
             if !Task.isCancelled { synth.setTrim(trim) }
         }

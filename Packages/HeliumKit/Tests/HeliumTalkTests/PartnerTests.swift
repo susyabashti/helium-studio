@@ -443,4 +443,112 @@ private final class Events: Sendable {
         #expect(requests.map { $0.contains(Partner.takenBack) } == [false, true, false])
         #expect(requests.map(\.last) == ["strings", "a lead", "a bass"])
     }
+
+    /// Has as many sessions as it is asked for, and says in which one it hears a sentence. Opening one takes a moment.
+    private static func sessions(canClose: Bool = true) -> String {
+        """
+        import time
+        m = hear(); answer(m, {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"systemPrompt": {}\(canClose ? #", "close": {}"# : "")}}, "authMethods": []})
+        number = 0
+        models = {}
+        def options(s): return [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": models[s], "options": [{"value": "quick", "name": "Quick"}, {"value": "clever", "name": "Clever"}]}]
+        while True:
+            m = hear(); p = m.get("params", {}); s = p.get("sessionId")
+            if m["method"] == "session/new":
+                number += 1; s = "s%d" % number; models[s] = "quick"
+                if number > 1: time.sleep(0.2)
+                answer(m, {"sessionId": s, "configOptions": options(s)})
+            elif m["method"] == "session/set_config_option": models[s] = p["value"]; answer(m, {"configOptions": options(s)})
+            elif m["method"] == "session/prompt":
+                words = p["prompt"][-1]["text"]
+                if words == "read": send({"method": "session/update", "params": {"sessionId": s, "update": {"sessionUpdate": "usage_update", "used": 5000, "size": 200000}}})
+                if words == "wait": time.sleep(0.4)
+                send({"method": "session/update", "params": {"sessionId": s, "update": {"sessionUpdate": "usage_update", "used": 20000, "size": 200000}}})
+                send({"method": "session/update", "params": {"sessionId": "other", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "No. "}}}})
+                send({"method": "session/update", "params": {"sessionId": s, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "%s in %s with %s" % (words, s, models[s])}}}})
+                answer(m, {"stopReason": "end_turn"})
+            elif "id" in m: answer(m, {})
+        """
+    }
+
+    private static func wait(until isTrue: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(10)
+        while !isTrue() {
+            try #require(.now < end)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private static let soon = Partner.Patience(sentences: 3, sentencesIfItStays: 5, tokens: 1000, pause: .milliseconds(50))
+
+    @Test func aLongSessionMakesWayForAnother() async throws {
+        let agent = try ScriptedAgent(Self.sessions()), events = Events(), partner = try agent.partner(wishes: [.model: "clever"]) { events.add($0) }
+        await partner.setPatience(Self.soon)
+        for word in ["dreamy", "a bass", "more"] { #expect(try await partner.ask(Sentence(word), song: "").text == "\(word) in s1 with clever") }
+        let offers = events.all.count { if case .offers = $0 { true } else { false } }
+        // The next one gets ready, but nobody has to wait for it.
+        try await Self.wait { agent.heard.count { $0["method"]?.text == "session/new" } == 2 }
+        #expect(try await partner.ask("drums", song: "").text == "drums in s1 with clever")
+        try await Self.wait { agent.heard.last?["method"]?.text == "session/close" }
+        #expect(agent.heard.last?["params"]?["sessionId"] == "s1")
+        #expect(try await partner.ask("less", song: "120 BPM").text == "less in s2 with clever")
+        #expect(events.all.count { if case .offers = $0 { true } else { false } } == offers, "The person has nothing new to choose from")
+        let prompts = agent.heard.filter { $0["method"]?.text == "session/prompt" }.map { $0["params"]?["prompt"]?.list?.compactMap { $0["text"]?.text } ?? [] }
+        #expect(prompts[3] == ["<song>\n\n</song>", "drums"])
+        #expect(prompts[4].first == """
+            <earlier>
+            They said “dreamy”. You did it and answered “dreamy in s1 with clever”.
+            They said “a bass”. You did it and answered “a bass in s1 with clever”.
+            They said “more”. You did it and answered “more in s1 with clever”.
+            They said “drums”. You did it and answered “drums in s1 with clever”.
+            </earlier>
+            """)
+        #expect(prompts[4].dropFirst() == ["<song>\n120 BPM\n</song>", "less"])
+        #expect(try await partner.ask("done", song: "").text == "done in s2 with clever")
+        #expect(agent.heard.last?["params"]?["prompt"]?.list?.count == 2, "It has been told already")
+        await partner.stop()
+    }
+
+    @Test func whatWasChosenGoesAlong() async throws {
+        let agent = try ScriptedAgent(Self.sessions()), partner = try agent.partner()
+        await partner.setPatience(Self.soon)
+        for _ in 0..<2 { _ = try await partner.ask("more", song: "") }
+        #expect(try await partner.ask("wait", song: "").text == "wait in s1 with quick")
+        try await Self.wait { agent.heard.count { $0["method"]?.text == "session/new" } == 2 }
+        try await partner.choose("clever", for: .model)                      // while the next session is on its way
+        try await Self.wait { agent.heard.last?["method"]?.text == "session/close" }
+        #expect(await partner.choices.first?.chosen == "clever")
+        #expect(try await partner.ask("more", song: "").text == "more in s2 with clever")
+        await partner.stop()
+    }
+
+    /// The old session stays behind where it can't be closed, so there should be few of them.
+    @Test func aSessionThatStaysIsGoodForLonger() async throws {
+        let agent = try ScriptedAgent(Self.sessions(canClose: false)), partner = try agent.partner()
+        await partner.setPatience(Self.soon)
+        for _ in 0..<4 { _ = try await partner.ask("more", song: "") }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(agent.heard.count { $0["method"]?.text == "session/new" } == 1)
+        _ = try await partner.ask("more", song: "")
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await partner.ask("more", song: "").text.hasPrefix("more in s2") && agent.heard.allSatisfy { $0["method"]?.text != "session/close" })
+        await partner.stop()
+    }
+
+    @Test func anotherSongAndALotToReadAreReasonsToo() async throws {
+        let agent = try ScriptedAgent(Self.sessions()), partner = try agent.partner(), song = Mutex(1)
+        let number: @Sendable () async -> Int = { song.withLock(\.self) }
+        await partner.setPatience(Self.soon)
+        _ = try await partner.ask("more", song: "", number: number)
+        try await Task.sleep(for: .milliseconds(200))
+        song.withLock { $0 = 2 }
+        #expect(try await partner.ask("techno", song: "", number: number).text.hasPrefix("techno in s1"))
+        try await Self.wait { agent.heard.last?["method"]?.text == "session/close" }
+        #expect(try await partner.ask("read", song: "", number: number).text.hasPrefix("read in s2"))
+        let earlier = agent.heard.last { $0["method"]?.text == "session/prompt" }?["params"]?["prompt"]?.list?.first?["text"]?.text
+        #expect(earlier?.contains("techno") == true && earlier?.contains("more") == false)
+        // That one grew by 15,000 tokens.
+        try await Self.wait { agent.heard.last?["params"]?["sessionId"] == "s2" && agent.heard.last?["method"]?.text == "session/close" }
+        await partner.stop()
+    }
 }

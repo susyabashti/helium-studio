@@ -268,6 +268,17 @@ struct ToolTests {
         #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("heard together with the rest"))
     }
 
+    /// Or an agent would have more and more to read for each sentence.
+    @Test func aLongStoryIsToldFromTheEnd() {
+        desk.session = DiscoSession.session
+        #expect(succeed("session_get", "{}").contains("\nSteps:\n1. "))
+        for bpm in 100..<150 { desk.session.add(did: "\(bpm) beats per minute", [.tempo(Double(bpm))]) }
+        let short = succeed("session_get", "{}"), long = succeed("session_get", #"{"detail":"steps"}"#)
+        #expect(short.contains("The last 24 of 58 steps (detail steps lists all of them):\n35. ") && short.hasSuffix("\n58. 149 beats per minute"))
+        #expect(long.contains("\nSteps:\n1. ") && long.hasSuffix("\n58. 149 beats per minute") && !long.contains("notes:"))
+        #expect(succeed("undo", #"{"step":1}"#).contains("Step 1"))
+    }
+
     @Test func soloMutesTheOthers() {
         desk.session = DiscoSession.session
         _ = succeed("mix_set", #"{"track":"bass","solo":true}"#)

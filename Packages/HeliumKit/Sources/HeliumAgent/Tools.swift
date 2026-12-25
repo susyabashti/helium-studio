@@ -50,9 +50,9 @@ public enum Tools {
     public static let all: [Tool] = [
         Tool(
             name: "session_get", title: "Read the song",
-            about: "Reads the song: tempo, sections and their order, chords, tracks with their instrument, mix and effects, and the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
+            about: "Reads the song: tempo, sections and their order, chords, tracks with their instrument, mix and effects, and the last of the numbered steps that led here. Ask for the notes only when you need them to write something that fits.",
             schema: object([
-                ("detail", #"{"type":"string","enum":["summary","notes"],"description":"summary is the default. notes adds what every track plays."}"#),
+                ("detail", #"{"type":"string","enum":["summary","notes","steps"],"description":"summary is the default. notes adds what every track plays, and steps lists all steps from the first one on."}"#),
                 ("track", #"{"type":"string","description":"Only the notes of this track, or all about its sound file."}"#),
                 ("section", section),
             ]),

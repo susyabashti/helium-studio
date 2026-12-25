@@ -36,7 +36,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `session_get` | optional `detail`: `summary` or `notes`, `track`, `section` | Reads the tempo, sections and their order, chords, tracks and list of steps |
+| `session_get` | optional `detail`: `summary`, `notes` or `steps`, `track`, `section` | Reads the tempo, sections and their order, chords, tracks and the last 24 steps, or all of them |
 | `session_new` | `title`, optional `bpm` | Starts an empty song. The one that was open is kept |
 | `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `section`, `level`, `pan`, `effects` | Adds a track, up to 24 |
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
@@ -79,6 +79,17 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 - "Never mind" while the agent is at work takes back what it has done for that sentence.
 
 Helium knows when the agent that it started is done with a sentence. With an agent that runs somewhere else, a change is heard once three seconds have passed without another one, or when the agent asks for the next sentence with `voice_next`. Codex says which of its calls belong to one request. With other agents, a new request begins after ten seconds without a call.
+
+## Long sessions
+
+An agent reads everything that was ever said in a conversation again for each new sentence, so its answers get slower and use up more of your plan. The song says most of it anyway. So after 15 sentences, or once a lot has piled up, the agent that Helium starts gets a fresh conversation.
+
+- The new one is made while nobody is waiting, and the old one answers until it is ready. Then the old one is closed.
+- It begins with the song as it is, your first sentence about it and the last few, and what the agent said to them. The model and the thinking that you chose stay.
+- It also happens after you open another song.
+- An agent that can't close a conversation keeps each of them for 40 sentences, because the old ones stay behind until you quit.
+
+An agent that you started yourself keeps its own conversation. For it as well, `session_get` lists only the latest steps of a long session, unless it asks for all.
 
 ## Playing for people who never learned music
 
