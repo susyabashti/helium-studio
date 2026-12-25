@@ -27,6 +27,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 - A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
 - A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
 - A change starts on the next bar, so it never breaks the beat. The first change to a song also starts it playing.
+- Everything an agent does for one request is one change, however many calls that takes. It is heard together and undone together; see [One request, one change](#one-request-one-change).
 - Each answer says what changed and when it will be heard. The agent does not have to read the whole song again.
 - An error says how to fix the call. For example: "There is no track called keys. The tracks are Drums, Bass and Chords."
 - Tools that change the song take an optional `caption`, a few words that appear under the ring when the change is heard.
@@ -53,7 +54,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
-| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes the last one |
+| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request |
 | `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
 | `plugins_find` | optional `search` | Lists the Audio Unit effects on this Mac |
@@ -66,6 +67,18 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 `hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
 
 `vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
+
+## One request, one change
+
+"Make it dreamier" can take an agent five calls: slower, a softer bass, new chords, more room. Heard one by one, a bar apart, some of them clash with what is still to come. So whatever changes the music that plays waits until the agent is done, and then all of it is heard from the next bar on. No change waits longer than 20 seconds.
+
+- A new track doesn't wait, unless something else does already. It can only add to what is there. That is why an empty song still grows track by track while you listen.
+- Sections are heard at once too, and take along what has waited.
+- What you do by hand never waits.
+- One undo takes back the whole request, by voice, with ⌘Z or with the `undo` tool. In the list of steps each part of it can still be left out by itself.
+- "Never mind" while the agent is at work takes back what it has done for that sentence.
+
+Helium knows when the agent that it started is done with a sentence. With an agent that runs somewhere else, a change is heard once three seconds have passed without another one, or when the agent asks for the next sentence with `voice_next`. Codex says which of its calls belong to one request. With other agents, a new request begins after ten seconds without a call.
 
 ## Playing for people who never learned music
 

@@ -115,9 +115,9 @@ Click a track to open it. A right-click has more, such as letting it rest in one
 - Drag over an empty place to select several notes, or hold Shift and click them.
 - Hold Option while you drag to copy, or ⌘ to ignore the grid.
 
-What you change by hand is heard at once. ⌘Z takes it back.
+What you change by hand is heard at once. ⌘Z takes it back. What an agent does for one sentence is heard together, and one ⌘Z takes back all of it.
 
-Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. The steps after it stay as they are.
+Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. If one sentence led to several steps, click the sentence for all of them. The steps after it stay as they are.
 
 Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder. To take a song to another Mac, use **Save a Copy**, because the copy has the sound files in it.
 

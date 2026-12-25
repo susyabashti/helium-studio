@@ -19,12 +19,15 @@ public struct ToolCall: Codable, Sendable {
     public var agent: String?
     /// Set when it comes from the agent that Helium started, which answers what the person said to Helium.
     public var isPartner: Bool?
+    /// The same for all calls that the agent makes for one request, if it tells.
+    public var turn: String?
 
-    public init(tool: String, arguments: String, agent: String? = nil, isPartner: Bool? = nil) {
+    public init(tool: String, arguments: String, agent: String? = nil, isPartner: Bool? = nil, turn: String? = nil) {
         self.tool = tool
         self.arguments = arguments
         self.agent = agent
         self.isPartner = isPartner
+        self.turn = turn
     }
 
     /// One that Helium makes itself.

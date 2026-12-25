@@ -97,6 +97,31 @@ struct SessionTests {
         #expect(session.add(did: "Next", []).id == 7)
     }
 
+    @Test func stepsForOneRequestBelongTogether() throws {
+        var session = Session(title: "Test")
+        session.add(said: "Dreamier", did: "One", [])
+        session.add(said: "Dreamier", did: "Two", [], with: 1)
+        session.add(did: "By hand", [])
+        session.add(said: "Dreamier", did: "Three", [], with: 1)
+        session.add(said: "Dreamier", did: "Again", [])
+        session.add(did: "From elsewhere", [])
+        session.add(did: "From elsewhere", [], with: 6)
+        #expect(session.steps.map(\.request) == [1, 1, 3, 1, 5, 6, 6])
+        #expect(session.bySentence.map { $0.map(\.id) } == [[1, 2], [3], [4], [5], [6], [7]])
+        session.setStep(2, isOn: false)
+        #expect(session.together(with: session.steps[0]).map(\.id) == [1, 4] && session.together(with: session.steps[1]).map(\.id) == [2])
+        // It is kept with the song, and a song without it is written as it always was.
+        let file = try JSONEncoder().encode(session)
+        #expect(try JSONDecoder().decode(Session.self, from: file) == session)
+        #expect(!String(decoding: try JSONEncoder().encode(DiscoSession.session), as: UTF8.self).contains("first"))
+    }
+
+    @Test func aLongSentenceIsCutShortInAMenu() {
+        #expect("Make it dreamier".short == "Make it dreamier")
+        #expect("Make it dreamier, and give the bass something else to do".short == "Make it dreamier, and give the bass…")
+        #expect(String(repeating: "a", count: 40).short.count == 40 && String(repeating: "a", count: 41).short.count == 41)
+    }
+
     @Test func aTrackCanChangeByItself() {
         var arrangement = Arrangement(DiscoSession.session, from: 0, spacing: 16), bass = DiscoSession.session.song.tracks[.bass]!
         bass.mix.level = -6

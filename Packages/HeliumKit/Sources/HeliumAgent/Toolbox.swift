@@ -550,8 +550,11 @@ extension Tools {
             throw Refusal(isOn ? "No step is off." : "Every step is off already.")
         }
         guard step.isOn != isOn else { return "Step \(step.id), \(step.did.quoted), is \(isOn ? "on" : "off") already." }
-        desk.setStep(step.id, isOn: isOn)
-        return "Step \(step.id), \(step.did.quoted), is \(isOn ? "back" : "off"). \(desk.whenHeard())"
+        // Whoever says “undo that” means all that came of their last request, and not a part of it.
+        let all = wanted == nil ? desk.session.together(with: step) : [step]
+        desk.setSteps(all.map(\.id), isOn: isOn)
+        let what = all.count == 1 ? "Step \(step.id), \(step.did.quoted), is" : "Steps \(join(all.map { "\($0.id)" })), all that was done for \(step.said?.quoted ?? "one request"), are"
+        return "\(what) \(isOn ? "back" : "off"). \(desk.whenHeard())"
     }
 
     // MARK: - Saying it

@@ -18,8 +18,9 @@ public enum Tools {
         first change. Say what you did in everyday words, because most people here never learned music.
 
         Time is counted in beats from 0 up to 16. That is one loop of 4 bars, so bar 1 starts at 0, bar 2 at 4, bar 3 at 8 and bar 4 at \
-        12, at any speed. A change starts on the next bar, so it never breaks the beat. Every answer tells you what changed, so there \
-        is no need to read the session again unless the person changed something. Independent changes can be made in parallel.
+        12, at any speed. What you change is heard from the next bar on, and everything that belongs to one request is heard together \
+        and undone together. Every answer tells you what changed, so there is no need to read the session again unless the person \
+        changed something. Independent changes can be made in parallel.
 
         A loop can become a song with sections, such as verses and choruses. Each is a loop of its own, with its own notes and chords. \
         Instruments, mix and effects are for the whole song. Tools that write notes work on the section that plays, so name the one you \
@@ -215,7 +216,7 @@ public enum Tools {
         ),
         Tool(
             name: "undo", title: "Undo a step",
-            about: "Leaves a step out of the song, or puts it back. The steps after it stay. Without a step it undoes the last one. When someone says \"undo the piano\", they usually mean the step that added it.",
+            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
             schema: object([
                 ("step", #"{"type":"integer","description":"The number of the step, from session_get or from the answer that made it."}"#),
                 ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),

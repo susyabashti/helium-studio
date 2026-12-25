@@ -96,10 +96,11 @@ public struct Session: Hashable, Codable, Sendable {
     /// The number of the next section. Those of sections that are gone are not used again, because a step may still bring them back.
     public var nextSection: SongForm.Section.ID { (steps.flatMap(\.changes).compactMap(\.section).max() ?? SongForm.first) + 1 }
 
-    /// The new step gets the next number. `highest` is one that was used before, by a step that is gone.
+    /// The new step gets the next number. `highest` is one that was used before, by a step that is gone. `first` is the first step
+    /// that was made for the same request.
     @discardableResult
-    public mutating func add(said: String? = nil, did: String, _ changes: [Change], after highest: Step.ID = 0) -> Step {
-        let step = Step(id: max(steps.last?.id ?? 0, highest) + 1, said: said, did: did, changes: changes)
+    public mutating func add(said: String? = nil, did: String, _ changes: [Change], with first: Step.ID? = nil, after highest: Step.ID = 0) -> Step {
+        let step = Step(id: max(steps.last?.id ?? 0, highest) + 1, said: said, did: did, changes: changes, first: first)
         steps.append(step)
         return step
     }
@@ -117,10 +118,21 @@ public struct Session: Hashable, Codable, Sendable {
         for index in steps.indices where steps[index].id > step && steps[index].said == wrong { steps[index].said = right }
     }
 
-    /// Leaves a step out of the song, or puts it back. The steps after it stay as they are.
-    public mutating func setStep(_ id: Step.ID, isOn: Bool) {
-        guard let index = steps.firstIndex(where: { $0.id == id }) else { return }
-        steps[index].isOn = isOn
+    /// Leaves some steps out of the song, or puts them back. The steps after them stay as they are.
+    public mutating func setSteps(_ ids: [Step.ID], isOn: Bool) {
+        for index in steps.indices where ids.contains(steps[index].id) { steps[index].isOn = isOn }
+    }
+
+    public mutating func setStep(_ id: Step.ID, isOn: Bool) { setSteps([id], isOn: isOn) }
+
+    /// The steps that were made for the same request and are on, or off, like this one. Whoever takes one back often means all of them.
+    public func together(with step: Step) -> [Step] { steps.filter { $0.request == step.request && $0.isOn == step.isOn } }
+
+    /// The steps in order, with those next to each other that one sentence has led to.
+    public var bySentence: [[Step]] {
+        steps.reduce(into: []) { groups, step in
+            if step.said != nil, let last = groups.last?.last, last.request == step.request, last.said == step.said { groups[groups.count - 1].append(step) } else { groups.append([step]) }
+        }
     }
 }
 
@@ -134,16 +146,28 @@ public struct Step: Identifiable, Hashable, Codable, Sendable {
     public var did: String
     public var changes: [Change]
     public var isOn = true
+    /// The first step that was made for the same request, if this isn't it.
+    public private(set) var first: Int?
 
-    public init(id: Int, said: String? = nil, did: String, changes: [Change]) {
+    public init(id: Int, said: String? = nil, did: String, changes: [Change], first: Int? = nil) {
         self.id = id
         self.said = said
         self.did = did
         self.changes = changes
+        self.first = first
     }
+
+    /// The request it was made for. It has the number of the first step.
+    public var request: Int { first ?? id }
 }
 
 extension String {
     /// In quotation marks. Any that are in it already become single ones.
     public var quoted: String { "“\(replacing("“", with: "‘").replacing("”", with: "’"))”" }
+
+    /// No longer than a few words, for a menu or a caption.
+    public var short: String {
+        let start = prefix(40)
+        return start.endIndex == endIndex ? self : start.prefix(upTo: start.lastIndex(of: " ") ?? start.endIndex) + "…"
+    }
 }

@@ -23,7 +23,8 @@ final class TestDesk: Desk {
         course.change(to: form, at: landing, goingTo: changes.last { $0.section != nil }?.section)
         return step
     }
-    func setStep(_ id: Step.ID, isOn: Bool) { session.setStep(id, isOn: isOn) }
+    func setSteps(_ ids: [Step.ID], isOn: Bool) { session.setSteps(ids, isOn: isOn) }
+    var isHolding = false
     func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
@@ -251,6 +252,17 @@ struct ToolTests {
         #expect(succeed("undo", #"{"on":true}"#).contains("Step 8, “Added the lead line”, is back"))
         #expect(succeed("undo", #"{"step":4}"#).contains("Bass walks"))
         #expect(succeed("undo", #"{"step":4}"#).contains("off already"))
+    }
+
+    @Test func undoTakesAllThatWasDoneForARequest() {
+        desk.session = DiscoSession.session
+        for (did, first) in [("Slower", nil), ("Softer", 9), ("Darker", 9)] { desk.session.add(said: "Make it dreamier", did: did, [.tempo(90)], with: first) }
+        #expect(succeed("undo", #"{"step":10}"#).contains("Step 10, “Softer”, is off"))
+        #expect(succeed("undo", "{}").contains("Steps 9 and 11, all that was done for “Make it dreamier”, are off"))
+        #expect(desk.session.song == DiscoSession.session.song)
+        #expect(succeed("undo", #"{"on":true}"#).contains("Steps 9, 10 and 11, all that was done for “Make it dreamier”, are back"))
+        desk.isHolding = true
+        #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("heard together with the rest"))
     }
 
     @Test func soloMutesTheOthers() {
