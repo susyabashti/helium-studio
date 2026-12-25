@@ -67,6 +67,16 @@ final class AudioFileTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: shelf.folder.path).count == 1)
     }
 
+    @Test func anAgentHearsTheWholeFile() async throws {
+        let file = try await AudioFile.learn(write(knocks(tempo: 100, beats: 8), "Loop.wav"), shelf: shelf), recording = try await AudioFile.recording(of: file, shelf: shelf)
+        #expect(recording.rate == 24_000 && abs(recording.seconds - 4.8) < 0.001)
+        // Every knock is where it was, and as loud.
+        for beat in 0..<8 {
+            let start = Int(Double(beat) * 0.6 * 24_000), loudest = recording.samples[start..<(start + 1200)].map { abs(Int($0)) }.max() ?? 0
+            #expect(abs(Double(loudest) / 32_767 - (beat % 4 == 0 ? 0.8 : 0.4) * 0.97) < 0.05, "Beat \(beat): \(loudest)")
+        }
+    }
+
     @Test func filesThatAreNoUseAreNotKept() async throws {
         let text = folder.appending(path: "Song.wav"), quiet = try write([Float](repeating: 0, count: 44_100), "Quiet.wav")
         try Data("Not a song at all, only its name".utf8).write(to: text)

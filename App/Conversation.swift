@@ -42,7 +42,7 @@ final class Conversation {
     /// There is a field to write in, for a room that is too loud or too quiet to talk.
     private(set) var isTyping = false
     /// Nothing is going on, so the controls may step aside.
-    var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil }
+    var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil && attachment == nil }
     /// The agent is working on something the person said.
     var isWorking: Bool { sentence != nil }
 
@@ -57,6 +57,52 @@ final class Conversation {
             try? await Task.sleep(for: .seconds(2.5 + Double(text.count) * 0.05))
             if !Task.isCancelled { notice = nil }
         }
+    }
+
+    // MARK: - A recording to go with what is said
+
+    /// A sound file that somebody dropped. It goes along with the next thing they say.
+    struct Attachment: Identifiable {
+        let id = UUID()
+        let name: String
+        /// Known once somebody has looked into the file.
+        var seconds: Double?
+        /// Nil if the song was only missing it.
+        let reading: Task<Reference?, any Error>
+    }
+
+    private(set) var attachment: Attachment?
+
+    func attach(_ place: URL) {
+        detach()
+        let attachment = Attachment(name: place.deletingPathExtension().lastPathComponent, reading: Task { [studio] in try await studio.refer(to: place) })
+        self.attachment = attachment
+        if !isWorking { show(nil) }
+        Task {
+            do {
+                let reference = try await attachment.reading.value
+                guard self.attachment?.id == attachment.id else { return }
+                if let reference {
+                    // The agent may still be listening to the last one.
+                    if !isWorking { studio.reference = reference }
+                    self.attachment?.seconds = reference.file.seconds
+                } else {
+                    self.attachment = nil
+                }
+            } catch {
+                guard self.attachment?.id == attachment.id else { return }
+                self.attachment = nil
+                show(error.localizedDescription, briefly: true)
+            }
+        }
+    }
+
+    /// They don't want it after all.
+    func detach() {
+        guard let attachment else { return }
+        attachment.reading.cancel()
+        self.attachment = nil
+        studio.reference = nil
     }
 
     // MARK: - Talking
@@ -84,7 +130,7 @@ final class Conversation {
         guard listening == nil, !singalong.isOn else { return }
         guard ear.isAllowed == true, ear.isReady else { return getReadyToListen() }
 
-        let isDone = Flag(), session = studio.session, turn = studio.turn
+        let isDone = Flag(), session = studio.session, turn = studio.turn, isAboutRecording = attachment != nil
         isTyping = false
         words = ""
         isListening = true
@@ -94,7 +140,7 @@ final class Conversation {
             do {
                 let end: Ear.End = untilQuiet ? .quiet { isDone.isSet } : .when { isDone.isSet }
                 let sentence = try await ear.hear(until: end, expecting: Phrases.expected(in: session.form), keepingVoice: dictation == .agent) {
-                    Phrases.order(for: $0, in: session, turn: turn) != nil
+                    Self.order(for: $0, in: session, turn: turn, isAboutRecording: isAboutRecording) != nil
                 } onWords: { words in
                     Task { @MainActor in if self.listening?.isDone === isDone { self.words = words } }
                 }
@@ -183,6 +229,16 @@ final class Conversation {
 
     // MARK: - What was said
 
+    /// With a recording, "make it slower" is about that, and not about the song. Only the music and the stage can still be told what to do.
+    private nonisolated static func order(for sentence: String, in session: Session, turn: Int, isAboutRecording: Bool) -> Phrases.Order? {
+        let order = Phrases.order(for: sentence, in: session, turn: turn)
+        guard isAboutRecording, let order else { return order }
+        return switch order {
+        case .neverMind, .use(tool: "playback_set", _), .use(tool: "stage_set", _): order
+        default: nil
+        }
+    }
+
     /// Said, or typed. Short commands are carried out at once, and everything else is for the agent.
     func say(_ sentence: Sentence) {
         guard !sentence.text.isEmpty else { return }
@@ -190,8 +246,9 @@ final class Conversation {
             hasTalked = true
             Studio.settings.set(true, forKey: "hasTalked")
         }
-        switch Phrases.order(for: sentence.text, in: studio.session, turn: studio.turn) {
+        switch Self.order(for: sentence.text, in: studio.session, turn: studio.turn, isAboutRecording: attachment != nil) {
         case .neverMind:
+            detach()
             stopWorking()
         case .hum(let track):
             hum(for: track, said: sentence.text)
@@ -232,8 +289,15 @@ final class Conversation {
     private var sentence: Sentence?
     /// The last step before the agent went to work on it.
     private var lastStep = 0
-    private var queue: [(sentence: Sentence, isSecondTry: Bool)] = []
+    private var queue: [Request] = []
     private var work: Task<Void, Never>?
+
+    private struct Request {
+        var sentence: Sentence
+        /// The recording it is about.
+        var attachment: Attachment?
+        var isSecondTry = false
+    }
 
     /// Which agents are on this Mac.
     func findMusicians() async -> [Musician] {
@@ -350,8 +414,10 @@ final class Conversation {
     }
 
     private func hand(over sentence: Sentence) {
-        if hasListener { return tellListener(sentence.text) }
-        queue.append((sentence, false))
+        let request = Request(sentence: sentence, attachment: attachment)
+        attachment = nil
+        if hasListener { return tellListener(request) }
+        queue.append(request)
         guard let musician else { return needSomebody() }
         getReady(musician)
         if case .working = readiness[musician.id], work == nil { show("Getting \(musician.name) ready") }
@@ -363,14 +429,15 @@ final class Conversation {
         work = Task {
             while !queue.isEmpty, self.partner == partner {
                 let next = queue.removeFirst()
-                await play(next.sentence, isSecondTry: next.isSecondTry, musician, partner)
+                await play(next, musician, partner)
             }
             work = nil
             playNext()
         }
     }
 
-    private func play(_ sentence: Sentence, isSecondTry: Bool, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
+    private func play(_ request: Request, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
+        let sentence = request.sentence
         self.sentence = sentence
         lane = nil
         show("\(musician.name) is on it")
@@ -378,6 +445,7 @@ final class Conversation {
             self.sentence = nil
             lane = nil
         }
+        guard await hasReady(request.attachment) else { return }
         let steps = studio.session.steps
         lastStep = steps.last?.id ?? 0
         do {
@@ -391,14 +459,27 @@ final class Conversation {
             Task { await (try? starting.value)?.stop() }
             if case Partner.Failure.needsSignIn = error {
                 readiness[musician.id] = .blocked(error)
-                queue.insert((sentence, false), at: 0)
+                queue.insert(request, at: 0)
                 needSomebody()
-            } else if !isSecondTry, studio.session.steps == steps {
-                queue.insert((sentence, true), at: 0)                         // it may have ended long ago, unnoticed
+            } else if !request.isSecondTry, studio.session.steps == steps {
+                queue.insert(Request(sentence: sentence, attachment: request.attachment, isSecondTry: true), at: 0)   // it may have ended long ago, unnoticed
                 getReady(musician)
             } else {
                 show("\(musician.name) stopped. \(error.localizedDescription)", briefly: true)
             }
+        }
+    }
+
+    /// Puts the recording where an agent finds it. Without it, there is no sense in asking.
+    private func hasReady(_ attachment: Attachment?) async -> Bool {
+        guard let attachment else { return true }
+        do {
+            studio.reference = try await attachment.reading.value
+            studio.reference?.isNew = true
+            return true
+        } catch {
+            show(error.localizedDescription, briefly: true)
+            return false
         }
     }
 
@@ -416,8 +497,8 @@ final class Conversation {
         switch event {
         case .looksUp:
             show("\(musician.name) is looking on the web")
-        case .reaches(_, let name):
-            show("\(musician.name) is on it")
+        case .reaches(let tool, let name):
+            show(tool == "reference_get" ? "\(musician.name) is listening to “\(studio.reference?.file.name ?? "it")”" : "\(musician.name) is on it")
             let song = studio.session.song
             if let name, let track = Phrases.find(name, in: song) { lane = Lane.allCases.first { song.tracks[$0]?.name == track.name } }
         case .hears(let words):
@@ -478,6 +559,7 @@ final class Conversation {
             // A name that no track has yet is one for a new track.
             try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence?.text : listenerSentence?.text)
         }
+        if !isPartner, call.tool == "reference_get", !answer.isError { attachment = nil }                   // they told their agent elsewhere what to make of it
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer
     }
@@ -494,7 +576,12 @@ final class Conversation {
         listener != nil || listenerSentence.map { $0.at.duration(to: .now) < .seconds(90) } == true
     }
 
-    private func tellListener(_ sentence: String) {
+    private func tellListener(_ request: Request) {
+        guard request.attachment == nil else {
+            Task { if await hasReady(request.attachment) { tellListener(Request(sentence: request.sentence)) } }
+            return
+        }
+        let sentence = request.sentence.text
         guard let listener else { return unheard.append(sentence) }
         self.listener = nil
         listenerSentence = (sentence, .now)

@@ -74,7 +74,9 @@ for tool in isPartner ? Tools.forPartner : Tools.all {
     await server.addTool(definition) { arguments, context in
         let text = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
         let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name, isPartner: isPartner))
-        return answer.isError ? .error(answer.text) : .text(answer.text)
+        guard !answer.isError, let place = answer.sound else { return answer.isError ? .error(answer.text) : .text(answer.text) }
+        defer { try? FileManager.default.removeItem(at: place) }
+        return [.text(answer.text), .audio(try Data(contentsOf: place), mimeType: "audio/wav")]
     }
 }
 

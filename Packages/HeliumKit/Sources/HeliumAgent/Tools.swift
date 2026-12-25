@@ -37,6 +37,8 @@ public enum Tools {
         on, call audio_add with that, and it answers with the links to the sound files there. Put who made it and the license into \
         credit. You can't hear it, so read what audio_add says about it.
 
+        When they drop a recording on Helium for you to make music from, session_get says so. Call reference_get to listen to it first.
+
         Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
         """
 
@@ -240,6 +242,15 @@ public enum Tools {
                 ("section", section),
                 ("caption", caption),
             ])
+        ),
+        Tool(
+            name: "reference_get", title: "Listen to a recording",
+            about: "Plays you the recording that the person dropped on Helium, so that you can make music from it: play it with other instruments, in another style, or write something like it. The answer has the sound itself, what Helium knows about its speed and key, and how to go about it. session_get says when there is one.",
+            schema: object([
+                ("from", #"{"type":"number","description":"Where to begin, in seconds, to listen to one part again. The start if you leave it out."}"#),
+                ("to", #"{"type":"number","description":"Where to end, in seconds."}"#),
+            ]),
+            isReadOnly: true
         ),
         Tool(
             name: "audio_add", title: "Add a sound file",

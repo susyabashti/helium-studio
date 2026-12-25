@@ -33,10 +33,12 @@ public struct ToolCall: Codable, Sendable {
     }
 }
 
-/// What the agent gets to read.
+/// What the agent gets to read, and sometimes to hear.
 public struct ToolAnswer: Codable, Equatable, Sendable {
     public var text: String
     public var isError: Bool
+    /// A WAV file for the agent to listen to. Whoever hands it on deletes it.
+    public var sound: URL?
 
     public init(_ text: String, isError: Bool = false) {
         self.text = text

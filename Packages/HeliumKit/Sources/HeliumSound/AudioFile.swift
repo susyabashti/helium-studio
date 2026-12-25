@@ -131,6 +131,15 @@ public enum AudioFile {
     }
     #endif
 
+    /// The whole file for an agent to listen to. Agents hear in one channel, and this rate keeps all that matters about the notes.
+    public static func recording(of file: Audio, shelf: Shelf = Shelf()) async throws -> Recording {
+        guard let place = shelf.place(of: file) else { throw Problem.unreadable(file.name) }
+        return try await Task.detached(priority: .userInitiated) {
+            let rate = 24_000.0, sides = try read(place, from: 0, to: file.seconds, rate: rate)
+            return Recording(samples: zip(sides[0], sides[1]).map { Int16((max(-1, min(($0 + $1) / 2, 1)) * 32_767).rounded()) }, rate: Int(rate))
+        }.value
+    }
+
     // MARK: - How it sounds
 
     /// A stretch of a file on two sides, with `rate` samples in a second. It may reach over both ends, where there is silence.

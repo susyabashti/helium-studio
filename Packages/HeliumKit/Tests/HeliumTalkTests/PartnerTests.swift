@@ -1,5 +1,6 @@
 import Foundation
 import HeliumAgent
+import HeliumSong
 import Synchronization
 import Testing
 @testable import HeliumTalk

@@ -70,6 +70,7 @@ extension Tools {
             case "stage_set": return ToolAnswer(try stageSet(arguments, desk))
             case "undo": return ToolAnswer(try undo(arguments, desk))
             case "hum_get": return ToolAnswer(try humGet(arguments, desk))
+            case "reference_get": return try referenceGet(arguments, desk)
             case "vocals_set": return ToolAnswer(try vocalsSet(arguments, desk))
             case "plugins_find": return ToolAnswer(try plugInsFind(arguments, desk))
             default: throw Refusal("There is no tool called \(call.tool). The tools are: \(all.map(\.name).joined(separator: ", ")).")
@@ -103,6 +104,7 @@ extension Tools {
             }
         }
         if !desk.missing.isEmpty { lines.append(String(missing(desk).dropFirst())) }
+        if only == nil, let reference = desk.reference { lines.append(mention(of: reference)) }
         if only == nil, !session.steps.isEmpty {
             lines.append("Steps:")
             lines += session.steps.map { "\($0.id). \($0.did)\($0.isOn ? "" : " (off)")" }

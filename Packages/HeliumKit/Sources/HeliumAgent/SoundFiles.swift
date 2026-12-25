@@ -1,7 +1,7 @@
 import Foundation
 import HeliumSong
 
-// Sound files as tracks. An agent can't listen to them, so it is told everything there is to know about one.
+// Sound files as tracks. Not every agent can listen to them, so it is told everything there is to know about one.
 
 extension Tools {
     @MainActor
@@ -201,7 +201,7 @@ extension Tools {
     }
 }
 
-private extension Double {
+extension Double {
     /// Tenths are enough to read, and hundredths to cut.
     var short: String { ((self * 100).rounded() / 100).plain }
 }
