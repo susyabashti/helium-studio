@@ -44,7 +44,7 @@ final class Conversation {
     /// Nothing is going on, so the controls may step aside.
     var isQuiet: Bool { !isListening && !singalong.isOn && notice == nil }
     /// The agent is working on something the person said.
-    var isWorking: Bool { sentence != nil }
+    var isWorking: Bool { request != nil }
 
     private var noticeEnd: Task<Void, Never>?
 
@@ -162,10 +162,10 @@ final class Conversation {
     let singalong: Singalong
 
     /// Counts the person in and turns what they hum into a track.
-    func hum(for track: String? = nil, said words: String? = nil) { sing { try await $0.hum(for: track, said: words) } }
+    func hum(for track: String? = nil) { sing { try await $0.hum(for: track) } }
 
     /// Counts the person in and records them.
-    func sing(on track: String? = nil, isAnother: Bool = false, said words: String? = nil) { sing { try await $0.sing(on: track, isAnother: isAnother, said: words) } }
+    func sing(on track: String? = nil, isAnother: Bool = false) { sing { try await $0.sing(on: track, isAnother: isAnother) } }
 
     /// For a button: starts it, or ends it early.
     func toggle(_ kind: Singalong.Kind) {
@@ -190,19 +190,22 @@ final class Conversation {
             hasTalked = true
             Studio.settings.set(true, forKey: "hasTalked")
         }
-        switch Phrases.order(for: sentence.text, in: studio.session, turn: studio.turn) {
+        let order = Phrases.order(for: sentence.text, in: studio.session, turn: studio.turn)
+        Request.$current.withValue(Request(sentence.text)) { carryOut(order, for: sentence) }
+    }
+
+    private func carryOut(_ order: Phrases.Order?, for sentence: Sentence) {
+        switch order {
         case .neverMind:
             stopWorking()
         case .hum(let track):
-            hum(for: track, said: sentence.text)
+            hum(for: track)
         case .sing(let track, let isAnother):
-            sing(on: track, isAnother: isAnother, said: sentence.text)
+            sing(on: track, isAnother: isAnother)
         case .nothingToDo(let why):
             show(why, briefly: true)
         case .use(let tool, let arguments):
-            studio.saying = sentence.text
             let answer = Tools.run(ToolCall(tool: tool, arguments), on: studio)
-            studio.saying = nil
             if answer.isError, tool == "stage_set" {
                 show("Connect a projector first", briefly: true)
             } else if answer.isError {
@@ -229,7 +232,7 @@ final class Conversation {
     private var workshop: Task<Workshop, Never>?
     private var partner: Task<Partner, any Error>?
     /// What the agent is working on, and what comes after it.
-    private var sentence: Sentence?
+    private var request: Request?
     /// The last step before the agent went to work on it.
     private var lastStep = 0
     private var queue: [(sentence: Sentence, isSecondTry: Bool)] = []
@@ -371,17 +374,17 @@ final class Conversation {
     }
 
     private func play(_ sentence: Sentence, isSecondTry: Bool, _ musician: Musician, _ starting: Task<Partner, any Error>) async {
-        self.sentence = sentence
+        request = Request(sentence.text, patience: .seconds(20), in: studio.session.song)
         lane = nil
         show("\(musician.name) is on it")
         defer {
-            self.sentence = nil
-            lane = nil
+            (request, lane) = (nil, nil)
+            studio.release()
         }
         let steps = studio.session.steps
         lastStep = steps.last?.id ?? 0
         do {
-            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text))
+            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text), number: { [studio] in await studio.number })
             show(reply.line(besideAChange: studio.session.steps != steps), briefly: true)
         } catch {
             guard partner == starting else { return }
@@ -419,21 +422,22 @@ final class Conversation {
             let song = studio.session.song
             if let name, let track = Phrases.find(name, in: song) { lane = Lane.allCases.first { song.tracks[$0]?.name == track.name } }
         case .hears(let words):
-            guard !words.isEmpty, let heard = sentence?.text else { return }
+            guard !words.isEmpty, let heard = request?.said else { return }
             // It hears better, so the steps should say this. Some agents only tell when they are done, and the steps are there by then.
-            sentence?.text = words
+            request?.said = words
             studio.correct(said: heard, to: words, after: lastStep)
         case .says, .offers:
             break
         }
     }
 
-    /// Never mind.
+    /// Never mind. What the agent has done for it so far is taken back.
     func stopWorking() {
         singalong.drop()
         queue = []
         show(nil)
-        guard isWorking, let partner else { return }
+        guard let request, let partner else { return }
+        studio.drop(request)
         Task { await (try? partner.value)?.cancel() }
     }
 
@@ -449,6 +453,18 @@ final class Conversation {
     private var listener: (wake: CheckedContinuation<String?, Never>, id: UUID)?
     private var listenerSentence: (text: String, at: ContinuousClock.Instant)?
     private var unheard: [String] = []
+    /// What an agent has been asked to do somewhere else, and when it last did something for it.
+    private var visit: (request: Request, agent: String?, turn: String?, last: ContinuousClock.Instant)?
+
+    /// Codex says which of its calls belong together. With the others, it is a new request once they have been quiet for a while,
+    /// or have asked for the next sentence.
+    private func request(of call: ToolCall) -> Request {
+        if let visit, visit.agent == call.agent, visit.turn == call.turn, call.turn != nil || visit.last.duration(to: .now) < .seconds(10) { return visit.request }
+        // Nobody tells when they are done, so the music doesn't wait long for more.
+        let request = Request(listenerSentence?.text, patience: .seconds(3), in: studio.session.song)
+        visit = (request, call.agent, call.turn, .now)
+        return request
+    }
 
     private func listenForAgents() {
         do {
@@ -466,16 +482,17 @@ final class Conversation {
             agent = name
             Studio.settings.set(true, forKey: "hasMetAgent")
         }
-        // Only what is done at once belongs to the sentence. Nothing else can come in between.
-        studio.saying = Tools.waits(call.tool) ? nil : isPartner ? sentence?.text : listenerSentence?.text
-        defer { studio.saying = nil }
-        let steps = studio.session.steps
-        let answer = await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
-            try await singalong.hum(for: $0, said: isPartner ? sentence?.text : listenerSentence?.text)
-        } sing: { [self] name in
-            // A name that no track has yet is one for a new track.
-            try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false, said: isPartner ? sentence?.text : listenerSentence?.text)
+        let request = isPartner ? request : request(of: call), steps = studio.session.steps
+        if request?.isDropped == true { return ToolAnswer("The person changed their mind, and everything you did for this is undone. Stop here.", isError: true) }
+        let answer = await Request.$current.withValue(request) {
+            await Tools.answer(call, on: studio) { [self] in await nextSentence(within: $0) } hum: { [self] in
+                try await singalong.hum(for: $0)
+            } sing: { [self] name in
+                // A name that no track has yet is one for a new track.
+                try await singalong.sing(on: name, isAnother: name.map { Phrases.find($0, in: studio.session.song, lastVoice: studio.lastVoice) == nil } ?? false)
+            }
         }
+        if let visit, visit.request === request { self.visit?.last = .now }
         if isPartner, isWorking, studio.session.steps != steps, let changed = studio.session.steps.last?.changes.last?.lane { lane = changed }
         return answer
     }
@@ -500,7 +517,8 @@ final class Conversation {
     }
 
     private func nextSentence(within seconds: Double) async -> String? {
-        listenerSentence = nil
+        (listenerSentence, visit) = (nil, nil)
+        studio.release()
         if !unheard.isEmpty {
             let sentence = unheard.removeFirst()
             listenerSentence = (sentence, .now)

@@ -74,7 +74,9 @@ for tool in isPartner ? Tools.forPartner : Tools.all {
     )
     await server.addTool(definition) { arguments, context in
         let text = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
-        let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name, isPartner: isPartner))
+        // Codex says which calls belong together.
+        let turn = context.meta?["x-codex-turn-metadata"]?.objectValue?["turn_id"]?.stringValue
+        let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name, isPartner: isPartner, turn: turn))
         return answer.isError ? .error(answer.text) : .text(answer.text)
     }
 }

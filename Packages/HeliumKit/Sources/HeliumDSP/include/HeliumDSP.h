@@ -129,6 +129,7 @@ void helium_engine_seek(HeliumEngine *engine, double beat);
 void helium_engine_set_level(HeliumEngine *engine, int32_t lane, float level);
 void helium_engine_set_volume(HeliumEngine *engine, float volume);
 void helium_engine_set_away(HeliumEngine *engine, float away);      // 0 is here, 1 is in the next room
+void helium_engine_set_trim(HeliumEngine *engine, float trim);      // how far the mix is turned down before the limiter; 1 is not at all
 
 // Any thread.
 HeliumClock helium_engine_clock(const HeliumEngine *engine);
@@ -184,6 +185,21 @@ HeliumSound *helium_sing(const HeliumTake *take, const HeliumArrangement *arrang
 
 // What makes any other sound as loud as a voice that was sung this way.
 float helium_sound_gain(const float *left, const float *right, int32_t frames, double sampleRate);
+
+#define HELIUM_SILENCE (-100.0f)
+#define HELIUM_BANDS 18                        // half an octave each, from 45 Hz up
+#define HELIUM_MOMENTS 20                      // in a second
+
+// What music sounds like, in numbers.
+typedef struct {
+    float loudness;                            // in LUFS, or HELIUM_SILENCE
+    float brightness;                          // in decibels: how much changes from one sample to the next, against how much there is
+    float punch;                               // in decibels: how far the hits stand out of the rest
+    float width;                               // how much of it differs between left and right, 0 to 1
+} HeliumImpression;
+
+// Any thread. `levels` gets the power in each band as the ear takes it, moment by moment, or is null.
+HeliumImpression helium_listen(const float *left, const float *right, int32_t frames, double sampleRate, float *levels);
 
 #ifdef __cplusplus
 }

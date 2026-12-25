@@ -100,6 +100,8 @@ Open the track to change the file. Drag either end of the part that plays, or al
 
 Press ⌘E, or ask your agent for it. Helium writes the whole song as WAV or M4A, as you hear it at that moment, so tracks that are muted are left out. A song that is only a loop comes out so that it can go round without a gap.
 
+You don't have to look after the volume. Helium turns a full song down until it is about as loud as music services play everything (−14 LUFS), here and in the file. The drums keep their punch that way.
+
 ## Use your plug-ins
 
 Open a track in the studio and click the plug next to its name. The menu lists the Audio Unit effects on your Mac, and each opens in its own window. You can also ask your agent for one by name. Plug-ins run outside of Helium, so one that crashes doesn't take your song with it.
@@ -115,9 +117,9 @@ Click a track to open it. A right-click has more, such as letting it rest in one
 - Drag over an empty place to select several notes, or hold Shift and click them.
 - Hold Option while you drag to copy, or ⌘ to ignore the grid.
 
-What you change by hand is heard at once. ⌘Z takes it back.
+What you change by hand is heard at once. ⌘Z takes it back. What an agent does for one sentence is heard together, and one ⌘Z takes back all of it.
 
-Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. The steps after it stay as they are.
+Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. If one sentence led to several steps, click the sentence for all of them. The steps after it stay as they are.
 
 Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder. To take a song to another Mac, use **Save a Copy**, because the copy has the sound files in it.
 

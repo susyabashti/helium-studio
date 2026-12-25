@@ -67,9 +67,11 @@ public actor Partner {
     private var wishes: [Choice.Kind: Choice.Option.ID]
 
     private struct Session {
-        var id: String
+        let id: String
         /// Goes in front of the first sentence when the agent has no other place for it.
         var briefing: String?
+        /// How many sentences the agent has been told in it.
+        var sentences = 0
         /// The last sentence was taken back. An agent remembers it all the same, and may do it along with the next one.
         var isTakenBack = false
     }
@@ -94,14 +96,21 @@ public actor Partner {
     /// Whether it understands a voice by itself. Known once it is ready.
     public var canHear: Bool { capabilities?["promptCapabilities"]?["audio"] == true }
 
-    /// Hands it a sentence, and returns when it is done with it. `song` is what it should know about the song by now. An agent that
-    /// can hear listens to the voice itself, if there is one.
-    public func ask(_ sentence: Sentence, song: String) async throws -> Reply {
+    /// Hands it a sentence, and returns when it is done with it. `song` is what it should know about the song by now, and `number`
+    /// tells which song is open. An agent that can hear listens to the voice itself, if there is one.
+    public func ask(_ sentence: Sentence, song: String, number: @Sendable () async -> Int = { 0 }) async throws -> Reply {
+        isAsked = true
+        defer {
+            isAsked = false
+            startAfresh()
+        }
         let session = try await open()
         self.session?.briefing = nil
         self.session?.isTakenBack = false
+        self.session?.sentences += 1
+        turn(to: await number(), in: session)
         await ears.start()
-        let before = [session.briefing, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>"].compactMap(\.self)
+        let before = [session.briefing, session.sentences == 0 ? Self.earlier(past) : nil, session.isTakenBack ? Self.takenBack : nil, "<song>\n\(song)\n</song>"].compactMap(\.self)
         let words = before + [sentence.heard.map { "<heard>\n\($0)\n</heard>" }, sentence.text].compactMap(\.self)
         let answer: JSON
         do {
@@ -117,7 +126,18 @@ public actor Partner {
         } catch let refused as Wire.Refused where refused.code == -32000 {
             throw Failure.needsSignIn
         }
-        return Reply(text: await ears.said, isComplete: answer["stopReason"]?.text == "end_turn")
+        let reply = Reply(text: await ears.said, isComplete: answer["stopReason"]?.text == "end_turn")
+        turn(to: await number(), in: session)                                // it may have begun a new song, and this is what it is about
+        if reply.isComplete {
+            past.append((await ears.understood ?? sentence.text, reply.text))
+            if past.count > 6 { past.remove(at: 1) }                         // the first one says what kind of song it should be
+        }
+        return reply
+    }
+
+    private func turn(to number: Int, in session: Session) {
+        guard number != self.number else { return }
+        (self.number, isElsewhere, past) = (number, session.sentences > 0, [])
     }
 
     private func prompt(_ words: [String], _ voice: Recording? = nil, in session: Session) async throws -> JSON {
@@ -133,19 +153,84 @@ public actor Partner {
         await wire.tell("session/cancel", ["sessionId": .text(session.id)])
     }
 
-    public func stop() async { await wire.stop() }
+    public func stop() async {
+        renewal?.cancel()
+        await wire.stop()
+    }
+
+    // MARK: - Starting afresh
+
+    /// An agent reads all that was ever said in a session again for each sentence, so it gets slower and slower. The song tells the
+    /// most of it anyway. That is why another session takes over now and then, while nobody is waiting.
+    struct Patience {
+        /// How many sentences a session is good for. It is worth more where the old one can't be closed, and stays behind.
+        var sentences = 15, sentencesIfItStays = 40
+        /// Or how much the agent has to read on top of what it began with, if it tells.
+        var tokens = 40_000.0
+        /// Somebody may have more to say right after the last sentence.
+        var pause = Duration.seconds(2)
+    }
+
+    private var patience = Patience()
+    private var isAsked = false
+    private var renewal: Task<Void, Never>?
+    /// It is ready to take over.
+    private var fresh: Session?
+    /// The song that the last sentence was about, and whether the session began with another one.
+    private var number: Int?, isElsewhere = false
+    /// The first sentence about it and the last few, and what the agent said when it was done. That is what a new session has to know.
+    private var past: [(said: String, answer: String)] = []
+
+    func setPatience(_ patience: Patience) { self.patience = patience }
+
+    private var canClose: Bool { capabilities?["sessionCapabilities"]?["close"].map { $0 != .null } ?? false }
+
+    private func startAfresh() {
+        guard renewal == nil else { return }
+        renewal = Task {
+            defer { renewal = nil }
+            try? await Task.sleep(for: patience.pause)
+            guard !isAsked, !Task.isCancelled, let session else { return }
+            if fresh == nil {
+                let read = await ears.growth(of: session.id)
+                guard isElsewhere || session.sentences >= (canClose ? patience.sentences : patience.sentencesIfItStays) || read > patience.tokens else { return }
+                fresh = try? await newSession()                              // if it doesn't work, the old one is still there
+            }
+            // Somebody may have said something meanwhile, and that is for the old one still.
+            guard !isAsked, let fresh else { return }
+            (self.session, self.fresh, isElsewhere) = (fresh, nil, false)
+            await ears.turn(to: fresh.id)
+            await makeWishesTrue(in: fresh.id)
+            if canClose { _ = try? await wire.ask("session/close", ["sessionId": .text(session.id)]) }
+        }
+    }
+
+    /// What went on before a session began.
+    private static func earlier(_ past: [(said: String, answer: String)]) -> String? {
+        past.isEmpty ? nil : "<earlier>\n" + past.map { said, answer in
+            let line = answer.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces).prefix(200) } ?? ""
+            return "They said \(said.quoted). \(line.isEmpty ? "You did it." : "You did it and answered \(String(line).quoted).")"
+        }.joined(separator: "\n") + "\n</earlier>"
+    }
 
     // MARK: - What the person can choose
 
     /// Which model plays and so on, as far as the agent leaves it to the person. Known once it is ready.
-    public var choices: [Choice] { get async { Choice.all(in: await ears.options) } }
+    public var choices: [Choice] { get async { Choice.all(in: await ears.options()) } }
 
     /// Counts from the next sentence on. The agent's own settings stay as they are.
     public func choose(_ option: Choice.Option.ID, for kind: Choice.Kind) async throws {
-        let session = try await open()
-        try await set(kind.rawValue, to: option, in: session.id)
-        wishes[kind] = option
-        await makeWishesTrue(in: session.id)                                 // another model may start with other thinking
+        let session = try await open(), before = wishes[kind]
+        wishes[kind] = option                                                // a session that takes over meanwhile goes by it
+        do {
+            try await set(kind.rawValue, to: option, in: session.id)
+        } catch {
+            wishes[kind] = before
+            guard let next = self.session, next.id != session.id else { throw error }
+            return try await choose(option, for: kind)                       // that one has just made way for the next one
+        }
+        // Another model may start with other thinking. And a session that took over just now may not know yet.
+        await makeWishesTrue(in: self.session?.id ?? session.id)
     }
 
     /// People wait for the music, and a change to a song doesn't take deep thought. So that is where thinking starts.
@@ -159,11 +244,11 @@ public actor Partner {
 
     /// Agents have their own options, but the protocol says what some of them are about. Does nothing if this one isn't offered.
     private func set(_ category: String, to value: String, in session: String) async throws {
-        guard let option = await ears.options.first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
+        guard let option = await ears.options(of: session).first(where: { $0["category"]?.text == category }), let id = option["id"] else { return }
         let values = (option["options"]?.list ?? []).flatMap { $0["options"]?.list ?? [$0] }.compactMap { $0["value"]?.text }
         guard values.contains(value), option["currentValue"]?.text != value else { return }
         let answer = try await wire.ask("session/set_config_option", ["sessionId": .text(session), "configId": id, "value": .text(value)])
-        await ears.learn(answer["configOptions"])
+        await ears.learn(answer["configOptions"], of: session)
     }
 
     // MARK: - Starting
@@ -226,7 +311,7 @@ public actor Partner {
             throw Failure.needsSignIn
         }
         guard let id = answer["sessionId"]?.text else { throw Failure.tooOld }
-        await ears.learn(answer["configOptions"])
+        await ears.learn(answer["configOptions"], of: id)
         await makeWishesTrue(in: id)
         // Whatever isn't about music has to ask first, also if the person lets their agent do more elsewhere.
         try? await set("mode", to: "default", in: id)
@@ -280,28 +365,53 @@ private actor Ears {
     /// The calls that only read the web.
     private var lookups: Set<String> = []
     private(set) var said = ""
-    /// Everything that can be set about the agent, as it is now.
-    private(set) var options: [JSON] = []
+    /// What it heard in a recording, if that is where the sentence was.
+    private(set) var understood: String?
+    /// The session that the person talks to. Another one may be getting ready.
+    private var session: String?
+    /// Everything that can be set about the agent, as it is now, in each session.
+    private var settings: [String: [JSON]] = [:]
+    /// How much it had to read at first in each session, and how much it is now.
+    private var reading: [String: (first: Double, now: Double)] = [:]
 
     init(onEvent: @escaping @Sendable (Partner.Event) -> Void) { self.onEvent = onEvent }
 
     func start() {
-        said = ""
+        (said, understood) = ("", nil)
         (tools, lookups) = ([:], [])
     }
 
+    func options(of session: String? = nil) -> [JSON] { (session ?? self.session).flatMap { settings[$0] } ?? [] }
+
     /// Agents always send all of them, because one can change the others.
-    func learn(_ options: JSON?) {
+    func learn(_ options: JSON?, of session: String) {
+        self.session = self.session ?? session
         guard let options = options?.list, !options.isEmpty else { return }
-        let before = Choice.all(in: self.options), now = Choice.all(in: options)
-        self.options = options
+        offer { settings[session] = options }
+    }
+
+    /// Another session takes over.
+    func turn(to session: String) {
+        offer { self.session = session }
+        settings = settings.filter { $0.key == session }
+        reading = reading.filter { $0.key == session }
+    }
+
+    /// The person only gets to know when there is something else to choose from, or something else is chosen.
+    private func offer(_ change: () -> Void) {
+        let before = Choice.all(in: options())
+        change()
+        let now = Choice.all(in: options())
         if now != before { onEvent(.offers(now)) }
     }
+
+    /// How much more it has to read by now than at the beginning, in tokens. 0 if it doesn't tell.
+    func growth(of session: String) -> Double { reading[session].map { $0.now - $0.first } ?? 0 }
 
     func hear(_ method: String, _ params: JSON) throws -> JSON {
         switch method {
         case "session/update":
-            if let update = params["update"] { take(update) }
+            if let update = params["update"] { take(update, of: params["sessionId"]?.text ?? session ?? "") }
             return [:]
         case "session/request_permission":
             return ["outcome": answer(params)]
@@ -310,21 +420,35 @@ private actor Ears {
         }
     }
 
-    private func take(_ update: JSON) {
+    private func take(_ update: JSON, of session: String) {
         switch update["sessionUpdate"]?.text {
+        case "config_option_update":
+            return learn(update["configOptions"], of: session)
+        case "usage_update":
+            if let used = update["used"]?.number { reading[session] = (reading[session]?.first ?? used, used) }
+            return
+        case let kind:
+            // One that is over, or isn't ready yet, has nothing to say to anybody.
+            guard self.session == nil || self.session == session else { return }
+            hear(kind, update)
+        }
+    }
+
+    private func hear(_ kind: String?, _ update: JSON) {
+        switch kind {
         case "agent_message_chunk":
             guard let text = update["content"]?["text"]?.text else { return }
             said += text
             // What it heard is no part of its answer.
             if let heard = said.firstMatch(of: /\s*<said>((?s).*?)<\/said>\s*/) {
                 said.removeSubrange(heard.range)
-                onEvent(.hears(heard.1.trimmingCharacters(in: .whitespacesAndNewlines)))
+                let words = heard.1.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !words.isEmpty { understood = words }
+                onEvent(.hears(words))
             }
             onEvent(.says(said))
         case "tool_call", "tool_call_update":
             note(update)
-        case "config_option_update":
-            learn(update["configOptions"])
         default:
             break
         }

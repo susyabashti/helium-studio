@@ -14,6 +14,7 @@ public final class SoundEngine {
 
     private let synth: Synth
     private let booth: Booth
+    private let hearing: Hearing
     /// The plug-ins that tracks go through.
     public let rack: Rack
     private var arrangement = Arrangement()
@@ -29,10 +30,14 @@ public final class SoundEngine {
         clock = SongClock(synth: synth, latency: latency)
         booth = Booth(rate: synth.sampleRate)
         rack = Rack(rate: synth.sampleRate)
+        hearing = Hearing(rate: synth.sampleRate, sources: booth.finished)
         source = Self.makeSource(synth)
         engine.attach(source)
         connect()
-        booth.onReady = { [weak self] in self?.apply() }
+        booth.onReady = { [weak self] in
+            self?.apply()
+            self?.balance()
+        }
         rack.onChange = { [weak self] in self?.apply() }
 
         // Headphones in, headphones out: the system stops the engine and we carry on where we were.
@@ -59,6 +64,32 @@ public final class SoundEngine {
         synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: booth.tones(for:))
         booth.tidy()
     }
+
+    // MARK: - Listening to the song
+
+    private var form: SongForm?
+    private var balancing: Task<Void, Never>?
+
+    /// Turns the song down as a whole, as far as it needs, so that the limiter doesn't have to press down the drums.
+    public func balance(_ form: SongForm) {
+        guard form != self.form else { return }
+        self.form = form
+        balance()
+    }
+
+    private func balance() {
+        guard let form else { return }
+        balancing?.cancel()
+        balancing = Task {
+            try? await Task.sleep(for: .milliseconds(150))                   // more may follow at once, such as from a hand on a fader
+            guard !Task.isCancelled else { return }
+            let trim = await hearing.trim(for: form)
+            if !Task.isCancelled { synth.setTrim(trim) }
+        }
+    }
+
+    /// What a loop sounds like. Nobody hears it meanwhile.
+    public func listen(to song: Song) async -> Impression { await hearing.listen(to: song) }
 
     // MARK: - Recorded voices and sound files
 
