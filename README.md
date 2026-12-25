@@ -100,6 +100,8 @@ Open the track to change the file. Drag either end of the part that plays, or al
 
 Press ⌘E, or ask your agent for it. Helium writes the whole song as WAV or M4A, as you hear it at that moment, so tracks that are muted are left out. A song that is only a loop comes out so that it can go round without a gap.
 
+You don't have to look after the volume. Helium turns a full song down until it is about as loud as music services play everything (−14 LUFS), here and in the file. The drums keep their punch that way.
+
 ## Use your plug-ins
 
 Open a track in the studio and click the plug next to its name. The menu lists the Audio Unit effects on your Mac, and each opens in its own window. You can also ask your agent for one by name. Plug-ins run outside of Helium, so one that crashes doesn't take your song with it.

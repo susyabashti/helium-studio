@@ -82,11 +82,14 @@ Helium knows when the agent that it started is done with a sentence. With an age
 
 ## Playing for people who never learned music
 
-Most people know what they want when they hear it, but not what it is called. An agent knows the words, but it can't hear what it does. So the texts that every agent gets, without anything to install, close both gaps:
+Most people know what they want when they hear it, but not what it is called. An agent knows the words, but it can't hear what it does. So the texts that every agent gets, without anything to install, close both gaps, and Helium listens for the agent:
 
 - [PlainWords.swift](../Packages/HeliumKit/Sources/HeliumAgent/PlainWords.swift) says how to work with somebody who asks for a mood, a place or a band: play something first, make changes big enough to notice, keep what they liked when it isn't right yet, and write captions in everyday words.
-- `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drums hit harder when the other tracks are turned down, not when drums are turned up. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
+- `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drive takes the punch out of drums. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
+- The answer to a change says what Helium heard. If nobody would notice it, if the other tracks cover a new one, or if the drums stand out less than before, the agent learns it while the change still waits, and can put it right before you hear it.
 - `track_add` describes each instrument with words that people use for it, such as "a music box" for a high bell.
+
+To know this, Helium plays the section to itself, many times faster than you would hear it, once with the change and once without. It compares how loud, how bright and how wide a track is, and how far it comes through in the song ([Listening.swift](../Packages/HeliumKit/Sources/HeliumAgent/Listening.swift)). That takes less than a second, stays on your Mac, and never touches what is playing. It can tell that a change is there, not that it is beautiful. Plug-ins are left out, because they only work in the song that plays.
 
 After a guess at a mood, an agent may ask one short question, such as "Calmer, or more to dance to?" The agent that Helium starts has its last line shown for that, even though a change is usually told by its caption alone.
 

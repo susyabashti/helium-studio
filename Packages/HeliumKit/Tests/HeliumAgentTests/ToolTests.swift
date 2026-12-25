@@ -24,7 +24,10 @@ final class TestDesk: Desk {
         return step
     }
     func setSteps(_ ids: [Step.ID], isOn: Bool) { session.setSteps(ids, isOn: isOn) }
-    var isHolding = false
+    var stillHeard: SongForm?
+    /// Listens for the agent, if a test wants to know what it is told.
+    var ear: ((Song) async -> Impression)?
+    func listen(to song: Song) async -> Impression? { await ear?(song) }
     func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
@@ -261,7 +264,7 @@ struct ToolTests {
         #expect(succeed("undo", "{}").contains("Steps 9 and 11, all that was done for “Make it dreamier”, are off"))
         #expect(desk.session.song == DiscoSession.session.song)
         #expect(succeed("undo", #"{"on":true}"#).contains("Steps 9, 10 and 11, all that was done for “Make it dreamier”, are back"))
-        desk.isHolding = true
+        desk.stillHeard = desk.form
         #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("heard together with the rest"))
     }
 

@@ -1,3 +1,4 @@
+import Foundation
 import HeliumDSP
 import HeliumSong
 
@@ -117,6 +118,8 @@ final class Synth: @unchecked Sendable {
     func setVolume(_ volume: Double) { helium_engine_set_volume(engine, Float(volume)) }
 
     func setAway(_ way: Double) { helium_engine_set_away(engine, Float(way)) }
+    /// Turns the mix down before the limiter, by so many decibels.
+    func setTrim(_ decibels: Double) { helium_engine_set_trim(engine, Float(pow(10, decibels / 20))) }
 
     // MARK: Any thread
 

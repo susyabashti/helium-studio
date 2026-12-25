@@ -134,7 +134,7 @@ public enum Tools {
                 turned down as well.
                 - chorus makes a sound wide from 0.6 on.
                 - drive makes chords and melodies thicker and rougher from 0.3 on. It flattens drums and basses, so it takes away their \
-                punch. For drums that hit harder, turn the other tracks down with mix_set.
+                punch. For drums that hit harder, use mix_set.
                 """,
             schema: object([
                 ("track", track),
@@ -145,7 +145,7 @@ public enum Tools {
         ),
         Tool(
             name: "mix_set", title: "Set the mix",
-            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.\n\nThe song as a whole is kept from getting too loud, so in a full song, turning a track up mostly squeezes everything else. To bring something out, or to make the drums hit harder, turn all the others down by 3 to 6 instead, the bass too.",
+            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.\n\nThe song as a whole always comes out about as loud as other music, so only the differences between tracks count. To bring something out, or to make the drums hit harder, turn it up by 3 to 6, or turn all the others down by as much, the bass too.",
             schema: object([
                 ("track", track),
                 ("level", level),

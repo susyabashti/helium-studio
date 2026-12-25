@@ -25,6 +25,7 @@ public enum Mixdown {
         try Task.checkCancellation()
         synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: booth.tones(for:))
         for lane in silenced { synth.setLevel(0, of: lane) }
+        synth.setTrim(await Hearing(rate: rate, sources: booth.finished).trim(for: silenced.reduce(into: song) { $0.apply(.mute($1, true)) }))
         synth.seek(to: -countIn)
         synth.play()
 

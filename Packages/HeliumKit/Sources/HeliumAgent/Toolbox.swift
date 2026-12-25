@@ -8,12 +8,13 @@ extension Tools {
     public static func answer(
         _ call: ToolCall, on desk: any Desk, nextSentence: (Double) async -> String?, hum: (String?) async throws -> Step, sing: (String?) async throws -> Step
     ) async -> ToolAnswer {
-        guard waits(call.tool) else { return run(call, on: desk) }
+        let before = desk.form
+        guard waits(call.tool) else { return await listening(run(call, on: desk), to: call, since: before, on: desk) }
         do {
             let arguments = try Arguments(call.arguments)
             switch call.tool {
-            case "audio_add": return ToolAnswer(try await audioAdd(arguments, desk))
-            case "audio_set": return ToolAnswer(try await audioSet(arguments, desk))
+            case "audio_add": return await listening(ToolAnswer(try await audioAdd(arguments, desk)), to: call, since: before, on: desk)
+            case "audio_set": return await listening(ToolAnswer(try await audioSet(arguments, desk)), to: call, since: before, on: desk)
             case "session_export": return ToolAnswer(try await sessionExport(arguments, desk))
             case "plugin_set": return ToolAnswer(try await plugInSet(arguments, desk))
             case "hum_get":

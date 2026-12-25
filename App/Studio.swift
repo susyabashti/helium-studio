@@ -289,6 +289,7 @@ final class Studio: Desk {
         // Without any music, nothing leads over to another section. The old one fades out behind it.
         if !isPlaying, course.section.id != section.id { stage.take += 1 }
         put(course.arrangement)
+        sound.balance(course.form)
     }
 
     private func put(_ arrangement: Arrangement) {
@@ -413,6 +414,7 @@ final class Studio: Desk {
 
     private var held: Held? { didSet { if held == nil { oldValue?.timer?.cancel() } } }
     var isHolding: Bool { held != nil }
+    var stillHeard: SongForm? { held?.form }
 
     /// Has a change wait for the rest of what was asked for, if it is worth waiting for. Sections come and go at once, because the
     /// needle has to know the way.
@@ -793,6 +795,8 @@ final class Studio: Desk {
     /// The sound files of the song that nobody had when it last looked for them. The timeline says so next to their tracks.
     private(set) var lost: Set<Audio.ID> = []
 
+    func listen(to song: Song) async -> Impression? { await sound.listen(to: song) }
+
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
     func learn(_ place: URL) async throws -> Audio {
         let file = place.isFileURL ? try await AudioFile.learn(place, shelf: shelf) : try await fetch(place)
@@ -953,6 +957,7 @@ final class Studio: Desk {
         stage.isIdle = true
         (room, stage.singer) = (nil, nil)
         stage.arrangement = course.arrangement
+        sound.balance(form)                                                   // so that it knows how loud it is before the first beat
         lookAround()
         let missing = missing
         guard let first = session.audio.first(where: { missing.contains($0.id) }) else { return }
