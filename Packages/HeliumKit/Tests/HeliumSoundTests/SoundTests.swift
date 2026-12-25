@@ -132,6 +132,18 @@ struct SoundTests {
         }
     }
 
+    @Test func aSoftKickIsSofter() {
+        func kick(_ velocity: Double) -> Double {
+            var only = Song()
+            only.tracks[.drums] = Track(name: "Drums", instrument: .discoKit, notes: (0..<4).map { Note(.kick, beat: Double($0), length: 0.25, velocity: velocity) })
+            only.tracks[.drums]!.mix.level = -12  // Below where the limiter begins to hold it back.
+            return loudness(SoundFile.render(Arrangement(always: only), beats: 4).left)
+        }
+        let usual = kick(0.8)
+        #expect(kick(1) == usual)
+        #expect((-7 ... -5).contains(kick(0.4) - usual))
+    }
+
     @Test func theClockFollowsWhatWasRendered() {
         let synth = Synth(sampleRate: 48_000)
         var left = [Float](repeating: 0, count: 480), right = left

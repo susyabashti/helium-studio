@@ -97,7 +97,7 @@ struct HeliumEngine {
         const float v = n.velocity * p.gain; const double thin = double(p.tone);
         switch (n.drum) {
             case HeliumDrumKick:
-                { auto &k = kicks.take(); k.lane = lane; k.start(at, double(p.weight)); } burst(at, .014, Burst::High, 2600, 1.047, .22f, lane);
+                { auto &k = kicks.take(); k.lane = lane; k.start(at, double(p.weight), double(n.velocity)); } burst(at, .014, Burst::High, 2600, 1.047, .22f * std::min(n.velocity / .8f, 1.0f), lane);
                 if (level[size_t(lane)].target > 0 && strip[size_t(lane)].left.target + strip[size_t(lane)].right.target > 0) { duckAt = at + ahead; duckHold = int(.055 * rate); }
                 break;
             case HeliumDrumClap:
