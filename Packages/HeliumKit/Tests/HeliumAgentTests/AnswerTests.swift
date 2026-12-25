@@ -43,12 +43,13 @@ struct AnswerTests {
         #expect(await heard("effect_set", #"{"track":"drums","effect":"drive","amount":0.4}"#)?.hasSuffix("In the whole song, the drums stand out clearly less than before.") == true)
         desk.session = DiscoSession.session
         desk.stillHeard = desk.form
-        var last: String?
+        var told: [String] = []
         for lane in Lane.allCases where lane != .drums {
             guard let track = desk.session.song.tracks[lane] else { continue }
-            last = await heard("mix_set", #"{"track":"\#(track.name)","level":-6}"#)
+            if let more = await heard("mix_set", #"{"track":"\#(track.name)","level":-6}"#) { told.append(more) }
         }
-        #expect(last?.hasSuffix("In the whole song, the drums stand out clearly more than before.") == true)
+        // It says so when there is something new to say, and not again after every other change.
+        #expect(told == ["In the whole song, the drums stand out a bit more than before.", "In the whole song, the drums stand out clearly more than before."])
     }
 
     @Test func aTrackThatNobodyHearsIsNoticed() async {

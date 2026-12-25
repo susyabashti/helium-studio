@@ -107,7 +107,7 @@ struct SessionTests {
         session.add(did: "From elsewhere", [])
         session.add(did: "From elsewhere", [], with: 6)
         #expect(session.steps.map(\.request) == [1, 1, 3, 1, 5, 6, 6])
-        #expect(session.bySentence.map { $0.map(\.id) } == [[1, 2], [3], [4], [5], [6], [7]])
+        #expect(session.byRequest.map { $0.map(\.id) } == [[1, 2], [3], [4], [5], [6, 7]])
         session.setStep(2, isOn: false)
         #expect(session.together(with: session.steps[0]).map(\.id) == [1, 4] && session.together(with: session.steps[1]).map(\.id) == [2])
         // It is kept with the song, and a song without it is written as it always was.

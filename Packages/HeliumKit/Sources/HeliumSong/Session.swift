@@ -128,10 +128,10 @@ public struct Session: Hashable, Codable, Sendable {
     /// The steps that were made for the same request and are on, or off, like this one. Whoever takes one back often means all of them.
     public func together(with step: Step) -> [Step] { steps.filter { $0.request == step.request && $0.isOn == step.isOn } }
 
-    /// The steps in order, with those next to each other that one sentence has led to.
-    public var bySentence: [[Step]] {
+    /// The steps in order, with those next to each other that were made for the same request.
+    public var byRequest: [[Step]] {
         steps.reduce(into: []) { groups, step in
-            if step.said != nil, let last = groups.last?.last, last.request == step.request, last.said == step.said { groups[groups.count - 1].append(step) } else { groups.append([step]) }
+            if let last = groups.last?.last, last.request == step.request, last.said == step.said { groups[groups.count - 1].append(step) } else { groups.append([step]) }
         }
     }
 }

@@ -33,8 +33,8 @@ struct StepList: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(studio.session.bySentence, id: \.first?.id) { steps in
-                            if steps.count == 1 { row(steps, steps[0].said ?? steps[0].did, detail: steps[0].said.map { _ in steps[0].did }) } else { sentence(steps) }
+                        ForEach(studio.session.byRequest, id: \.first?.id) { steps in
+                            if steps.count == 1 { row(steps, steps[0].said ?? steps[0].did, detail: steps[0].said.map { _ in steps[0].did }) } else { request(steps) }
                         }
                     }
                     .padding(.vertical, 6)
@@ -60,16 +60,21 @@ struct StepList: View {
     }
 
     /// What somebody said, and below it everything that came of it. The sentence stands for all of it, and each line for itself.
-    private func sentence(_ steps: [Step]) -> some View {
-        VStack(spacing: 0) {
-            row(steps, steps[0].said ?? "", place: .top)
-            ForEach(steps) { row([$0], nil, detail: $0.did, place: $0.id == steps.last?.id ? .bottom : .middle) }
+    /// If they said it somewhere else, only the lines are there, and stand close to each other.
+    private func request(_ steps: [Step]) -> some View {
+        let said = steps[0].said
+        return VStack(spacing: 0) {
+            if let said { row(steps, said, place: .top) }
+            ForEach(steps) { step in
+                let place: Row.Place = step.id == steps.last?.id ? .bottom : said == nil && step.id == steps[0].id ? .top : .middle
+                if said == nil { row([step], step.did, place: place) } else { row([step], nil, detail: step.did, place: place) }
+            }
         }
     }
 
     private func row(_ steps: [Step], _ title: String?, detail: String? = nil, place: Row.Place = .alone) -> some View {
         let isOn = steps.contains(where: \.isOn)
-        return Row(title: title, detail: detail, place: place, isOn: isOn, isWaiting: steps.allSatisfy { studio.waiting.contains($0.id) }) { studio.setSteps(steps.map(\.id), isOn: !isOn) }
+        return Row(title: title, detail: detail, place: place, isForAll: steps.count > 1, isOn: isOn, isWaiting: steps.allSatisfy { studio.waiting.contains($0.id) }) { studio.setSteps(steps.map(\.id), isOn: !isOn) }
     }
 
     private struct Row: View {
@@ -78,6 +83,7 @@ struct StepList: View {
         let title: String?
         let detail: String?
         let place: Place
+        let isForAll: Bool
         let isOn: Bool
         let isWaiting: Bool
         let toggle: () -> Void
@@ -85,11 +91,14 @@ struct StepList: View {
         @State private var isHovered = false
 
         private var help: String {
-            let what = place == .top ? "all of this" : "this step"
+            let what = isForAll ? "all of this" : "this step"
             return isOn ? "Leave \(what) out" : "Put \(what) back"
         }
 
-        /// The lines of one sentence stand as close as the two lines of a single step.
+        /// Pale lines are all the same, or the small ones would be too hard to read.
+        private var isPale: Bool { !isOn || isWaiting }
+
+        /// The lines of one request stand as close as the two lines of a single step.
         private var margins: EdgeInsets {
             let isFirst = place == .alone || place == .top, isLast = place == .alone || place == .bottom
             return EdgeInsets(top: isFirst ? 9 : 2, leading: 12, bottom: isLast ? 10 : 1, trailing: 10)
@@ -100,10 +109,10 @@ struct StepList: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         if let title { Text(title).font(.system(size: 14, weight: .medium)) }
-                        if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(.secondary) }
+                        if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(isPale ? .primary : .secondary) }
                     }
                     .strikethrough(!isOn, color: .white.opacity(0.5))
-                    .opacity(isOn ? isWaiting ? 0.5 : 1 : 0.42)
+                    .opacity(isPale ? 0.5 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: isOn ? "arrow.uturn.backward" : "arrow.uturn.forward")
                         .font(.system(size: 12, weight: .medium))

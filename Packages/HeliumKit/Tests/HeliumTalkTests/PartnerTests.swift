@@ -458,6 +458,8 @@ private final class Events: Sendable {
                 number += 1; s = "s%d" % number; models[s] = "quick"
                 if number > 1: time.sleep(0.2)
                 answer(m, {"sessionId": s, "configOptions": options(s)})
+            elif m["method"] == "session/close": del models[s]; answer(m, {})
+            elif s not in models: send({"id": m["id"], "error": {"code": -32602, "message": "There is no such session."}})
             elif m["method"] == "session/set_config_option": models[s] = p["value"]; answer(m, {"configOptions": options(s)})
             elif m["method"] == "session/prompt":
                 words = p["prompt"][-1]["text"]
@@ -516,7 +518,7 @@ private final class Events: Sendable {
         #expect(try await partner.ask("wait", song: "").text == "wait in s1 with quick")
         try await Self.wait { agent.heard.count { $0["method"]?.text == "session/new" } == 2 }
         try await partner.choose("clever", for: .model)                      // while the next session is on its way
-        try await Self.wait { agent.heard.last?["method"]?.text == "session/close" }
+        try await Self.wait { agent.heard.contains { $0["method"]?.text == "session/close" } }
         #expect(await partner.choices.first?.chosen == "clever")
         #expect(try await partner.ask("more", song: "").text == "more in s2 with clever")
         await partner.stop()

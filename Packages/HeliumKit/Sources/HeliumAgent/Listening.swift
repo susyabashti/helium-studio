@@ -12,17 +12,17 @@ extension Tools {
         guard !answer.isError, changesSound.contains(call.tool) else { return answer }
         let now = desk.form, lanes = Lane.allCases.filter { lane in zip(before.sections, now.sections).contains { $0.loop.tracks[lane] != $1.loop.tracks[lane] } }
         guard lanes.count == 1, let lane = lanes.first, !desk.silenced.contains(lane) else { return answer }
-        // The person compares it with what plays while the change waits, not with what the agent tried a moment ago.
-        let told = await impressions(of: lane, in: now, after: desk.stillHeard ?? before, by: call.tool, on: desk)
+        let told = await impressions(of: lane, in: now, since: before, by: call.tool, on: desk)
         return told.isEmpty ? answer : ToolAnswer("\(answer.text) Helium listened: \(told.joined(separator: " "))")
     }
 
     @MainActor
-    private static func impressions(of lane: Lane, in form: SongForm, after before: SongForm, by tool: String, on desk: any Desk) async -> [String] {
+    private static func impressions(of lane: Lane, in form: SongForm, since before: SongForm, by tool: String, on desk: any Desk) async -> [String] {
         // Where it can be heard, and best of all in the section that plays.
         let sections = [form.section(in: desk.turn)] + form.sections
         guard let section = sections.first(where: { $0.loop.tracks[lane].map { $0.isPlaying && !$0.mix.isMuted } == true }) else { return [] }
-        let song = audible(section.loop, desk), old = before[section.id].map { audible($0.loop, desk) }, track = song.tracks[lane]!
+        // The person compares it with what plays while the change waits, not with what the agent tried a moment ago.
+        let song = audible(section.loop, desk), old = (desk.stillHeard ?? before)[section.id].map { audible($0.loop, desk) }, track = song.tracks[lane]!
         guard let whole = await desk.listen(to: song), let alone = await desk.listen(to: only(lane, of: song)) else { return [] }
 
         var told: [String] = []
@@ -38,8 +38,11 @@ extension Tools {
         }
         // A change to any track can make the drums stand out more or less, and the agent wouldn't know.
         if ["track_update", "effect_set", "mix_set"].contains(tool), let old, old.tracks.keys == song.tracks.keys, song.tracks.values.contains(where: { $0.instrument.isKit && $0.isPlaying && !$0.mix.isMuted }), let was = await desk.listen(to: old),
-           let more = step(whole.punch - was.punch, 1.5, 3, 6, "more", "less") {
-            told.append("In the whole song, the drums stand out \(more) than before.")
+           let more = punchier(whole, than: was) {
+            // While changes wait for each other, it is said once, and not after each of them.
+            var known: String?
+            if desk.stillHeard != nil, let earlier = before[section.id].map({ audible($0.loop, desk) }), let last = await desk.listen(to: earlier) { known = punchier(last, than: was) }
+            if more != known { told.append("In the whole song, the drums stand out \(more) than before.") }
         }
         return told
     }
@@ -78,6 +81,9 @@ extension Tools {
         let ways = ways(now, before)
         return ways.isEmpty ? now.difference(from: before) < 3 ? "a bit different" : "clearly different" : join(ways)
     }
+
+    /// Whether the hits stand out more or less.
+    private static func punchier(_ now: Impression, than before: Impression) -> String? { step(now.punch - before.punch, 1.5, 3, 6, "more", "less") }
 
     /// In which ways one sound is unlike another.
     private static func ways(_ now: Impression, _ before: Impression) -> [String] {

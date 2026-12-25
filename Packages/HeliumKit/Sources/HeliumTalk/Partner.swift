@@ -220,10 +220,16 @@ public actor Partner {
 
     /// Counts from the next sentence on. The agent's own settings stay as they are.
     public func choose(_ option: Choice.Option.ID, for kind: Choice.Kind) async throws {
-        let session = try await open()
-        try await set(kind.rawValue, to: option, in: session.id)
-        wishes[kind] = option
-        // Another model may start with other thinking. And another session may have taken over meanwhile, which doesn't know yet.
+        let session = try await open(), before = wishes[kind]
+        wishes[kind] = option                                                // a session that takes over meanwhile goes by it
+        do {
+            try await set(kind.rawValue, to: option, in: session.id)
+        } catch {
+            wishes[kind] = before
+            guard let next = self.session, next.id != session.id else { throw error }
+            return try await choose(option, for: kind)                       // that one has just made way for the next one
+        }
+        // Another model may start with other thinking. And a session that took over just now may not know yet.
         await makeWishesTrue(in: self.session?.id ?? session.id)
     }
 

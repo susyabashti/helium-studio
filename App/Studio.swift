@@ -430,6 +430,7 @@ final class Studio: Desk {
             if !Task.isCancelled { release() }
         }
         self.held = held
+        if !course.isUnderWay { tell(did) }                                   // there is nothing to hear yet, but something happens
         return true
     }
 
