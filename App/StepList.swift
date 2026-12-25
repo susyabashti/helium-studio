@@ -95,9 +95,6 @@ struct StepList: View {
             return isOn ? "Leave \(what) out" : "Put \(what) back"
         }
 
-        /// Pale lines are all the same, or the small ones would be too hard to read.
-        private var isPale: Bool { !isOn || isWaiting }
-
         /// The lines of one request stand as close as the two lines of a single step.
         private var margins: EdgeInsets {
             let isFirst = place == .alone || place == .top, isLast = place == .alone || place == .bottom
@@ -107,12 +104,12 @@ struct StepList: View {
         var body: some View {
             Button(action: toggle) {
                 HStack(alignment: .top, spacing: 8) {
+                    // A small line that is left out is only struck through. Any paler, and it would be too hard to read.
                     VStack(alignment: .leading, spacing: 3) {
-                        if let title { Text(title).font(.system(size: 14, weight: .medium)) }
-                        if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(isPale ? .primary : .secondary) }
+                        if let title { Text(title).font(.system(size: 14, weight: .medium)).opacity(isOn && !isWaiting ? 1 : 0.5) }
+                        if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).opacity(isOn && isWaiting ? 0.5 : 1) }
                     }
                     .strikethrough(!isOn, color: .white.opacity(0.5))
-                    .opacity(isPale ? 0.5 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: isOn ? "arrow.uturn.backward" : "arrow.uturn.forward")
                         .font(.system(size: 12, weight: .medium))
