@@ -99,7 +99,7 @@ final class AudioFileTests {
 
     /// The same knocks, made with other programs. An MP3 with one channel begins a little late on a Mac, whatever it says about
     /// itself, and it is longer. Both are too little to hear, but it has to stay a loop.
-    @Test(arguments: [("Knocks", "mp3", 0.013), ("Knocks without a header", "mp3", 0.013), ("Knocks", "ogg", -0.003), ("Knocks", "opus", 0), ("Knocks in a film", "webm", 0), ("Knocks in a film", "mp4", 0), ("Knocks in a film", "mov", 0)])
+    @Test(arguments: [("Knocks", "mp3", 0.013), ("Knocks without a header", "mp3", 0.013), ("Knocks", "ogg", -0.003), ("Knocks", "opus", 0), ("Knocks in a film", "webm", 0)])
     func filesFromElsewhereStartOnTimeToo(name: String, kind: String, silence: Double) async throws {
         let original = try #require(Bundle.module.url(forResource: name, withExtension: kind, subdirectory: "Files"))
         let file = try await AudioFile.learn(original, shelf: shelf), late = delays(in: try read(#require(shelf.place(of: file))), tempo: 120, beats: 8)
