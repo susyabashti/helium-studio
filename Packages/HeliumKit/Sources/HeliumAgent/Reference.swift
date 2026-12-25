@@ -67,12 +67,16 @@ extension Tools {
     /// What it takes for people to know it again.
     private static let remaking = """
         Making music from it:
-        - Listen to all of it first. Find the speed, where bar 1 begins, the chord of every bar, the bass, and the melody note by note. \
-        What Helium says about speed and key is a guess, so trust your ears.
+        - Listen to all of it first. Find the chord of every bar, the bass, and the melody note by note. The key that Helium names is \
+        a guess, so trust your ears.
+        - If Helium names a speed and where a bar begins, it has measured them. Keep to that, or to twice or half the speed if it \
+        counts better. Never bend the speed to make the recording fit: 16 beats are a section, and a longer recording takes more \
+        sections, in the same order.
+        - Put every note on a beat or a simple part of one, such as 0.5 or 0.25, even if it wasn't played that way. If many don't \
+        fit there, the speed is wrong.
         - People want to know it again. Unless they ask for something else, keep its melody, chords, key and shape, and change the \
-        instruments, the speed and the feel the way they said.
-        - 4 bars are a section. A longer recording takes more than one, in the same order. Put notes on the beat, even if they \
-        weren't played that way.
+        instruments, the speed and the feel the way they said. Slower is only a lower bpm, with the notes on the same beats.
+        - Tell Helium the chords with chords_set, too, so that whatever is added later fits.
         - For a piece of its own, start with session_new. If they want it in the song that is open, fit it to that song's speed and key.
         """
 
