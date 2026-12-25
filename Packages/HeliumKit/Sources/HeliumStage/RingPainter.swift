@@ -106,6 +106,7 @@ private struct Scene {
         uniforms.mirrored = 1
         uniforms.pointScale /= 2
         uniforms.stout = 1.03
+        uniforms.soft = 0
         mirrored = easel.push(uniforms)
         light = easel.push(frame.light)
         path = easel.push(frame.path)

@@ -28,8 +28,11 @@ struct Camera {
     /// It looks at a point a little in front of the middle of the ring.
     private static let nearer = 0.04
 
+    /// How much is seen at a distance of 1, from top to bottom.
+    static let opening = 2 * tan(fieldOfView / 2)
+
     /// How much of an upright plane through the middle of the ring is seen from straight ahead, from top to bottom.
-    static func seen(height: Double) -> Double { height + 2 * nearer * tan(fieldOfView / 2) }
+    static func seen(height: Double) -> Double { height + nearer * opening }
 
     struct View {
         var viewProjection: simd_float4x4

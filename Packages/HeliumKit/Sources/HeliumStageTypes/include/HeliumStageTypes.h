@@ -46,6 +46,7 @@ typedef struct {
     float rest;                             // how bright a note is when it isn't playing
     float live;                             // 0 paused, 1 playing
     float pointScale;
+    float soft;                             // how far the light of the glass takes to end at its outline, seen from a distance of 1
 } StageUniforms;
 
 /// One strip of glass.
