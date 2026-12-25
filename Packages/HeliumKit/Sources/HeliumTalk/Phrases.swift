@@ -151,7 +151,9 @@ public enum Phrases {
         return .use(tool: "vocals_set", ["track": .text(track.name), "voice": .text(voice.rawValue)])
     }
 
-    private static let play = playback("play"), pause = playback("pause"), startOver = playback("start_over")
+    private static let play = playback("play"), pause = playback("pause")
+    /// A single loop has no beginning to go back to, so it shows how it came to be.
+    private static let startOver: Meaning = { match, session in playback(match.form.isLoop ? "replay" : "start_over")(match, session) }
 
     private static func playback(_ action: String) -> Meaning {
         { _, _ in .use(tool: "playback_set", ["action": .text(action)]) }

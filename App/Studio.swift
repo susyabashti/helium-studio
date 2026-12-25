@@ -787,6 +787,19 @@ final class Studio: Desk {
         }
     }
 
+    /// The recording that the person gave along last, for an agent to listen to.
+    var reference: Reference?
+
+    /// Gets a recording ready for an agent. It doesn't become a track. Nil if it is a file that the song was missing, which is back now.
+    func refer(to place: URL) async throws -> Reference? {
+        let gone = missing, file = try await learn(place)
+        if gone.contains(file.id) {
+            await bringBack(file)
+            return nil
+        }
+        return Reference(file, at: shelf.place(of: file) ?? place, recording: try await AudioFile.recording(of: file, shelf: shelf))
+    }
+
     /// Without its files, a song is silent in places. Whoever has them can bring them back.
     var missing: Set<Audio.ID> {
         let played = form.audio
@@ -948,6 +961,8 @@ final class Studio: Desk {
         open(nil)
         number += 1
         self.session = session
+        // An agent may begin a song for the recording it has just heard. Otherwise that belongs to the last song.
+        if Request.current == nil, reference?.isNew == false { reference = nil }
         sound.rack.empty()
         gather()
         keep(file)

@@ -36,6 +36,7 @@ private struct Home {
         #expect(command.program.hasSuffix("/node") && command.arguments.first?.hasSuffix("codex-acp/start.js") == true)
         #expect(command.environment["CODEX_PATH"]?.hasSuffix("/.local/bin/codex") == true)
         #expect(command.environment["INITIAL_AGENT_MODE"] == "read-only")
+        #expect(command.environment["DISABLE_MCP_CONFIG_FILTERING"] == "true")              // or a Helium in Codex's own settings wins
         let config = try JSONDecoder().decode([String: [String: Bool]].self, from: Data(#require(command.environment["CODEX_CONFIG"]).utf8))
         #expect(config == ["features": ["shell_tool": false, "view_image": false]])
         #expect(command.environment["CODEX_HOME"] == "/theirs")                          // where its own settings are

@@ -40,6 +40,8 @@ public protocol Desk: AnyObject, Sendable {
     func add(did: String, _ changes: [Change], with file: Audio) -> Step
     /// The sound files that the song plays and that are not on this Mac, because it was brought here without them.
     var missing: Set<Audio.ID> { get }
+    /// The recording that the person gave along last, for an agent to listen to.
+    var reference: Reference? { get set }
     /// Writes the song to a sound file, without the tracks that are silenced, and answers where it is.
     func export(as kind: SoundKind) async throws -> URL
     /// Puts the open song away and starts an empty one.
