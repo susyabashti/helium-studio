@@ -13,14 +13,14 @@ public enum AudioFile {
     /// In bytes.
     static let largest = 400_000_000
     /// How the kinds that work are called.
-    public static let kinds = "WAV, AIFF, CAF, MP3, M4A and FLAC"
+    public static let kinds = "MP3, M4A, WAV, FLAC, AIFF, CAF and WebM"
 
     /// Why a file can't be used, in words for whoever brought it.
     public struct Problem: LocalizedError {
         public let errorDescription: String?
         init(_ text: String) { errorDescription = text }
 
-        static func unreadable(_ name: String) -> Problem { Problem("“\(name)” is not a sound file that Helium can read. \(kinds) work.") }
+        static func unreadable(_ name: String) -> Problem { Problem("Helium can’t read “\(name)”. \(kinds) work.") }
     }
 
     // MARK: - What it is about
@@ -29,11 +29,13 @@ public enum AudioFile {
     public static func learn(_ original: URL, name: String? = nil, source: String? = nil, shelf: Shelf = Shelf()) async throws -> Audio {
         let name = name ?? original.deletingPathExtension().lastPathComponent
         let learning = Task.detached(priority: .userInitiated) {
-            var file = try identify(original, name: name)
+            let sound = try unboxed(original, name: name)
+            defer { if sound != original { try? FileManager.default.removeItem(at: sound) } }
+            var file = try identify(sound, name: name)
             file.source = source ?? original.lastPathComponent
             guard let place = shelf.place(of: file) else { throw Problem.unreadable(name) }
             let isNew = !shelf.has(file)
-            try shelf.keep(copyOf: original, as: file)
+            try shelf.keep(copyOf: sound, as: file)
             do {
                 try await study(&file, at: place)
             } catch {
@@ -43,6 +45,15 @@ public enum AudioFile {
             return file
         }
         return try await withTaskCancellationHandler { try await learning.value } onCancel: { learning.cancel() }
+    }
+
+    /// The file itself, or only its sound if macOS doesn't open files of this kind.
+    private static func unboxed(_ original: URL, name: String) throws -> URL {
+        guard let reader = try? FileHandle(forReadingFrom: original), let start = try? reader.read(upToCount: 4), WebM.isOne(start) else { return original }
+        guard let sound = WebM.sound(in: try Data(contentsOf: original, options: .mappedIfSafe)) else { throw Problem.unreadable(name) }
+        let copy = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString).caf")
+        try sound.write(to: copy)
+        return copy
     }
 
     /// What is in a file decides what it is called, so the same file is always the same.
@@ -130,6 +141,15 @@ public enum AudioFile {
         return "\(tonic.prefix(1).uppercased())\(sign) \("\(key.mode)".lowercased())"
     }
     #endif
+
+    /// The whole file for an agent to listen to. Agents hear in one channel, and this rate keeps all that matters about the notes.
+    public static func recording(of file: Audio, shelf: Shelf = Shelf()) async throws -> Recording {
+        guard let place = shelf.place(of: file) else { throw Problem.unreadable(file.name) }
+        return try await Task.detached(priority: .userInitiated) {
+            let rate = 24_000.0, sides = try read(place, from: 0, to: file.seconds, rate: rate)
+            return Recording(samples: zip(sides[0], sides[1]).map { Int16((max(-1, min(($0 + $1) / 2, 1)) * 32_767).rounded()) }, rate: Int(rate))
+        }.value
+    }
 
     // MARK: - How it sounds
 

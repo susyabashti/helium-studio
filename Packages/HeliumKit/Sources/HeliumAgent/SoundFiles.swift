@@ -1,12 +1,12 @@
 import Foundation
 import HeliumSong
 
-// Sound files as tracks. An agent can't listen to them, so it is told everything there is to know about one.
+// Sound files as tracks. Not every agent can listen to them, so it is told everything there is to know about one.
 
 extension Tools {
     @MainActor
     static func audioAdd(_ arguments: Arguments, _ desk: any Desk) async throws -> String {
-        let place = try place(of: arguments.require("file", arguments.text("file"))), number = desk.number
+        let text = try arguments.require("file", arguments.text("file")), given = text == "recording" ? desk.reference : nil, place = try given?.place ?? place(of: text), number = desk.number
         _ = try (scope(arguments, desk), settings(arguments), tempo(arguments), key(arguments))                     // whatever is wrong with them is better known now
         guard desk.session.song.freeLane(for: .audio) != nil || !desk.missing.isEmpty else { throw Refusal("All \(Lane.count) tracks are in use: \(list(desk.session.song)). Take one out with track_remove first.") }
 
@@ -17,6 +17,7 @@ extension Tools {
             let tracks = desk.form.sections[0].loop.tracks, names = Lane.allCases.filter { lane in desk.form.sections.contains { $0.loop.tracks[lane]?.clip?.audio == file.id } }.compactMap { tracks[$0]?.name }
             return "The song has this file already, and it was missing. Now it is back, and \(join(names)) \(names.count == 1 ? "is" : "are") heard again. No track was added."
         }
+        if let given { (file.name, file.source) = (given.file.name, given.file.source) }
         if let name = try arguments.text("name") { file.name = name }
         try correct(&file, arguments)
         let tempo = desk.form.tempo(with: file)
@@ -201,7 +202,7 @@ extension Tools {
     }
 }
 
-private extension Double {
+extension Double {
     /// Tenths are enough to read, and hundredths to cut.
     var short: String { ((self * 100).rounded() / 100).plain }
 }

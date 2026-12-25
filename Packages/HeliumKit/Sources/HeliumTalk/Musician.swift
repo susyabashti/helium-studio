@@ -39,7 +39,12 @@ public struct Musician: Identifiable, Hashable, Sendable {
             // has no commands, and asks Helium. Its settings on this Mac stay as they are.
             adapter: Adapter(
                 package: "@agentclientprotocol/codex-acp", version: "2.17.0", variable: "CODEX_PATH",
-                settings: ["INITIAL_AGENT_MODE": "read-only", "CODEX_CONFIG": #"{"features":{"shell_tool":false,"view_image":false}}"#]
+                settings: [
+                    "INITIAL_AGENT_MODE": "read-only", "CODEX_CONFIG": #"{"features":{"shell_tool":false,"view_image":false}}"#,
+                    // Who has added Helium to Codex has a server with the same name there. Without this, that one wins, and it
+                    // leads to another copy of Helium, or doesn't know that Helium itself is asking.
+                    "DISABLE_MCP_CONFIG_FILTERING": "true",
+                ]
             )
         ),
         Musician(

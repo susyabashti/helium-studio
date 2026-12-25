@@ -1,5 +1,6 @@
 import Foundation
 import HeliumAgent
+import HeliumSong
 import Synchronization
 import Testing
 @testable import HeliumTalk
@@ -315,11 +316,11 @@ private final class Events: Sendable {
         try await partner.getReady()
         #expect(await partner.canHear)
         #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "There is a cowbell now.")
-        #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "D minor.")
+        #expect(try await partner.ask(Self.spoken, song: "122 BPM", with: GivenRecording(words: "A tune:", sound: Recording(samples: [4, 5], rate: 24_000), isNew: true)).text == "D minor.")
         await partner.stop()
         #expect(events.all.filter { if case .hears = $0 { true } else { false } } == [.hears("Add a cow bell"), .hears("What key is this in?")])
-        let request = try #require(agent.heard.first { $0["method"]?.text == "session/prompt" })
-        #expect(Self.parts(request) == ["<song>\n122 BPM\n</song>", Partner.listening("Add a cowbell"), "audio/wav, 50 bytes"])
+        let requests = agent.heard.filter { $0["method"]?.text == "session/prompt" }.map(Self.parts), voice = [Partner.listening("Add a cowbell"), "audio/wav, 50 bytes"]
+        #expect(requests == [["<song>\n122 BPM\n</song>"] + voice, ["<song>\n122 BPM\n</song>", "A tune:", "audio/wav, 48 bytes"] + voice])
     }
 
     /// Some can't take every recording, and most can't take any.
@@ -521,6 +522,24 @@ private final class Events: Sendable {
         try await Self.wait { agent.heard.contains { $0["method"]?.text == "session/close" } }
         #expect(await partner.choices.first?.chosen == "clever")
         #expect(try await partner.ask("more", song: "").text == "more in s2 with clever")
+        await partner.stop()
+    }
+
+    /// A recording is heard once in each conversation, and another time if somebody gives it again.
+    @Test func aRecordingComesAlongToTheNextSession() async throws {
+        let agent = try ScriptedAgent(Self.sessions()), partner = try agent.partner()
+        await partner.setPatience(Self.soon)
+        func ask(_ words: String, isNew: Bool = false) async throws -> [String] {
+            let given = GivenRecording(words: isNew ? "new" : "old", sound: Recording(samples: [1, 2], rate: 24_000), isNew: isNew)
+            _ = try await partner.ask(Sentence(words), song: "", with: given)
+            return agent.heard.last { $0["method"]?.text == "session/prompt" }?["params"]?["prompt"]?.list?.map { $0["text"]?.text ?? $0["mimeType"]?.text ?? "" } ?? []
+        }
+        #expect(try await ask("guitars", isNew: true) == ["<song>\n\n</song>", "new", "audio/wav", "guitars"])
+        #expect(try await ask("slower") == ["<song>\n\n</song>", "slower"])
+        #expect(try await ask("again", isNew: true) == ["<song>\n\n</song>", "new", "audio/wav", "again"])
+        try await Self.wait { agent.heard.last?["method"]?.text == "session/close" }
+        #expect(try await ask("the tune is wrong").suffix(3) == ["old", "audio/wav", "the tune is wrong"])
+        #expect(try await ask("better") == ["<song>\n\n</song>", "better"])
         await partner.stop()
     }
 

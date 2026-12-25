@@ -77,7 +77,9 @@ for tool in isPartner ? Tools.forPartner : Tools.all {
         // Codex says which calls belong together.
         let turn = context.meta?["x-codex-turn-metadata"]?.objectValue?["turn_id"]?.stringValue
         let answer = try await studio.answer(ToolCall(tool: tool.name, arguments: text, agent: context.clientInfo?.name, isPartner: isPartner, turn: turn))
-        return answer.isError ? .error(answer.text) : .text(answer.text)
+        guard !answer.isError, let place = answer.sound else { return answer.isError ? .error(answer.text) : .text(answer.text) }
+        defer { try? FileManager.default.removeItem(at: place) }
+        return [.text(answer.text), .audio(try Data(contentsOf: place), mimeType: "audio/wav")]
     }
 }
 

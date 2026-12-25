@@ -122,9 +122,20 @@ struct WholeSongTests {
         #expect(await succeed("session_get", #"{"section":"all","track":"bass"}"#).components(separatedBy: "notes: [").count == 4)
     }
 
+    @Test func theRecordingTheyDroppedCanBeATrackToo() async {
+        var file = voice()
+        desk.files["a.wav"] = file
+        await refuse("audio_add", #"{"file":"recording"}"#, "full path on this Mac")
+        file.name = "My tune"
+        desk.reference = Reference(file, at: URL(filePath: "/Audio/a.wav"), recording: Recording(samples: [0], rate: 1))
+        #expect(await succeed("audio_add", #"{"file":"recording"}"#).contains("added My tune, 33.3 seconds long"))
+        #expect(desk.session.audio.first?.source == file.source)
+    }
+
     // MARK: - Playing
 
     @Test func theyCanPlayTheSongOrLoopAPart() async {
+        #expect(await succeed("playback_set", #"{"action":"start_over"}"#).contains("a single loop so far") && desk.asked.isEmpty)
         await makeSong()
         #expect(await succeed("playback_set", #"{"section":"Verse"}"#) == "“Verse” goes round and round." && desk.turn == 0)
         #expect(await succeed("playback_set", #"{"mode":"song","action":"start_over"}"#) == "The song plays from its first beat to its last, which takes 0:24.")

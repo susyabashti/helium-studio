@@ -22,8 +22,9 @@ struct ContentView: View {
     @State private var title = ""
     /// Somebody has just sung, and may want to be somebody else.
     @State private var newVoice: Lane?
-    /// Somebody holds a file over the window.
+    /// Somebody holds a file over the window, or over the controls.
     @State private var isOffered = false
+    @State private var isOfferedToAgent = false
 
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
@@ -45,7 +46,7 @@ struct ContentView: View {
                 if isOffered { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(8).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
             }
             .animation(.smooth(duration: 0.2), value: isOffered)
-            .dropDestination(for: URL.self) { files, _ in take(files) } isTargeted: { isOffered = $0 }
+            .dropDestination(for: URL.self) { files, _ in take(files, forAgent: !isTimeline) } isTargeted: { isOffered = $0 }
             .background(.black)
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -74,11 +75,20 @@ struct ContentView: View {
             }
     }
 
-    /// A song is opened, and anything else becomes a track, if there is something to hear in it.
-    private func take(_ files: [URL]) -> Bool {
-        if let song = files.first(where: { $0.pathExtension == "helium" }) { studio.openSong(song) } else { studio.addAudio(files) }
+    /// A song is opened. A sound file becomes a track where the tracks are. Anywhere else it waits for somebody to say what to make of it.
+    private func take(_ files: [URL], forAgent: Bool) -> Bool {
+        if let song = files.first(where: { $0.pathExtension == "helium" }) {
+            studio.openSong(song)
+        } else if forAgent, files.count == 1 {
+            conversation.attach(files[0])
+        } else {
+            studio.addAudio(files)
+        }
         return !files.isEmpty
     }
+
+    /// What becomes of the file that somebody holds.
+    private var offer: String? { isOfferedToAgent || isOffered && !isTimeline ? "Drop it, and say what to make of it" : isOffered ? "Drop it to add a track" : nil }
 
     /// Whoever sang can turn into somebody else right away. In the timeline, that is a part of the open track.
     private func offerVoices(after kind: Singalong.Kind?, _ now: Singalong.Kind?) {
@@ -117,17 +127,20 @@ struct ContentView: View {
 
     private var controls: some View {
         GlassEffectContainer {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice, width: size.width - 32) { conversation.sing(on: $0) }.transition(.blurReplace) }
+                if let attachment = conversation.attachment { AttachmentChip(attachment: attachment, remove: conversation.detach).transition(.blurReplace) }
                 HStack(spacing: 10) {
-                    Pill(studio: studio, conversation: conversation)
+                    Pill(studio: studio, conversation: conversation, offer: offer)
                     if !hasMetAgent { ConnectButton { conversation.isChoosing = true } }
                 }
             }
         }
+        .dropDestination(for: URL.self) { files, _ in take(files, forAgent: true) } isTargeted: { isOfferedToAgent = $0 }
         .animation(.smooth(duration: 0.4), value: newVoice)
+        .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
         .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
-        .padding(.bottom, 28)
+        .padding(.bottom, isTimeline && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
@@ -309,6 +322,8 @@ private struct Bubble: View {
 private struct Pill: View {
     let studio: Studio
     @Bindable var conversation: Conversation
+    /// What happens to a file that somebody holds over the window.
+    let offer: String?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -340,6 +355,7 @@ private struct Pill: View {
                 Text(line)
                     .contentTransition(.opacity)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .padding(.leading, 6)
                     .padding(.trailing, isBusy ? 4 : 16)
             }
@@ -362,7 +378,11 @@ private struct Pill: View {
     }
 
     private var isBusy: Bool { conversation.isWorking || studio.errand != nil }
-    private var line: String { conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.errand ?? studio.caption }
+    private var line: String {
+        if let offer { return offer }
+        let next = conversation.attachment == nil ? studio.caption : "Hold Space and say what to make of it"
+        return conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.errand ?? next
+    }
 
     private func talk() {
         conversation.isListening ? conversation.stopTalking() : conversation.talk(untilQuiet: true)
@@ -400,6 +420,35 @@ private struct PillButton: ButtonStyle {
     }
 }
 
+/// A recording that goes along with the next thing somebody says.
+private struct AttachmentChip: View {
+    let attachment: Conversation.Attachment
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: attachment.seconds == nil)
+            Text(attachment.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220).fixedSize()
+            if let seconds = attachment.seconds {
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond)).monospacedDigit().opacity(0.8)
+            }
+            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 32, height: 32).contentShape(.circle) }
+                .buttonStyle(.plain)
+                .opacity(0.8)
+                .help("Leave it out")
+                .accessibilityLabel("Leave out \(attachment.name)")
+        }
+        .font(.system(size: 13, weight: .medium))
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .frame(height: 36)
+        .glassEffect(.regular, in: .capsule)
+        .animation(.smooth(duration: 0.3), value: attachment.seconds)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recording: \(attachment.name)")
+    }
+}
+
 /// The white disc behind a button that listens. It grows with the voice.
 private struct VoiceLight: View {
     let level: Level
@@ -425,7 +474,7 @@ private struct TypeField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        TextField("Say it in writing", text: $text, prompt: Text("Mute the drums"))
+        TextField("Say it in writing", text: $text, prompt: Text(conversation.attachment == nil ? "Mute the drums" : "Slower, with guitars"))
             .textFieldStyle(.plain)
             .focused($isFocused)
             .frame(maxWidth: 280)

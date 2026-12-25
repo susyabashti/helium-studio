@@ -49,8 +49,9 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `section_add` | `name`, optional `like`, `after`, `times` | Adds a section. It starts as a copy of another one, or with nothing to play |
 | `section_set` | `section`, optional `rest`, `play`, `like`, `name`, `remove` | Says which tracks are heard in a section, lets it play the same as another one, renames it or takes it out |
 | `order_set` | `order`: a list of `section` and `times` | Sets the order of the song. A section can come more than once |
-| `audio_add` | `file`: a path or an https link, optional `name`, `section`, `credit`, `source`, `from`, `to`, `at`, `bpm`, `key`, `fit_key`, `shift`, `repeat_every`, `runs_on` | Adds a sound file as a track, at the speed of the song. The answer says how long and how fast it is, in what key, and when there is something to hear in it |
+| `audio_add` | `file`: a path, an https link, or `recording` for the one that you dropped on Helium, optional `name`, `section`, `credit`, `source`, `from`, `to`, `at`, `bpm`, `key`, `fit_key`, `shift`, `repeat_every`, `runs_on` | Adds a sound file as a track, at the speed of the song. The answer says how long and how fast it is, in what key, and when there is something to hear in it |
 | `audio_set` | optional `track`, `section`, and the same as above from `credit` on | Changes which part of a file plays, when, how fast and how high. Without a `section`, that is the part that is heard, or every part of the file if none is |
+| `reference_get` | optional `from`, `to`, in seconds | Plays the recording that you dropped on Helium to the agent, so that it can make music from it. Without `from` and `to` that is all of it, or the first four minutes |
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
@@ -67,6 +68,14 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 `hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
 
 `vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
+
+## Recordings to make music from
+
+A recording that you drop on the ring is no part of the song. `session_get` says that it is there, and `reference_get` answers with the sound itself, in one channel, as [audio content](https://modelcontextprotocol.io/specification/latest/schema). The agent has to work out the notes by ear, so it needs a model that can listen. Helium adds what it knows about the length, the speed and the key.
+
+- Codex hands the sound on to GPT-6.3 Astra. Its other models get only the text.
+- Antigravity leaves out the sound that a tool answers with. When Helium starts it, it gets the recording together with the sentence instead.
+- Claude can't listen to sound yet. The answer tells an agent without ears to say so instead of guessing.
 
 ## One request, one change
 
@@ -85,7 +94,7 @@ Helium knows when the agent that it started is done with a sentence. With an age
 An agent reads everything that was ever said in a conversation again for each new sentence, so its answers get slower and use up more of your plan. The song says most of it anyway. So after 15 sentences, or once a lot has piled up, the agent that Helium starts gets a fresh conversation.
 
 - The new one is made while nobody is waiting, and the old one answers until it is ready. Then the old one is closed.
-- It begins with the song as it is, your first sentence about it and the last few, and what the agent said to them. The model and the thinking that you chose stay.
+- It begins with the song as it is, your first sentence about it and the last few, and what the agent said to them. The model and the thinking that you chose stay. A recording that the song was made from is still there to listen to.
 - It also happens after you open another song.
 - An agent that can't close a conversation keeps each of them for 40 sentences, because the old ones stay behind until you quit.
 
@@ -108,7 +117,7 @@ After a guess at a mood, an agent may ask one short question, such as "Calmer, o
 
 Helium has no search of its own. An agent looks for a voice or a sound wherever it can, and hands the link to the file to `audio_add`. That can also be a file on your Mac. Only links that begin with https work. With a link to a web page nothing is added, but the answer lists the sound files that the page links to, because many agents get to read a page without seeing where its links lead. A file can be 250 MB large and ten minutes long.
 
-The agent never hears the file. The answer tells it what Helium found out: length, speed, where the bars begin, key, and the parts where something is to be heard. If it knows better, it says so with `bpm` and `key`. `credit` and `source` are kept with the song, so you can see who made the file and where it is from.
+The agent doesn't hear the file. The answer tells it what Helium found out: length, speed, where the bars begin, key, and the parts where something is to be heard. If it knows better, it says so with `bpm` and `key`. `credit` and `source` are kept with the song, so you can see who made the file and where it is from.
 
 A song that comes from another Mac may not have its files with it. `session_get` says so then, and `audio_add` with the same file brings it back without another track.
 
