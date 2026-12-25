@@ -21,12 +21,23 @@ final class Tones: @unchecked Sendable {
         let kept = sides.map { side in
             let copy = UnsafeMutableBufferPointer<Float>.allocate(capacity: side.count)
             _ = copy.initialize(from: side)
+            for tone in entries where tone.loopEnd > 0 { Self.close(tone, in: copy) }
             return UnsafePointer(copy.baseAddress!)
         }
         list = .allocate(capacity: entries.count)
         _ = list.initialize(from: entries.map {
             HeliumTone(left: kept[0] + Int($0.start), right: kept[kept.count - 1] + Int($0.start), frames: $0.frames, pitch: $0.pitch, top: $0.top, loopStart: $0.loopStart, loopEnd: $0.loopEnd)
         })
+    }
+
+    /// Makes the end of a loop run into its start. In the recording it does, but packing changes both a little, and smears the
+    /// start of the next tone over the end of this one. Either would tick each time the loop goes round.
+    private static func close(_ tone: Entry, in samples: UnsafeMutableBufferPointer<Float>) {
+        let start = Int(tone.start + tone.loopStart), end = Int(tone.start + tone.loopEnd), length = min(2048, Int(tone.loopStart))
+        for step in 0..<length {
+            let share = Float(step + 1) / Float(length)
+            samples[end - length + step] += (samples[start - length + step] - samples[end - length + step]) * share
+        }
     }
 
     private static let known = Mutex<[Instrument: Tones]>([:])
