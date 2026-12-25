@@ -70,7 +70,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .glassPluck: "short and sparkling, twinkles and water drops, for arpeggios"
         case .marimba: "short and woody, playful and tropical"
         case .bell: "long, clear ring, a music box when it plays high"
-        case .violin: "one real violin, sad and close, or a fiddle, G3 to A6"
+        case .violin: "one real violin, sad and close, or a fiddle, G3 to A7"
         case .trumpet: "one real trumpet, from jazz to fanfares, E3 to D6"
         case .saxophone: "one real alto saxophone, smooth and late at night, C#3 to G#5"
         case .flute: "one real flute, light and airy, B3 to C7"

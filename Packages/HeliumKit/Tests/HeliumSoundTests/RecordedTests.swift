@@ -17,18 +17,12 @@ struct RecordedTests {
 
     private func loudness(_ sound: some Collection<Float>) -> Double { 10 * log10(sound.reduce(0) { $0 + Double($1 * $1) } / Double(sound.count) + 1e-12) }
 
-    /// How much of the sound is at this pitch and at its first overtones.
-    private func strength(_ sound: ArraySlice<Float>, at pitch: Double) -> Double {
-        (1...5).reduce(0) { sum, overtone in
-            let step = 2 * .pi * 440 * pow(2, (pitch - 69) / 12) * Double(overtone) / 48_000
-            var (re, im) = (0.0, 0.0)
-            for (index, sample) in sound.enumerated() {
-                let window = 0.5 - 0.5 * cos(2 * .pi * Double(index) / Double(sound.count))
-                re += Double(sample) * window * cos(step * Double(index))
-                im += Double(sample) * window * sin(step * Double(index))
-            }
-            return sum + (re * re + im * im).squareRoot() / Double(overtone).squareRoot()
-        }
+    /// How much of the sound is at this pitch.
+    private func strength(_ sound: [Double], at pitch: Double) -> Double {
+        let turn = 2 * cos(2 * .pi * 440 * pow(2, (pitch - 69) / 12) / 48_000)
+        var (one, two) = (0.0, 0.0)
+        for sample in sound { (one, two) = (sample + turn * one - two, one) }
+        return (one * one + two * two - turn * one * two).squareRoot()
     }
 
     @Test(arguments: recorded) func everyToneIsInTheFile(instrument: Instrument) throws {
@@ -51,10 +45,47 @@ struct RecordedTests {
 
     @Test(arguments: recorded.filter { !$0.isKit }) func everyOneIsInTune(instrument: Instrument) throws {
         let tones = try #require(Tones.read(instrument)), lowest = Int(tones.list.first!.pitch.rounded()), highest = Int(tones.list.last!.pitch.rounded())
-        for pitch in stride(from: max(lowest, 40), through: min(highest, 88), by: 5) {
-            let sound = play(instrument, [Note(beat: 0, length: 1.5, pitch: pitch)], beats: 2)[7200..<31_200]
-            let strengths = stride(from: -0.6, through: 0.6, by: 0.05).map { ($0, strength(sound, at: Double(pitch) + $0)) }
-            #expect(abs(strengths.max { $0.1 < $1.1 }!.0) < 0.21, "\(pitch)")
+        for pitch in Set(stride(from: max(lowest, 40), through: highest, by: 5)).union([highest]) {
+            var sound = play(instrument, [Note(beat: 0, length: 1.5, pitch: pitch)], beats: 2)[7200..<31_200].map(Double.init)
+            for index in sound.indices { sound[index] *= 0.5 - 0.5 * cos(2 * Double.pi * Double(index) / 24_000) }
+            var (best, most, sum, energy) = (0.0, 0.0, 0.0, 0.0)
+            for off in stride(from: -0.6, through: 0.6, by: 0.05) {
+                var all = 0.0
+                for overtone in 1...5 { all += strength(sound, at: Double(pitch) + off + 12 * log2(Double(overtone))) / Double(overtone).squareRoot() }
+                if all > most { (best, most) = (off, all) }
+                sum += off * all * all
+                energy += all * all
+            }
+            // High up, a vibrato spreads a tone over many of these steps, and its middle counts.
+            let off = pitch < 88 ? best : sum / energy
+            #expect(abs(off) < 0.21, "\(pitch) \(off)")
+            // A recording that is taken for one an octave lower has nothing at its ground tone. Low strings have little there anyway.
+            let ground = strength(sound, at: Double(pitch) + off), octave = strength(sound, at: Double(pitch) + off + 12)
+            #expect(pitch < 64 || ground > octave / 10, "\(pitch)")
+        }
+    }
+
+    @Test(arguments: recorded) func noLoopTicks(instrument: Instrument) throws {
+        for tone in try #require(Tones.read(instrument)).list where tone.loopEnd > 0 {
+            for side in [tone.left!, tone.right!] {
+                // The last 7200 samples of the loop and the first 4800 after it has gone round.
+                let start = Int(tone.loopStart), end = Int(tone.loopEnd)
+                let sound: [Float] = (0..<12_000).map { $0 < 7200 ? side[end - 7200 + $0] : side[start - 7200 + $0] }
+                // Only the sharpest treble, a millisecond at a time. A tick stands out there.
+                var sharp = sound
+                for _ in 0..<3 { sharp = zip(sharp, sharp.dropFirst()).map { $1 - $0 } }
+                let treble: [Double] = (0..<240).map { loudness(sharp[($0 * 48)..<($0 * 48 + 48)]) }
+                let seam = treble[102..<154].max()!, before = treble[50..<102].max()!, after = treble[158..<240].max()!
+                #expect(seam < max(before, after) + 4, "\(tone.top)")
+            }
+        }
+    }
+
+    @Test(arguments: [Instrument.violin, .trumpet, .saxophone, .flute]) func everyToneSpeaksAtOnce(instrument: Instrument) throws {
+        for tone in try #require(Tones.read(instrument)).list {
+            let sound = UnsafeBufferPointer(start: tone.left, count: Int(tone.frames)), usual: Double = loudness(sound[14_400..<38_400])
+            let after = stride(from: 480, to: 14_400, by: 240).first { end in loudness(sound[(end - 480)..<end]) > usual - 10 }
+            #expect(try #require(after) <= 2880, "\(tone.top)")               // 60 ms
         }
     }
 

@@ -4,7 +4,7 @@ violin, trumpet, saxophone, flute
     University of Iowa Musical Instrument Samples, recorded by Lawrence Fritts and others.
     https://theremin.music.uiowa.edu/MIS.html
     "Freely available on this website and may be downloaded and used for any projects, without restrictions."
-    The violin got a vibrato, and its notes start faster than they were played.
+    The violin got a vibrato. Notes of the violin, the saxophone and the flute that took long to speak start faster than they were played.
 
 piano, string orchestra, acoustic guitar, electric guitar, rock guitar, bass guitar, choir, acoustic kit
     MuseScore_General SoundFont, https://musescore.org/en/handbook/3/soundfonts-and-sfz-files
