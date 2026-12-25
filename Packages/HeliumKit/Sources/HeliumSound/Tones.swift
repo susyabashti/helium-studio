@@ -38,7 +38,9 @@ final class Tones: @unchecked Sendable {
     static func read(_ instrument: Instrument) -> Tones? {
         guard instrument.isRecorded else { return nil }
         if let tones = ready(instrument) { return tones }
-        guard let entries = entries[instrument.name], let sides = try? unpack(instrument.name) else {
+        // The engine reads what the table says without looking, so all of it has to be there.
+        guard let entries = entries[instrument.name], let sides = try? unpack(instrument.name), !sides.isEmpty,
+              entries.allSatisfy({ entry in sides.allSatisfy { Int(entry.start) + Int(entry.frames) <= $0.count } }) else {
             assertionFailure("The recordings of \(instrument.name) are missing.")
             return nil
         }
