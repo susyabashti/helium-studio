@@ -31,6 +31,32 @@ struct TakeFileTests {
     }
 }
 
+/// An agent asks what a track is like as soon as it is in the song.
+@MainActor
+struct FirstListeningTests {
+    private func song(_ track: Track) -> Song {
+        var song = Song()
+        song.tracks[.vocals] = track
+        return song
+    }
+
+    @Test func aNewVoiceIsHeardAtOnce() async throws {
+        let engine = SoundEngine(), rate = TakeFile.rate, tone = (0..<Int(9 * rate)).map { Float(sin(2 * .pi * 220 * Double($0) / rate) * 0.3) }
+        engine.keep([Take(id: "new", tempo: Song.defaultTempo, lead: 0.25, line: Hum(), sound: try TakeFile.pack(tone))], [])
+        // All of them ask at the same time, and none may be told that it is silent.
+        async let natural = engine.listen(to: song(Track(name: "Voice", Vocal(take: "new")))), robot = engine.listen(to: song(Track(name: "Voice", Vocal(take: "new", voice: .robot))))
+        #expect(await natural.loudness > -40)
+        #expect(await robot.loudness > -40)
+        // There is nothing to wait for if the recording is gone.
+        #expect(await engine.listen(to: song(Track(name: "Voice", Vocal(take: "gone")))).loudness <= -100)
+    }
+
+    @Test(arguments: Instrument.allCases.filter(\.isRecorded)) func aRecordedInstrumentIsHeardAtOnce(instrument: Instrument) async {
+        let notes = instrument.isKit ? [Note(.snare, beat: 1, length: 0.5)] : [Note(beat: 0, length: 4, pitch: 60)]
+        #expect(await SoundEngine().listen(to: song(Track(name: "New", instrument: instrument, notes: notes))).loudness > -50)
+    }
+}
+
 @MainActor @Suite(.serialized)
 struct RackTests {
     private let rate = 48_000.0

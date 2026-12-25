@@ -88,8 +88,12 @@ public final class SoundEngine {
         }
     }
 
-    /// What a loop sounds like. Nobody hears it meanwhile.
-    public func listen(to song: Song) async -> Impression { await hearing.listen(to: song) }
+    /// What a loop sounds like. Nobody hears it meanwhile. A voice or an instrument that has only just come into the song may still be on its
+    /// way, and most are there in a moment.
+    public func listen(to song: Song) async -> Impression {
+        await booth.prepare(Arrangement(always: song), within: .seconds(2))
+        return await hearing.listen(to: song)
+    }
 
     // MARK: - Recorded voices and sound files
 
