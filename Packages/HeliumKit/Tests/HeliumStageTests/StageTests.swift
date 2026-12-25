@@ -428,6 +428,23 @@ struct TimelineTests {
         #expect(end < 6)
     }
 
+    /// While they are thinner than a pixel, the gaps between the strips would be rows of dots. The ring and the timeline stay sharp.
+    @Test func theGlassIsOnlySoftOnTheWay() {
+        var sharp = 0, softest: Float = 0
+        _ = unroll(seconds: 8, then: { $0.view = .ring }, each: { _, director in
+            let uniforms = director.frame.uniforms, pixel = Float(Camera.opening / (Self.size.height * 2))
+            if uniforms.unroll < 0.004 || uniforms.unroll > 0.996 {
+                #expect(uniforms.soft == 0)
+                sharp += 1
+            } else if uniforms.unroll > 0.12, uniforms.unroll < 0.88 {
+                #expect(uniforms.soft > pixel)
+            }
+            softest = max(softest, uniforms.soft / pixel)
+        })
+        #expect(sharp > 60)
+        #expect(softest < 1.6)
+    }
+
     @Test(arguments: [CGSize(width: 1280, height: 800), CGSize(width: 1000, height: 700), CGSize(width: 1920, height: 1080)])
     func theStripsStayInThePictureOnTheWay(size: CGSize) {
         _ = unroll(seconds: 6, size: size, then: { $0.view = .ring }, each: { _, director in

@@ -237,6 +237,9 @@ public struct StageDirector {
         frame.uniforms.length = round + (timeline.length - round) * flat
         frame.uniforms.thickness = 0.0042 - 0.0012 * flat
         frame.uniforms.stout = 1
+        // On the way, the gaps between the strips open from nothing. While a gap is thinner than a pixel, strips that end sharply would
+        // make a row of dots of it, so the light of the glass takes a pixel and a half to end. The ring and the timeline are sharp.
+        frame.uniforms.soft = Float(1.5 * Camera.opening / size.y * smooth(0.02, 0.4, Double(4 * flat * (1 - flat))))
         frame.uniforms.rest = 0.034 + 0.166 * flat
         frame.uniforms.wet = 0.40 * (1 - flat) * (1 - flat)
 

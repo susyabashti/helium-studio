@@ -76,6 +76,7 @@ struct GlassVertex {
     float s [[centroid_perspective]];
     float across [[centroid_perspective]];
     float strength [[centroid_perspective]];
+    float3 outline [[centroid_perspective]];    // how far from the middle of the strip this is seen, how far its outline, and how much wider its edges are
     float lane [[flat]];
     float low [[flat]];     // 1 on the ring and in a closed lane, and less the taller the glass of an open one is
 };
@@ -88,6 +89,7 @@ struct GlassEdge {
     float s [[sample_perspective]];
     float across [[sample_perspective]];
     float strength [[sample_perspective]];
+    float3 outline [[sample_perspective]];
     float lane [[flat]];
     float low [[flat]];
 };
@@ -102,7 +104,25 @@ vertex GlassVertex glassVertex(uint vertexID [[vertex_id]], uint instance [[inst
     StageGlass strip = strips[instance];
     Spot spot = spotAt(m.x, strip.offset, u);
     float c = cos(m.y), s = sin(m.y);
-    float3 local = float3(spot.point, strip.height) + spot.up * squarish(s) * strip.halfHeight + spot.out * squarish(c) * u.thickness;
+    float2 size = float2(strip.halfHeight, u.thickness), corner = float2(squarish(s), squarish(c)) * size;
+    float3 middle = float3(spot.point, strip.height);
+
+    // Where the light takes a little way to end, half of that is outside of the outline and half of it inside. The strip becomes that much
+    // wider, and so do its bright edges, which would lose their light otherwise.
+    float3 outline = float3(0, 1, 0);
+    if (u.soft > 0) {
+        float3 way = (u.eye - u.lift) * u.ring - middle;
+        float2 across = float2(dot(way, spot.out), -dot(way, spot.up));
+        across /= max(length(across), 1e-4);
+        float reach = 0, soft = u.soft * length(way);
+        for (int i = 0; i <= 5; i++) {                      // the corners of the mesh, in a quarter of the way around
+            float angle = i * .1 * M_PI_F;
+            reach = max(reach, dot(float2(squarish(sin(angle)), squarish(cos(angle))) * size, abs(across)));
+        }
+        corner *= 1 + soft * .5 / reach;
+        outline = float3(dot(corner, across) / soft, reach / soft + .5, min(soft * .5 / max(size.x * abs(across.x), 1e-5), .14));
+    }
+    float3 local = middle + spot.up * corner.x + spot.out * corner.y;
     float3 normal = spot.up * sign(s) * pow(abs(s), 1.6) / strip.halfHeight * u.thickness * 2 + spot.out * sign(c) * pow(abs(c), 1.6);
 
     GlassVertex v;
@@ -116,6 +136,7 @@ vertex GlassVertex glassVertex(uint vertexID [[vertex_id]], uint instance [[inst
     v.low = mix(1.0, min(.085 / strip.halfHeight, 1.0), u.unroll);
     float ends = mix(1.0, smoothstep(.5, .494, abs(m.x)), smoothstep(.5, 1.0, u.unroll));
     v.strength = strip.alpha * ends * fade;
+    v.outline = outline;
     return v;
 }
 
@@ -134,12 +155,12 @@ static half4 glassLight(Vertex v, constant StageUniforms &u, device const float4
     float key = pow(saturate(dot(R, normalize(float3(-.35, .88, .30)))), 40);
     float fill = pow(saturate(dot(R, normalize(float3(.85, .35, -.25)))), 24);
     // Light leaves glass through its edges. They stay as thin as they are when a lane opens.
-    float edge = smoothstep(1 - .14 * v.low, 1 - .015 * v.low, abs(v.across));
+    float edge = smoothstep(1 - .14 * v.low, 1 - .015 * v.low, abs(v.across) + v.outline.z);
 
     float3 c = float3(.66, .74, .90) * (rim * .030 + key * .085 + fill * .035 + edge * .0075) * u.sheen;
     c += laneLight(light, v.s, v.lane) * (edge * .085 + rim * .040 + .0035 * v.low);
     c += (laneLight(light, v.s, v.lane - 1) + laneLight(light, v.s, v.lane + 1)) * (edge * .018 + rim * .022);
-    return half4(half3(c * v.strength), 0);
+    return half4(half3(c * v.strength * saturate(v.outline.y - abs(v.outline.x))), 0);
 }
 
 /// The faces, and all of the glass in the reflection, which is softened.
