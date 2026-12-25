@@ -254,7 +254,7 @@ public enum Tools {
         ),
         Tool(
             name: "audio_add", title: "Add a sound file",
-            about: "Adds a sound file as a track of its own: a voice, a loop, or any other sound. It is stretched to the speed of the song, with its bars on the bars of the song, and it stays in tune. A long one runs on through the sections that follow. The answer says how long it is, how fast, in what key, and when there is something to hear in it. That can take a few seconds for a file from the web.\n\nWAV, AIFF, CAF, MP3, M4A and FLAC work, up to 10 minutes long.",
+            about: "Adds a sound file as a track of its own: a voice, a loop, or any other sound. It is stretched to the speed of the song, with its bars on the bars of the song, and it stays in tune. A long one runs on through the sections that follow. The answer says how long it is, how fast, in what key, and when there is something to hear in it. That can take a few seconds for a file from the web.\n\nWAV, AIFF, CAF, MP3, M4A, FLAC and WebM work, up to 10 minutes long.",
             schema: object([
                 ("file", #"{"type":"string","description":"A full path on this Mac, such as ~/Downloads/vocals.wav, or the https link to a sound file. With the link to a web page nothing is added, but the answer lists the sound files that the page links to."}"#),
                 ("name", #"{"type":"string","description":"What to call the track, such as Vocals. The name of the file if you leave it out."}"#),

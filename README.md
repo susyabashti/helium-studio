@@ -102,7 +102,7 @@ To hear it from the start, turn **Loop** off and press ⌘R, or say "play the wh
 
 ## Add vocals and other sound files
 
-Press 2 and drop a sound file on the timeline, or press ⌘I in any view. It becomes a track like any other, with a level, effects and plug-ins. WAV, AIFF, CAF, MP3, M4A and FLAC files of up to ten minutes work.
+Press 2 and drop a sound file on the timeline, or press ⌘I in any view. It becomes a track like any other, with a level, effects and plug-ins. WAV, AIFF, CAF, MP3, M4A, FLAC and WebM files of up to ten minutes work.
 
 Helium finds out how fast the file is, where its bars begin and what key it is in. Then it stretches the file to the speed of your song, bar on bar, without changing its pitch. A long vocal runs on through the sections that follow, like a tape next to the song. On macOS 26, Helium can't hear the speed and the key. It goes by the name of the file there, such as `vocals_120bpm_Am.wav`, and you can set the speed yourself.
 
