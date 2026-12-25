@@ -12,6 +12,8 @@ public struct Reference: Sendable {
     public var recording: Recording
     /// Nobody has listened to it yet, so what the person says is about this.
     public var isNew = true
+    /// It goes to the agent together with what they say. Some take sound only that way, and not from a tool.
+    public var isAlong = false
 
     public init(_ file: Audio, at place: URL, recording: Recording) {
         self.file = file
@@ -31,19 +33,35 @@ extension Tools {
         guard from < whole else { throw Refusal("The recording is only \(whole.short) seconds long, so nothing begins at \(from.plain).") }
         guard from < to else { throw Refusal("from should be less than to.") }
 
-        let part = reference.recording.part(from: from, to: min(to, whole)), sound = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString).wav")
+        let part = reference.recording.part(from: from, to: min(to, whole)), isAll = part.seconds > whole - 0.01, sound = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString).wav")
         try part.file.write(to: sound)
         desk.reference?.isNew = false
-        let isAll = part.seconds > whole - 0.01
-        var answer = ToolAnswer("""
-            “\(reference.file.name)” is \(describe(reference.file))
-            \(isAll ? "The sound comes with this answer." : "Seconds \(from.short) to \(min(to, whole).short) come with this answer. Call reference_get with from and to for another part.") If you can't hear it, don't guess: tell them that you can't listen to recordings, and that Codex can with GPT-6.3 Astra, and Antigravity too.
-
-            \(remaking)
-            If they only want the recording itself in the song, call audio_add with the file \(reference.place.path)
-            """)
+        let sent = isAll ? "The sound comes with this answer." : "Seconds \(from.short) to \(min(to, whole).short) come with this answer. Call reference_get with from and to for another part."
+        var answer = ToolAnswer(about(reference, sent: """
+            \(sent) If you got none, go by the one in their message. If there is none either, don't guess: tell them that you can't \
+            listen to recordings, and that inside Helium, Codex can with GPT-6.3 Astra, and Antigravity too.
+            """))
         answer.sound = sound
         return answer
+    }
+
+    /// The recording and what to know about it, for an agent that gets both together with the message.
+    @MainActor
+    public static func handOver(_ desk: any Desk) -> (words: String, sound: Recording)? {
+        guard let reference = desk.reference else { return nil }
+        desk.reference?.isNew = false
+        let part = reference.recording.part(from: 0, to: longestPart), isAll = part.seconds > reference.recording.seconds - 0.01
+        return (about(reference, sent: isAll ? "The sound comes next." : "Its first \(longestPart.plain) seconds come next. You can't hear the rest, so tell them where you stopped."), part)
+    }
+
+    private static func about(_ reference: Reference, sent: String) -> String {
+        """
+        “\(reference.file.name)” is \(describe(reference.file))
+        \(sent)
+
+        \(remaking)
+        If they only want the recording itself in the song, call audio_add with the file \(reference.place.path)
+        """
     }
 
     /// What it takes for people to know it again.
@@ -63,7 +81,7 @@ extension Tools {
     static func mention(of reference: Reference) -> String {
         let name = "“\(reference.file.name)”, \(reference.recording.seconds.short) seconds long"
         return reference.isNew
-            ? "They have just given you a recording to make music from: \(name). What they say is about it. Call reference_get to listen to it before you do anything else."
-            : "Earlier they gave you a recording: \(name). reference_get plays it to you again."
+            ? "They have just given you a recording to make music from: \(name). What they say is about it. \(reference.isAlong ? "Listen to it" : "Call reference_get to listen to it") before you do anything else."
+            : "Earlier they gave you a recording: \(name). \(reference.isAlong ? "It came with their message." : "reference_get plays it to you again.")"
     }
 }

@@ -316,11 +316,11 @@ private final class Events: Sendable {
         try await partner.getReady()
         #expect(await partner.canHear)
         #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "There is a cowbell now.")
-        #expect(try await partner.ask(Self.spoken, song: "122 BPM").text == "D minor.")
+        #expect(try await partner.ask(Self.spoken, song: "122 BPM", with: ("A tune:", Recording(samples: [4, 5], rate: 24_000))).text == "D minor.")
         await partner.stop()
         #expect(events.all.filter { if case .hears = $0 { true } else { false } } == [.hears("Add a cow bell"), .hears("What key is this in?")])
-        let request = try #require(agent.heard.first { $0["method"]?.text == "session/prompt" })
-        #expect(Self.parts(request) == ["<song>\n122 BPM\n</song>", Partner.listening("Add a cowbell"), "audio/wav, 50 bytes"])
+        let requests = agent.heard.filter { $0["method"]?.text == "session/prompt" }.map(Self.parts), voice = [Partner.listening("Add a cowbell"), "audio/wav, 50 bytes"]
+        #expect(requests == [["<song>\n122 BPM\n</song>"] + voice, ["<song>\n122 BPM\n</song>", "A tune:", "audio/wav, 48 bytes"] + voice])
     }
 
     /// Some can't take every recording, and most can't take any.

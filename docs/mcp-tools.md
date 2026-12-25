@@ -73,6 +73,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 A recording that you drop on the ring is no part of the song. `session_get` says that it is there, and `reference_get` answers with the sound itself, in one channel, as [audio content](https://modelcontextprotocol.io/specification/latest/schema). The agent has to work out the notes by ear, so it needs a model that can listen. Helium adds what it knows about the length, the speed and the key.
 
 - Codex hands the sound on to GPT-6.3 Astra. Its other models get only the text.
+- Antigravity leaves out the sound that a tool answers with. When Helium starts it, it gets the recording together with the sentence instead.
 - Claude can't listen to sound yet. The answer tells an agent without ears to say so instead of guessing.
 
 ## Playing for people who never learned music

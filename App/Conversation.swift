@@ -450,8 +450,19 @@ final class Conversation {
         let steps = studio.session.steps
         lastStep = steps.last?.id ?? 0
         do {
-            let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text))
-            show(reply.line(besideAChange: studio.session.steps != steps), briefly: true)
+            let partner = try await starting.value
+            // One that listens by itself gets the recording right away, and hears none that a tool brings.
+            if request.attachment != nil { studio.reference?.isAlong = await partner.canHear }
+            let song = summary(for: sentence.text), given = studio.reference?.isAlong == true && request.attachment != nil ? Tools.handOver(studio) : nil
+            if given != nil { show("\(musician.name) is listening to “\(studio.reference?.file.name ?? "it")”") }
+            let reply = try await partner.ask(sentence, song: song, with: given), hasChanged = studio.session.steps != steps
+            var line = reply.line(besideAChange: hasChanged)
+            if var recording = request.attachment, reply.isComplete, !hasChanged {
+                line = line ?? "\(musician.name) made nothing of it. Try it again"
+                recording.seconds = studio.reference?.file.seconds
+                if attachment == nil { attachment = recording }               // the next sentence is about it, too
+            }
+            show(line, briefly: true)
         } catch {
             guard partner == starting else { return }
             partner = nil

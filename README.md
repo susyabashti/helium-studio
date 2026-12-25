@@ -58,7 +58,7 @@ Not every agent can listen:
 | Agent | Can it listen to a recording? |
 | --- | --- |
 | Codex | Yes, with the model GPT-6.3 Astra. ⌘K shows which model it plays with |
-| Antigravity | Yes |
+| Antigravity | Yes, from version 1.5.27, if Helium starts it. In its own app it doesn't get the sound |
 | Claude | Not yet |
 
 The recording goes to the company behind your agent, like everything you say to it. It doesn't become part of the song. To hear the file itself in the song, drop it on the timeline.
