@@ -51,7 +51,7 @@ To hum for another track, say which: "let me hum the bass line". Press Space to 
 
 ## Make music from a recording
 
-Drop a sound file on the ring, or on the controls at the bottom of any view. It waits above them until you say or type what to make of it, such as "play this with guitars", "make it slower and dreamy" or "write a chorus that goes with this". The agent then listens to the recording itself and plays its own version on Helium's instruments. That can take a few minutes.
+Drop a sound file on the ring, or on the controls at the bottom of any view. It waits above them until you say or type what to make of it, such as "play this with guitars", "make it slower and dreamy" or "write a chorus that goes with this". The agent then listens to the recording itself and plays its own version on Helium's instruments. That takes about a minute.
 
 Not every agent can listen:
 
