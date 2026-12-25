@@ -223,7 +223,8 @@ public actor Partner {
         let session = try await open()
         try await set(kind.rawValue, to: option, in: session.id)
         wishes[kind] = option
-        await makeWishesTrue(in: session.id)                                 // another model may start with other thinking
+        // Another model may start with other thinking. And another session may have taken over meanwhile, which doesn't know yet.
+        await makeWishesTrue(in: self.session?.id ?? session.id)
     }
 
     /// People wait for the music, and a change to a song doesn't take deep thought. So that is where thinking starts.

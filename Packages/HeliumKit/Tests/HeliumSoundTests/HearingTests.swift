@@ -1,11 +1,7 @@
+import Foundation
 import HeliumSong
 @testable import HeliumSound
 import Testing
-#if canImport(Darwin)
-import Darwin
-#else
-import Glibc
-#endif
 
 /// Helium listens to the songs itself: to turn them down as far as they need, and to tell agents what they did.
 @MainActor
