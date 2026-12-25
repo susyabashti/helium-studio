@@ -1,6 +1,6 @@
 # Helium Studio
 
-A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Sing, and turn your voice into a choir. Turn the loop into verses and choruses, put a vocal from a file or from the web over it, and export the finished song. All of it is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
+A native Mac music studio that you play by talking, humming and singing. Ask for disco chords and a track appears. Hum a line and it becomes a melody. Drop a recording and ask for it with other instruments. Sing, and turn your voice into a choir. Turn the loop into verses and choruses, put a vocal from a file or from the web over it, and export the finished song. All of it is a ring of glass and neon light, or one of six other looks, and a projector can put it on your wall.
 
 Any AI agent that supports MCP can play it, including the Claude app, Claude Code, Codex, Antigravity and Cursor.
 
@@ -49,6 +49,20 @@ Click the waveform, press ⇧⌘H, or say "let me hum a melody". Helium counts y
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
 
+## Make music from a recording
+
+Drop a sound file on the ring, or on the controls at the bottom of any view. It waits above them until you say or type what to make of it, such as "play this with guitars", "make it slower and dreamy" or "write a chorus that goes with this". The agent then listens to the recording itself and plays its own version on Helium's instruments. That takes about a minute.
+
+Not every agent can listen:
+
+| Agent | Can it listen to a recording? |
+| --- | --- |
+| Codex | Yes, and well, with the model GPT-6.3 Astra. ⌘K shows which model it plays with |
+| Antigravity | Yes, from version 1.5.27, if Helium starts it. It catches the chords and the beat, but often misses the tune |
+| Claude | Not yet |
+
+The recording goes to the company behind your agent, like everything you say to it. It doesn't become part of the song. To hear the file itself in the song, drop it on the timeline.
+
 ## Record your voice
 
 Click the microphone with a note, press ⇧⌘R, or say "record my voice". Helium counts you in and records for one time round the loop. When the loop comes round again, your voice is part of the song, as a white line on a ring of its own. Space stops early, as long as you have sung for a bar, and Esc forgets it.
@@ -88,7 +102,7 @@ To hear it from the start, turn **Loop** off and press ⌘R, or say "play the wh
 
 ## Add vocals and other sound files
 
-Drop a sound file on the window, or press ⌘I. It becomes a track like any other, with a level, effects and plug-ins. WAV, AIFF, CAF, MP3, M4A and FLAC files of up to ten minutes work.
+Press 2 and drop a sound file on the timeline, or press ⌘I in any view. It becomes a track like any other, with a level, effects and plug-ins. WAV, AIFF, CAF, MP3, M4A, FLAC and WebM files of up to ten minutes work.
 
 Helium finds out how fast the file is, where its bars begin and what key it is in. Then it stretches the file to the speed of your song, bar on bar, without changing its pitch. A long vocal runs on through the sections that follow, like a tape next to the song. On macOS 26, Helium can't hear the speed and the key. It goes by the name of the file there, such as `vocals_120bpm_Am.wav`, and you can set the speed yourself.
 
@@ -99,6 +113,8 @@ Open the track to change the file. Drag either end of the part that plays, or al
 ## Export your song
 
 Press ⌘E, or ask your agent for it. Helium writes the whole song as WAV or M4A, as you hear it at that moment, so tracks that are muted are left out. A song that is only a loop comes out so that it can go round without a gap.
+
+You don't have to look after the volume. Helium turns a full song down until it is about as loud as music services play everything (−14 LUFS), here and in the file. The drums keep their punch that way.
 
 ## Use your plug-ins
 
@@ -115,9 +131,9 @@ Click a track to open it. A right-click has more, such as letting it rest in one
 - Drag over an empty place to select several notes, or hold Shift and click them.
 - Hold Option while you drag to copy, or ⌘ to ignore the grid.
 
-What you change by hand is heard at once. ⌘Z takes it back.
+What you change by hand is heard at once. ⌘Z takes it back. What an agent does for one sentence is heard together, and one ⌘Z takes back all of it.
 
-Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. The steps after it stay as they are.
+Everything you or an agent did is in the list of steps on the right. Click a step to leave it out of the song, and again to put it back. If one sentence led to several steps, click the sentence for all of them. The steps after it stay as they are.
 
 Songs save themselves. The menu under the song's name opens, renames and copies them, and you can open a `.helium` file from Finder. To take a song to another Mac, use **Save a Copy**, because the copy has the sound files in it.
 

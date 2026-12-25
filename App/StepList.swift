@@ -33,8 +33,8 @@ struct StepList: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(steps) { step in
-                            Row(step: step, isWaiting: studio.waiting.contains(step.id)) { studio.setStep(step.id, isOn: !step.isOn) }
+                        ForEach(studio.session.byRequest, id: \.first?.id) { steps in
+                            if steps.count == 1 { row(steps, steps[0].said ?? steps[0].did, detail: steps[0].said.map { _ in steps[0].did }) } else { request(steps) }
                         }
                     }
                     .padding(.vertical, 6)
@@ -59,40 +59,75 @@ struct StepList: View {
         .accessibilityLabel("Steps")
     }
 
+    /// What somebody said, and below it everything that came of it. The sentence stands for all of it, and each line for itself.
+    /// If they said it somewhere else, only the lines are there, and stand close to each other.
+    private func request(_ steps: [Step]) -> some View {
+        let said = steps[0].said
+        return VStack(spacing: 0) {
+            if let said { row(steps, said, place: .top) }
+            ForEach(steps) { step in
+                let place: Row.Place = step.id == steps.last?.id ? .bottom : said == nil && step.id == steps[0].id ? .top : .middle
+                if said == nil { row([step], step.did, place: place) } else { row([step], nil, detail: step.did, place: place) }
+            }
+        }
+    }
+
+    private func row(_ steps: [Step], _ title: String?, detail: String? = nil, place: Row.Place = .alone) -> some View {
+        let isOn = steps.contains(where: \.isOn)
+        return Row(title: title, detail: detail, place: place, isForAll: steps.count > 1, isOn: isOn, isWaiting: steps.allSatisfy { studio.waiting.contains($0.id) }) { studio.setSteps(steps.map(\.id), isOn: !isOn) }
+    }
+
     private struct Row: View {
-        let step: Step
+        enum Place { case alone, top, middle, bottom }
+
+        let title: String?
+        let detail: String?
+        let place: Place
+        let isForAll: Bool
+        let isOn: Bool
         let isWaiting: Bool
         let toggle: () -> Void
 
         @State private var isHovered = false
 
+        private var help: String {
+            let what = isForAll ? "all of this" : "this step"
+            return isOn ? "Leave \(what) out" : "Put \(what) back"
+        }
+
+        /// The lines of one request stand as close as the two lines of a single step.
+        private var margins: EdgeInsets {
+            let isFirst = place == .alone || place == .top, isLast = place == .alone || place == .bottom
+            return EdgeInsets(top: isFirst ? 9 : 2, leading: 12, bottom: isLast ? 10 : 1, trailing: 10)
+        }
+
         var body: some View {
             Button(action: toggle) {
                 HStack(alignment: .top, spacing: 8) {
+                    // A small line that is left out is only struck through. Any paler, and it would be too hard to read.
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(step.said ?? step.did).font(.system(size: 14, weight: .medium))
-                        if step.said != nil { Text(step.did).font(.system(size: 13)).foregroundStyle(.secondary) }
+                        if let title { Text(title).font(.system(size: 14, weight: .medium)).opacity(isOn && !isWaiting ? 1 : 0.5) }
+                        if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).opacity(isOn && isWaiting ? 0.5 : 1) }
                     }
-                    .strikethrough(!step.isOn, color: .white.opacity(0.5))
-                    .opacity(step.isOn ? isWaiting ? 0.5 : 1 : 0.42)
+                    .strikethrough(!isOn, color: .white.opacity(0.5))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: step.isOn ? "arrow.uturn.backward" : "arrow.uturn.forward")
+                    Image(systemName: isOn ? "arrow.uturn.backward" : "arrow.uturn.forward")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .opacity(isHovered || !step.isOn ? 1 : 0)
-                        .padding(.top, 2)
+                        .opacity(isHovered || !isOn ? 1 : 0)
+                        .padding(.top, title == nil ? 1 : 2)
                 }
                 .multilineTextAlignment(.leading)
-                .padding(EdgeInsets(top: 9, leading: 12, bottom: 10, trailing: 10))
+                .padding(margins)
                 .background(.white.opacity(isHovered ? 0.08 : 0), in: .rect(cornerRadius: 14))
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
-            .animation(.smooth(duration: 0.25), value: step.isOn)
+            .animation(.smooth(duration: 0.25), value: isOn)
             .animation(.smooth(duration: 0.5), value: isWaiting)
-            .help(step.isOn ? "Leave this step out" : "Put this step back")
-            .accessibilityValue(step.isOn ? "On" : "Off")
+            .help(help)
+            .accessibilityValue(isOn ? "On" : "Off")
         }
     }
 }

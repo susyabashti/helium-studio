@@ -117,17 +117,10 @@ final class Singalong {
         if caption != text { caption = text }
     }
 
-    /// The person asked for it in these words.
-    private func saying<Result>(_ words: String?, _ change: () -> Result) -> Result {
-        studio.saying = words
-        defer { studio.saying = nil }
-        return change()
-    }
-
     // MARK: - Humming
 
-    /// The melody goes to the track they name, or else to the lead. `words` are what they said to get here.
-    func hum(for name: String? = nil, said words: String? = nil) async throws -> Step {
+    /// The melody goes to the track they name, or else to the lead.
+    func hum(for name: String? = nil) async throws -> Step {
         guard !isOn else { throw Failure.isBusy }
         let part = try melodyPart(name)
         // The melody starts on the very beat the humming ends. What is sung after it was prepared is added a little later.
@@ -136,7 +129,7 @@ final class Singalong {
         } add: { singer, bar in
             let hum = singer.hum.hum
             guard let changes = changes(from: hum, to: part) else { throw Failure.noMelody }
-            return saying(words) { studio.add(did: "\(part.name) plays what you hummed", changes, at: bar ?? nextBar) { $0.hum = hum } }
+            return studio.add(did: "\(part.name) plays what you hummed", changes, at: bar ?? nextBar) { $0.hum = hum }
         }
     }
 
@@ -175,7 +168,7 @@ final class Singalong {
 
     /// The recording goes to the track they name. Otherwise it takes the place of the last one, or gets a track of its own if
     /// there is none, or if it is `another`.
-    func sing(on name: String? = nil, isAnother: Bool = false, said words: String? = nil) async throws -> Step {
+    func sing(on name: String? = nil, isAnother: Bool = false) async throws -> Step {
         guard !isOn else { throw Failure.isBusy }
         let part = try voicePart(name, isAnother: isAnother), tape = Tape(), latest = Self.around + 0.12
         // With headphones on, the microphone hears nothing but the voice, and somebody who sings wants to hear the music.
@@ -187,7 +180,7 @@ final class Singalong {
             let changes = changes(with: take, to: part)
             await studio.prepare(changes, at: bar ?? nextBar)
             guard !end.isDropped, studio.stage.singer?.hum === singer.hum else { throw Failure.dropped }
-            return saying(words) { studio.add(did: part.track?.vocal == nil ? "Added your voice" : "\(part.name), sung again", changes, at: bar ?? nextBar) { $0.keep(take) } }
+            return studio.add(did: part.track?.vocal == nil ? "Added your voice" : "\(part.name), sung again", changes, at: bar ?? nextBar) { $0.keep(take) }
         }
     }
 

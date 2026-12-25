@@ -70,14 +70,17 @@ struct HeardTests {
         #expect(punch(sound(.discoKit, [.drive: 0.3])) < punch(sound(.discoKit)) - 6)
     }
 
-    @Test func drumsHitHarderWhenTheOthersAreTurnedDown() {
-        func punch(_ change: (Lane, inout Track) -> Void) -> Double {
-            var song = DiscoSession.session.song
-            for lane in song.tracks.keys { change(lane, &song.tracks[lane]!) }
-            return self.punch(SoundFile.render(Arrangement(always: song), beats: 16).left.map(Double.init))
+    /// Whichever way it is done, because the song as a whole is turned down as far as it needs.
+    @MainActor
+    @Test func drumsHitHarderWhenTheyAreLouderThanTheOthers() async {
+        let hearing = Hearing(rate: 48_000, sources: .init { _ in nil } file: { _ in nil } tones: { _ in nil })
+        func punch(_ change: (Lane) -> Double) async -> Double {
+            var form = DiscoSession.session.form
+            for lane in form.sections[0].loop.tracks.keys { form.apply(.level(lane, form.sections[0].loop.tracks[lane]!.mix.level + change(lane))) }
+            return self.punch(SoundFile.render(Arrangement(form), beats: 16, trim: await hearing.trim(for: form)).left.map(Double.init))
         }
-        let asIs = punch { _, _ in }, louder = punch { if $0 == .drums { $1.mix.level += 6 } }, clearer = punch { if $0 != .drums { $1.mix.level -= 6 } }
-        #expect(louder < asIs + 2)
-        #expect(clearer > asIs + 3)
+        let asIs = await punch { _ in 0 }
+        #expect(await punch { $0 == .drums ? 6 : 0 } > asIs + 3)
+        #expect(await punch { $0 == .drums ? 0 : -6 } > asIs + 3)
     }
 }

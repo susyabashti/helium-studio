@@ -110,11 +110,11 @@ extension Tools {
             return "The session plays from its first step, and adds one step each time round the loop."
         }
         if let mode, !form.isLoop { desk.setLooping(mode == "loop") }
-        if let turn { desk.go(to: turn) } else if action == "start_over" { desk.isLooping ? desk.startOver() : desk.playSong() }
+        if let turn { desk.go(to: turn) } else if action == "start_over", !form.isLoop { desk.isLooping ? desk.startOver() : desk.playSong() }
         if action == "pause" { desk.pause() } else if !desk.moment.isPlaying { desk.play() }
 
         guard desk.moment.isPlaying else { return "The song is paused\(turn.map { " at “\(form.section(in: $0).name)”" } ?? "")." }
-        if form.isLoop { return mode == "song" ? "The song is playing. It is a single loop so far, so it goes round until somebody stops it. section_add makes a longer song of it." : "The song is playing." }
+        if form.isLoop { return mode == "song" || action == "start_over" ? "The song is playing. It is a single loop so far, so it goes round until somebody stops it. section_add makes a longer song of it." : "The song is playing." }
         let name = form.section(in: desk.turn).name
         if desk.isLooping { return "“\(name)” goes round and round." }
         return action == "start_over" && turn == nil ? "The song plays from its first beat to its last, which takes \(time(form.seconds))." : "The song plays from “\(name)” on to its end."

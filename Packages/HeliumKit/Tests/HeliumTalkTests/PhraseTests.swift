@@ -44,8 +44,8 @@ import Testing
         ("stop", "playback_set action=pause"),
         ("Stop the music!", "playback_set action=pause"),
         ("Play", "playback_set action=play"),
-        ("Play it from the top", "playback_set action=start_over"),
-        ("play it again", "playback_set action=start_over"),
+        ("Play it from the top", "playback_set action=replay"),
+        ("play it again", "playback_set action=replay"),
         ("Undo that", "undo"),
         ("Show me the timeline", "stage_set view=studio"),
         ("Go back to the ring", "stage_set view=stage look=ring"),
@@ -243,9 +243,8 @@ import Testing
         #expect(use("drums back in", in: session) == "mix_set track=Drums mute=false")
         #expect(use("Mute the drums", in: session) == nil)
         #expect(use("Redo", in: session) == nil)
-        let last = session.steps.last!.id
-        session.setStep(last, isOn: false)
-        #expect(use("Put that back", in: session) == "undo step=\(last) on=true")
+        session.setStep(session.steps.last!.id, isOn: false)
+        #expect(use("Put that back", in: session) == "undo on=true")
         #expect(Phrases.order(for: "Never mind", in: session) == .neverMind)
     }
 

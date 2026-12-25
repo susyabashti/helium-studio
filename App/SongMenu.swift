@@ -50,7 +50,7 @@ struct SongMenu: View {
 
     private func addAudio() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio]
+        panel.allowedContentTypes = [.audio] + [UTType(filenameExtension: "webm")].compactMap { $0 }
         panel.allowsMultipleSelection = true
         panel.message = "Each file becomes a track of the song."
         if panel.runModal() == .OK { studio.addAudio(panel.urls) }

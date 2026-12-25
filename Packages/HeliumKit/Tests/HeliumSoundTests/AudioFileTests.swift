@@ -67,6 +67,16 @@ final class AudioFileTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: shelf.folder.path).count == 1)
     }
 
+    @Test func anAgentHearsTheWholeFile() async throws {
+        let file = try await AudioFile.learn(write(knocks(tempo: 100, beats: 8), "Loop.wav"), shelf: shelf), recording = try await AudioFile.recording(of: file, shelf: shelf)
+        #expect(recording.rate == 24_000 && abs(recording.seconds - 4.8) < 0.001)
+        // Every knock is where it was, and as loud.
+        for beat in 0..<8 {
+            let start = Int(Double(beat) * 0.6 * 24_000), loudest = recording.samples[start..<(start + 1200)].map { abs(Int($0)) }.max() ?? 0
+            #expect(abs(Double(loudest) / 32_767 - (beat % 4 == 0 ? 0.8 : 0.4) * 0.97) < 0.05, "Beat \(beat): \(loudest)")
+        }
+    }
+
     @Test func filesThatAreNoUseAreNotKept() async throws {
         let text = folder.appending(path: "Song.wav"), quiet = try write([Float](repeating: 0, count: 44_100), "Quiet.wav")
         try Data("Not a song at all, only its name".utf8).write(to: text)
@@ -89,7 +99,7 @@ final class AudioFileTests {
 
     /// The same knocks, made with other programs. An MP3 with one channel begins a little late on a Mac, whatever it says about
     /// itself, and it is longer. Both are too little to hear, but it has to stay a loop.
-    @Test(arguments: [("Knocks", "mp3", 0.013), ("Knocks without a header", "mp3", 0.013), ("Knocks", "ogg", -0.003), ("Knocks", "opus", 0)])
+    @Test(arguments: [("Knocks", "mp3", 0.013), ("Knocks without a header", "mp3", 0.013), ("Knocks", "ogg", -0.003), ("Knocks", "opus", 0), ("Knocks in a film", "webm", 0)])
     func filesFromElsewhereStartOnTimeToo(name: String, kind: String, silence: Double) async throws {
         let original = try #require(Bundle.module.url(forResource: name, withExtension: kind, subdirectory: "Files"))
         let file = try await AudioFile.learn(original, shelf: shelf), late = delays(in: try read(#require(shelf.place(of: file))), tempo: 120, beats: 8)

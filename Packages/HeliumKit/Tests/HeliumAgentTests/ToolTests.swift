@@ -23,7 +23,11 @@ final class TestDesk: Desk {
         course.change(to: form, at: landing, goingTo: changes.last { $0.section != nil }?.section)
         return step
     }
-    func setStep(_ id: Step.ID, isOn: Bool) { session.setStep(id, isOn: isOn) }
+    func setSteps(_ ids: [Step.ID], isOn: Bool) { session.setSteps(ids, isOn: isOn) }
+    var stillHeard: SongForm?
+    /// Listens for the agent, if a test wants to know what it is told.
+    var ear: ((Song) async -> Impression)?
+    func listen(to song: Song) async -> Impression? { await ear?(song) }
     func startNewSong(title: String, tempo: Double) { session = Session(title: title, tempo: tempo) }
     func play() { moment.isPlaying = true }
     func pause() { moment.isPlaying = false }
@@ -37,6 +41,7 @@ final class TestDesk: Desk {
     var files: [String: Audio] = [:]
     var prepared: [Clip] = []
     var missing: Set<Audio.ID> = []
+    var reference: Reference?
     /// The person opens another song while a file is on its way.
     var isInterrupted = false
     func learn(_ place: URL) async throws -> Audio {
@@ -91,6 +96,43 @@ struct ToolTests {
         let steps = desk.session.steps, answer = desk.call(tool, arguments)
         #expect(answer.isError && answer.text.contains(words), "\(answer.text)", sourceLocation: location)
         #expect(desk.session.steps == steps, "A refused call changes nothing", sourceLocation: location)
+    }
+
+    @Test func aRecordingIsThereToBeHeard() throws {
+        refuse("reference_get", "{}", "drop a sound file")
+        #expect(!succeed("session_get", "{}").contains("recording"))
+        let file = Audio(id: "a", name: "My tune", kind: "wav", seconds: 300, tempo: 132, bar: 0.5, key: "E minor", loudness: Data(repeating: 200, count: 12_000))
+        desk.reference = Reference(file, at: URL(filePath: "/Audio/a.wav"), recording: Recording(samples: (0..<3000).map { Int16($0) }, rate: 10))
+        #expect(succeed("session_get", "{}").contains("They have just given you a recording to make music from: “My tune”, 300 seconds long."))
+
+        /// The sound itself, as the helper finds it.
+        func listen(_ arguments: String) throws -> (text: String, first: Int, count: Int) {
+            let answer = desk.call("reference_get", arguments), place = try #require(answer.sound), sound = try Data(contentsOf: place)
+            try FileManager.default.removeItem(at: place)
+            #expect(!answer.isError && String(decoding: sound.prefix(4), as: UTF8.self) == "RIFF")
+            return (answer.text, Int(sound[44]) + Int(sound[45]) << 8, (sound.count - 44) / 2)
+        }
+        let start = try listen("{}")
+        #expect(start.text.hasPrefix("“My tune” is 300 seconds long, at 132 BPM") && start.text.contains("E minor") && start.text.contains("Seconds 0 to 240 come") && start.text.contains("audio_add with file set to recording"))
+        #expect(start.first == 0 && start.count == 2400)
+        #expect(succeed("session_get", "{}").contains("Earlier they gave you a recording: “My tune”"))
+        let rest = try listen(#"{"from":240}"#), part = try listen(#"{"from":12.5,"to":14}"#), all = try listen(#"{"to":999}"#)
+        #expect((rest.first, rest.count, part.first, part.count, all.count) == (2400, 600, 125, 15, 3000) && all.text.contains("The sound comes with this answer."))
+        refuse("reference_get", #"{"from":300}"#, "only 300 seconds")
+        // An agent that gets it along with the message has no use for the tool.
+        desk.reference?.isNew = true
+        desk.reference?.isAlong = true
+        #expect(succeed("session_get", "{}").contains("Listen to it before you do anything else."))
+        let given = try #require(Tools.handOver(desk))
+        #expect(given.sound.samples.count == 2400 && given.words.hasPrefix("“My tune” is 300 seconds long") && given.words.contains("Its first 240 seconds come next.") && given.words.contains("Making music from it:"))
+        #expect(succeed("session_get", "{}").contains("It came with their message."))
+        // A conversation that begins later has never heard it.
+        let again = try #require(Tools.handOver(desk))
+        #expect(given.isNew && !again.isNew && again.sound == given.sound && again.words.contains("They gave it to you earlier") && !again.words.contains("Making music from it:"))
+        desk.reference?.isAlong = false
+        #expect(Tools.handOver(desk) == nil, "This one asks for it")
+        refuse("reference_get", #"{"from":20,"to":10}"#, "less than")
+        #expect(desk.session.steps.isEmpty)
     }
 
     /// Codex may go by the first 512 characters of the instructions, and Claude Code cuts off every text after 4,096.
@@ -251,6 +293,28 @@ struct ToolTests {
         #expect(succeed("undo", #"{"on":true}"#).contains("Step 8, “Added the lead line”, is back"))
         #expect(succeed("undo", #"{"step":4}"#).contains("Bass walks"))
         #expect(succeed("undo", #"{"step":4}"#).contains("off already"))
+    }
+
+    @Test func undoTakesAllThatWasDoneForARequest() {
+        desk.session = DiscoSession.session
+        for (did, first) in [("Slower", nil), ("Softer", 9), ("Darker", 9)] { desk.session.add(said: "Make it dreamier", did: did, [.tempo(90)], with: first) }
+        #expect(succeed("undo", #"{"step":10}"#).contains("Step 10, “Softer”, is off"))
+        #expect(succeed("undo", "{}").contains("Steps 9 and 11, all that was done for “Make it dreamier”, are off"))
+        #expect(desk.session.song == DiscoSession.session.song)
+        #expect(succeed("undo", #"{"on":true}"#).contains("Steps 9, 10 and 11, all that was done for “Make it dreamier”, are back"))
+        desk.stillHeard = desk.form
+        #expect(succeed("tempo_set", #"{"bpm":100}"#).contains("heard together with the rest"))
+    }
+
+    /// Or an agent would have more and more to read for each sentence.
+    @Test func aLongStoryIsToldFromTheEnd() {
+        desk.session = DiscoSession.session
+        #expect(succeed("session_get", "{}").contains("\nSteps:\n1. "))
+        for bpm in 100..<150 { desk.session.add(did: "\(bpm) beats per minute", [.tempo(Double(bpm))]) }
+        let short = succeed("session_get", "{}"), long = succeed("session_get", #"{"detail":"steps"}"#)
+        #expect(short.contains("The last 24 of 58 steps (detail steps lists all of them):\n35. ") && short.hasSuffix("\n58. 149 beats per minute"))
+        #expect(long.contains("\nSteps:\n1. ") && long.hasSuffix("\n58. 149 beats per minute") && !long.contains("notes:"))
+        #expect(succeed("undo", #"{"step":1}"#).contains("Step 1"))
     }
 
     @Test func soloMutesTheOthers() {

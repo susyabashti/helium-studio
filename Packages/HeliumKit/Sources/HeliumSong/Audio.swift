@@ -134,6 +134,7 @@ extension Audio {
         case ("OggS", _): "ogg"
         case ("caff", _): "caf"
         case _ where text(4..<8) == "ftyp": "m4a"
+        case _ where WebM.isOne(start): "webm"
         case _ where text(0..<3) == "ID3" || bytes.count > 1 && bytes[0] == 0xFF && bytes[1] & 0xE6 == 0xE2: "mp3"
         case _ where bytes.count > 1 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0: "aac"
         default: nil
@@ -263,7 +264,7 @@ extension Audio {
             before = text.suffix(8).lowercased()
             for word in isLink ? [text[...]] : text.split(whereSeparator: \.isWhitespace) {
                 guard isLink || word.hasPrefix("http://") || word.hasPrefix("https://"), let kind = word.prefix(while: { $0 != "?" && $0 != "#" }).split(separator: ".").last?.lowercased() else { continue }
-                guard ["wav", "aif", "aiff", "caf", "flac", "m4a", "mp3"].contains(kind), let url = URL(string: String(word), relativeTo: address) ?? word.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap({ URL(string: $0, relativeTo: address) }) else { continue }
+                guard ["wav", "aif", "aiff", "caf", "flac", "m4a", "mp3", "webm"].contains(kind), let url = URL(string: String(word), relativeTo: address) ?? word.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap({ URL(string: $0, relativeTo: address) }) else { continue }
                 // Old pages have old links, and most of those servers have a lock by now.
                 guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { continue }
                 if parts.scheme == "http" { parts.scheme = "https" }
