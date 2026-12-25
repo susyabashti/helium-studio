@@ -13,14 +13,14 @@ public enum AudioFile {
     /// In bytes.
     static let largest = 400_000_000
     /// How the kinds that work are called.
-    public static let kinds = "WAV, AIFF, CAF, MP3, M4A, FLAC and WebM"
+    public static let kinds = "MP3, M4A, WAV, FLAC, AIFF, CAF and WebM"
 
     /// Why a file can't be used, in words for whoever brought it.
     public struct Problem: LocalizedError {
         public let errorDescription: String?
         init(_ text: String) { errorDescription = text }
 
-        static func unreadable(_ name: String) -> Problem { Problem("“\(name)” is not a sound file that Helium can read. \(kinds) work.") }
+        static func unreadable(_ name: String) -> Problem { Problem("Helium can’t read “\(name)”. \(kinds) work.") }
     }
 
     // MARK: - What it is about

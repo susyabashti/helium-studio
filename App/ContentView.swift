@@ -127,7 +127,7 @@ struct ContentView: View {
 
     private var controls: some View {
         GlassEffectContainer {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice, width: size.width - 32) { conversation.sing(on: $0) }.transition(.blurReplace) }
                 if let attachment = conversation.attachment { AttachmentChip(attachment: attachment, remove: conversation.detach).transition(.blurReplace) }
                 HStack(spacing: 10) {
@@ -140,7 +140,7 @@ struct ContentView: View {
         .animation(.smooth(duration: 0.4), value: newVoice)
         .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
         .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
-        .padding(.bottom, 28)
+        .padding(.bottom, isTimeline && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
@@ -355,6 +355,7 @@ private struct Pill: View {
                 Text(line)
                     .contentTransition(.opacity)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .padding(.leading, 6)
                     .padding(.trailing, isBusy ? 4 : 16)
             }
@@ -429,17 +430,17 @@ private struct AttachmentChip: View {
             Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: attachment.seconds == nil)
             Text(attachment.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220).fixedSize()
             if let seconds = attachment.seconds {
-                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond)).monospacedDigit().foregroundStyle(.secondary)
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond)).monospacedDigit().opacity(0.8)
             }
-            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 24, height: 24).contentShape(.circle) }
+            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 32, height: 32).contentShape(.circle) }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .opacity(0.8)
                 .help("Leave it out")
                 .accessibilityLabel("Leave out \(attachment.name)")
         }
         .font(.system(size: 13, weight: .medium))
         .padding(.leading, 14)
-        .padding(.trailing, 6)
+        .padding(.trailing, 2)
         .frame(height: 36)
         .glassEffect(.regular, in: .capsule)
         .animation(.smooth(duration: 0.3), value: attachment.seconds)

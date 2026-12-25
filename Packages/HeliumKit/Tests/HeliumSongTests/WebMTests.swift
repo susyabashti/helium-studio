@@ -23,7 +23,7 @@ struct WebMTests {
 
     @Test(arguments: [true, false]) func theSoundIsFoundBesideThePicture(hasLength: Bool) throws {
         let packets: [[UInt8]] = [[0xFC, 1, 2], [0xFC, 3], [0xFC, 4, 5, 6]], file = film(packets, hasLength: hasLength)
-        #expect(WebM.isOne(file) && !WebM.isOne(Data("RIFF".utf8)))
+        #expect(Audio.kind(of: file) == "webm" && !WebM.isOne(Data("RIFF".utf8)))
         let track = try #require(WebM.read(file))
         #expect(track == WebM.Track(number: 2, isOpus: true, channels: 1, lead: 312, rest: 320, packets: packets.map { Data($0) }))
         let sound = try #require(WebM.sound(in: file))
