@@ -338,6 +338,19 @@ struct ClipTests {
         #expect(try String(contentsOf: url, encoding: .utf8) == expected)
     }
 
+    @Test func recordedInstrumentsNeedANewerApp() throws {
+        let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: book.folder) }
+        var added = DiscoSession.session, swapped = added
+        added.add(did: "A guitar in the chorus", [.addSection(2, name: "Chorus", like: nil), .within(2, .add(.vocals, Track(name: "Guitar", instrument: .acousticGuitar)))])
+        swapped.add(did: "A real piano", [.instrument(.chords, .piano)])
+        for (session, name) in [(added, "added"), (swapped, "swapped")] {
+            let url = book.file(for: name)
+            try book.save(session, to: url)
+            #expect(try String(contentsOf: url, encoding: .utf8).hasPrefix(#"{"format":4,"#) && book.open(url) == session)
+        }
+    }
+
     @Test func manyTracksNeedANewerApp() throws {
         let book = Songbook(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: book.folder) }

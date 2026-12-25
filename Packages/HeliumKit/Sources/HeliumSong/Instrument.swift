@@ -2,22 +2,31 @@
 public enum Instrument: String, CaseIterable, Codable, Sendable {
     case discoKit = "disco kit"
     case eightOhEightKit = "808 kit"
+    case acousticKit = "acoustic kit"
     case tambourine
     case shaker
     case analogBass = "analog bass"
     case subBass = "sub bass"
     case acidBass = "acid bass"
+    case bassGuitar = "bass guitar"
     case polySynth = "poly synth"
     case warmPad = "warm pad"
     case strings
+    case stringOrchestra = "string orchestra"
+    case choir
     case brass
     case superSaw = "super saw"
     case organ
+    case piano
     case housePiano = "house piano"
     case electricPiano = "electric piano"
+    case acousticGuitar = "acoustic guitar"
+    case electricGuitar = "electric guitar"
+    case rockGuitar = "rock guitar"
     case glassPluck = "glass pluck"
     case marimba
     case bell
+    case violin, trumpet, saxophone, flute
     case softLead = "soft lead"
     case brightLead = "bright lead"
     /// A recording of somebody who sings. The track says which one.
@@ -37,22 +46,34 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         switch self {
         case .discoKit: "tight house and disco drums, the usual beat to dance to"
         case .eightOhEightKit: "long, deep kick and thin hats, for hip-hop, trap and anything slow and heavy"
+        case .acousticKit: "a real drum kit, played by hand, for rock, pop, jazz and folk; real drums, a live band"
         case .tambourine: "jingles, one sound"
         case .shaker: "soft shaker, one sound"
         case .analogBass: "punchy and bouncy, the usual bass, E1 to E3"
         case .subBass: "round and deep, a rumble in the chest, C1 to C3"
         case .acidBass: "squelchy and rubbery, C1 to C3"
+        case .bassGuitar: "a real electric bass played with the fingers, the bass of a rock or funk band, E1 to G3"
         case .polySynth: "warm chords, from disco to the eighties"
         case .warmPad: "slow and soft like a cloud, for long chords"
-        case .strings: "violins and the rest of a film orchestra, for long chords and lines"
+        case .strings: "violins from a synthesizer, soft and wide, for long chords and lines"
+        case .stringOrchestra: "a real string orchestra, violins to double basses, E1 to C7, for film music, long chords and lines"
+        case .choir: "people singing “aah”, angels or a church, E2 to C6, for long chords"
         case .brass: "trumpets and horns, for bright stabs"
         case .superSaw: "huge, wide and bright, for big chords at a festival"
         case .organ: "drawbar organ, from church to soul; add rotary for a Leslie"
+        case .piano: "a real grand piano, the one to take when somebody just says piano"
         case .housePiano: "bright, hard piano for happy off-beat stabs"
         case .electricPiano: "mellow, Rhodes-like, the piano for a café or late at night"
+        case .acousticGuitar: "a real steel-string guitar, E2 to E6, by the campfire, picked or strummed; start the strings of a strum 0.02 to 0.04 beats apart"
+        case .electricGuitar: "a real electric guitar with a clean sound, E2 to E6, for pop, soul and indie"
+        case .rockGuitar: "a real electric guitar with distortion, heavy and rough, E2 to E6; roots and fifths sound best, full chords get muddy"
         case .glassPluck: "short and sparkling, twinkles and water drops, for arpeggios"
         case .marimba: "short and woody, playful and tropical"
         case .bell: "long, clear ring, a music box when it plays high"
+        case .violin: "one real violin, sad and close, or a fiddle, G3 to A6"
+        case .trumpet: "one real trumpet, from jazz to fanfares, E3 to D6"
+        case .saxophone: "one real alto saxophone, smooth and late at night, C#3 to G#5"
+        case .flute: "one real flute, light and airy, B3 to C7"
         case .softLead: "one voice that glides, like singing, whistling or a flute"
         case .brightLead: "one voice that glides, with an edge, like a laser or an old video game"
         case .vocals: "a recorded voice"
@@ -60,10 +81,18 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    public var isKit: Bool { self == .discoKit || self == .eightOhEightKit }
+    public var isKit: Bool { self == .discoKit || self == .eightOhEightKit || self == .acousticKit }
 
     /// Has a single sound, so pitch means nothing to it.
     public var isPercussion: Bool { self == .tambourine || self == .shaker }
+
+    /// Real people played it, note by note, and Helium puts the notes together. It makes all of the others itself.
+    public var isRecorded: Bool {
+        switch self {
+        case .acousticKit, .bassGuitar, .piano, .acousticGuitar, .electricGuitar, .rockGuitar, .stringOrchestra, .choir, .violin, .trumpet, .saxophone, .flute: true
+        default: false
+        }
+    }
 
     /// Plays notes that are higher and lower.
     public var hasPitch: Bool { !isKit && !isPercussion && playsNotes }
@@ -74,13 +103,13 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     /// The rings it likes best.
     public var lanes: [Lane] {
         switch self {
-        case .discoKit, .eightOhEightKit: [.drums]
+        case .discoKit, .eightOhEightKit, .acousticKit: [.drums]
         case .tambourine, .shaker: [.tambourine]
-        case .analogBass, .subBass, .acidBass: [.bass]
-        case .polySynth, .warmPad, .strings, .brass, .superSaw, .organ: [.chords, .piano, .arpeggiator]
-        case .housePiano, .electricPiano: [.piano, .chords, .arpeggiator]
+        case .analogBass, .subBass, .acidBass, .bassGuitar: [.bass]
+        case .polySynth, .warmPad, .strings, .stringOrchestra, .choir, .brass, .superSaw, .organ: [.chords, .piano, .arpeggiator]
+        case .piano, .housePiano, .electricPiano, .acousticGuitar, .electricGuitar, .rockGuitar: [.piano, .chords, .arpeggiator]
         case .glassPluck, .marimba, .bell: [.arpeggiator, .piano, .chords]
-        case .softLead, .brightLead: [.lead, .arpeggiator]
+        case .violin, .trumpet, .saxophone, .flute, .softLead, .brightLead: [.lead, .arpeggiator]
         case .vocals: [.vocals, .lead, .arpeggiator, .piano]
         case .audio: [.vocals, .arpeggiator, .piano, .chords]
         }
@@ -90,10 +119,16 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     var effects: [Effect: Double] {
         switch self {
         case .discoKit, .eightOhEightKit: [.reverb: 0.05]
+        case .acousticKit: [.reverb: 0.1]
         case .tambourine, .shaker: [.reverb: 0.12]
         case .analogBass, .subBass, .acidBass: [.pump: 0.6]
+        case .bassGuitar: [.pump: 0.3]
         case .polySynth, .organ: [.pump: 0.6, .reverb: 0.22]
         case .warmPad, .strings: [.pump: 0.6, .reverb: 0.4]
+        // Whoever plays these is in a room with the others, and doesn't duck under the kick like a synthesizer.
+        case .stringOrchestra, .choir: [.pump: 0.2, .reverb: 0.42]
+        case .piano, .acousticGuitar, .electricGuitar, .rockGuitar: [.pump: 0.2, .reverb: 0.2]
+        case .violin, .trumpet, .saxophone, .flute: [.pump: 0.2, .reverb: 0.36, .echo: 0.06]
         case .brass, .superSaw: [.pump: 0.6, .reverb: 0.26]
         case .housePiano, .electricPiano: [.pump: 0.6, .reverb: 0.16]
         case .glassPluck: [.pump: 0.6, .reverb: 0.28, .echo: 0.34]

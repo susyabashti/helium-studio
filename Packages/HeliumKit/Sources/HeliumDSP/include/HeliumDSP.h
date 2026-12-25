@@ -20,6 +20,7 @@ extern "C" {
 typedef enum {
     HeliumVoiceKit, HeliumVoiceTambourine, HeliumVoiceShaker, HeliumVoiceBass, HeliumVoiceSynth,
     HeliumVoiceOrgan, HeliumVoicePiano, HeliumVoiceBell, HeliumVoiceLead,
+    HeliumVoiceTones, HeliumVoiceToneKit,      // these two play what somebody recorded, see HeliumTone
 } HeliumVoice;
 
 // The order matches `Drum` in HeliumSong.
@@ -57,6 +58,17 @@ typedef struct {
     float ratio, depth, ring;                  // bells: the pitch and strength of what bends them, and how long they sound at least
 } HeliumPatch;
 
+// One note of an instrument, or one of its drums, as somebody recorded it at HELIUM_TONE_RATE.
+#define HELIUM_TONE_RATE 48000
+
+typedef struct {
+    const float *left, *right;                 // the same twice if there is only one side
+    int32_t frames;
+    float pitch;                               // the MIDI note number that was played, with cents
+    int32_t top;                               // the highest note that it is good for. In a kit, the HeliumDrum that it is
+    int32_t loopStart, loopEnd;                // a note that is held goes round between these. Both are 0 if it dies away by itself
+} HeliumTone;
+
 // A recording that is ready to play, at the speed the song has.
 typedef struct HeliumSound HeliumSound;
 
@@ -71,6 +83,8 @@ typedef void (*HeliumInsertRelease)(void *context);
 typedef struct {
     int32_t lane;
     HeliumPatch patch;
+    const HeliumTone *tones;                   // lowest first, or null. They have to stay for as long as the engine does
+    int32_t toneCount;
     float brightness;                          // -1 to 1
     float level;                               // 1 is as it was made
     float pan;                                 // -1 left to 1 right

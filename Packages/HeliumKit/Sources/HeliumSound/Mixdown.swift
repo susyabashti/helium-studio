@@ -23,7 +23,7 @@ public enum Mixdown {
         await booth.prepare(arrangement)
         for plugIn in Set(arrangement.parts.flatMap(\.track.plugIns)) where plugIn.isOn { _ = try? await rack.open(plugIn) }
         try Task.checkCancellation()
-        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:))
+        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: booth.tones(for:))
         for lane in silenced { synth.setLevel(0, of: lane) }
         synth.seek(to: -countIn)
         synth.play()

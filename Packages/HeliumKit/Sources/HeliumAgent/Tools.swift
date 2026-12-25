@@ -82,7 +82,7 @@ public enum Tools {
         ),
         Tool(
             name: "track_update", title: "Change a track’s sound",
-            about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.\n\nWhat can be heard: another instrument is always a big change. With brightness, 0.3 up or down is a clear step for bright sounds and a very large one for drums, and soft ones such as warm pad, organ and analog bass need 0.6. Electric piano, marimba, bell and sub bass hardly answer to it, so play them an octave lower or higher, or take another instrument. A sub bass is hardly there on small speakers, however loud it is, and an analog bass is.",
+            about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.\n\nWhat can be heard: another instrument is always a big change. With brightness, 0.3 up or down is a clear step for bright sounds and a very large one for drums, and soft ones such as warm pad, organ and analog bass need 0.6. Electric piano, marimba, bell, sub bass and bass guitar hardly answer to it, and trumpet and rock guitar only a little, so play them an octave lower or higher, or take another instrument. A sub bass is hardly there on small speakers, however loud it is, and an analog bass is.",
             schema: object([
                 ("track", track),
                 ("instrument", choice(Instrument.played.map(\.name))),
@@ -125,10 +125,10 @@ public enum Tools {
             name: "effect_set", title: "Set an effect",
             about: "Sets how much of an effect a track goes through, in all sections. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".\n\n" + """
                 What can be heard:
-                - lowpass depends on how bright the sound is. The first clear step is 0.3 for drums, which lose their hats, 0.4 for super saw \
-                and bright lead, 0.6 for brass, poly synth, strings and acid bass, 0.7 for organ, house piano, glass pluck and soft lead, and 0.8 for \
+                - lowpass depends on how bright the sound is. The first clear step is 0.3 for drums, which lose their hats, 0.4 for super saw, \
+                bright lead and acoustic guitar, 0.6 for brass, poly synth, strings, acid bass and everything that real people play, 0.7 for organ, house piano, glass pluck and soft lead, and 0.8 for \
                 warm pad and analog bass. Below that, nothing seems to happen. Under water, or behind a wall, is 0.8 and more on everything. \
-                Electric piano, marimba, bell and sub bass are dark already and only get quieter.
+                Electric piano, marimba, bell, sub bass and bass guitar are dark already and only get quieter.
                 - reverb: every instrument comes with some, up to 0.4. 0.6 is a clearly larger room, and 1 is far away once the track is \
                 turned down as well.
                 - chorus makes a sound wide from 0.6 on.

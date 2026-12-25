@@ -56,7 +56,7 @@ public final class SoundEngine {
     }
 
     private func apply() {
-        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:))
+        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: booth.tones(for:))
         booth.tidy()
     }
 

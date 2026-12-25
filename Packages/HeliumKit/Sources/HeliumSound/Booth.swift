@@ -1,7 +1,8 @@
 import AVFAudio
 import HeliumSong
 
-/// Makes the sound of recorded voices and sound files, away from the main thread, and keeps what the song needs.
+/// Makes the sound of recorded voices and sound files and unpacks recorded instruments, away from the main thread, and keeps what the
+/// song needs.
 @MainActor
 final class Booth {
     /// Something that has to be made before anybody can hear it.
@@ -28,6 +29,7 @@ final class Booth {
     /// The one that was used last is at the end.
     private var ready: [(order: Order, sound: Sound)] = []
     private var making: [Order: Task<Void, Never>] = [:]
+    private var unpacking: [Instrument: Task<Void, Never>] = [:]
     /// What was asked for since the booth was tidied up.
     private var wanted: Set<Order> = []
 
@@ -68,11 +70,25 @@ final class Booth {
         return ready.last { $0.order.isCloseTo(order) }?.sound
     }
 
+    /// What people recorded of an instrument, or nil as long as it isn't unpacked.
+    func tones(for instrument: Instrument) -> Tones? {
+        if let tones = Tones.ready(instrument) { return tones }
+        if unpacking[instrument] == nil {
+            unpacking[instrument] = Task {
+                if await Task.detached(priority: .userInitiated, operation: { Tones.read(instrument) }).value != nil { onReady() }
+            }
+        }
+        return nil
+    }
+
     /// Returns once everything in an arrangement can be heard without a gap.
     func prepare(_ arrangement: Arrangement) async {
         let pieces = arrangement.parts.flatMap(arrangement.pieces(of:)), orders = pieces.compactMap { $0.recipe.map(Order.voice) ?? $0.cut.map(Order.cut) }
         for order in orders { _ = sound(for: order) }
+        let recorded = Set(arrangement.parts.map(\.track.instrument).filter(\.isRecorded))
+        for instrument in recorded { _ = tones(for: instrument) }
         for order in orders { await making[order]?.value }
+        for instrument in recorded { await unpacking[instrument]?.value }
     }
 
     /// The song has asked for all it needs, and that stays, however much it is. Of the rest only the last few are kept, for

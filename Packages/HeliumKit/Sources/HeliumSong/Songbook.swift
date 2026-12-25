@@ -46,8 +46,8 @@ public struct Songbook: Sendable {
     }
 
     private struct File: Codable {
-        /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins, and 3 has
-        /// sections, sound files or more than eight tracks.
+        /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins, 3 has
+        /// sections, sound files or more than eight tracks, and 4 has instruments that people recorded.
         var format = 1
         var session: Session
 
@@ -56,12 +56,13 @@ public struct Songbook: Sendable {
             if !self.session.takes.isEmpty { format = 2 }
             for change in session.steps.lazy.flatMap(\.changes) {
                 switch change {
-                case .within, .addSection, .renameSection, .removeSection, .order, .clip, .rest: format = 3
+                case .within, .addSection, .renameSection, .removeSection, .order, .clip, .rest: format = max(format, 3)
                 case .plugIns: format = max(format, 2)
                 default: break
                 }
-                if case .add(_, let track) = change, track.clip != nil { format = 3 }
-                if let lane = change.lane, lane != lane.family { format = 3 }
+                if case .add(_, let track) = change, track.clip != nil { format = max(format, 3) }
+                if let lane = change.lane, lane != lane.family { format = max(format, 3) }
+                if change.instrument?.isRecorded == true { format = 4 }
             }
         }
     }

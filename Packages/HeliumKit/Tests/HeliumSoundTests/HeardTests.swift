@@ -52,6 +52,8 @@ struct HeardTests {
     @Test(arguments: [
         (Instrument.discoKit, 0.3), (.eightOhEightKit, 0.3), (.superSaw, 0.4), (.brightLead, 0.4), (.brass, 0.6), (.polySynth, 0.6), (.strings, 0.6), (.acidBass, 0.6),
         (.organ, 0.7), (.housePiano, 0.7), (.glassPluck, 0.7), (.softLead, 0.7), (.warmPad, 0.8), (.analogBass, 0.8),
+        (.acousticKit, 0.3), (.acousticGuitar, 0.4), (.electricGuitar, 0.6), (.rockGuitar, 0.6), (.piano, 0.6), (.stringOrchestra, 0.6), (.choir, 0.6), (.violin, 0.6),
+        (.trumpet, 0.6), (.saxophone, 0.6), (.flute, 0.6),
     ]) func aLowpassIsHeardFrom(instrument: Instrument, amount: Double) {
         let untouched = brightness(sound(instrument)), change = brightness(sound(instrument, [.lowpass: amount])) - untouched
         #expect(change < -Self.heard)
@@ -59,7 +61,7 @@ struct HeardTests {
         #expect(less > change / 2)
     }
 
-    @Test(arguments: [Instrument.electricPiano, .marimba, .bell, .subBass]) func someAreDarkAlready(instrument: Instrument) {
+    @Test(arguments: [Instrument.electricPiano, .marimba, .bell, .subBass, .bassGuitar]) func someAreDarkAlready(instrument: Instrument) {
         #expect(abs(brightness(sound(instrument, [.lowpass: 0.6])) - brightness(sound(instrument))) < Self.heard)
         #expect(abs(brightness(sound(instrument, brightness: 0.3)) - brightness(sound(instrument))) < Self.heard)
     }
