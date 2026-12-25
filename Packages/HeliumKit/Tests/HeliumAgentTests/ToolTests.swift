@@ -109,12 +109,19 @@ struct ToolTests {
             return (answer.text, Int(sound[44]) + Int(sound[45]) << 8, (sound.count - 44) / 2)
         }
         let start = try listen("{}")
-        #expect(start.text.hasPrefix("“My tune” is 300 seconds long, at 132 BPM") && start.text.contains("E minor") && start.text.contains("Seconds 0 to 240 come") && start.text.contains("/Audio/a.wav"))
+        #expect(start.text.hasPrefix("“My tune” is 300 seconds long, at 132 BPM") && start.text.contains("E minor") && start.text.contains("Seconds 0 to 240 come") && start.text.contains("audio_add with file set to recording"))
         #expect(start.first == 0 && start.count == 2400)
         #expect(succeed("session_get", "{}").contains("Earlier they gave you a recording: “My tune”"))
         let rest = try listen(#"{"from":240}"#), part = try listen(#"{"from":12.5,"to":14}"#), all = try listen(#"{"to":999}"#)
         #expect((rest.first, rest.count, part.first, part.count, all.count) == (2400, 600, 125, 15, 3000) && all.text.contains("The sound comes with this answer."))
         refuse("reference_get", #"{"from":300}"#, "only 300 seconds")
+        // An agent that gets it along with the message has no use for the tool.
+        desk.reference?.isNew = true
+        desk.reference?.isAlong = true
+        #expect(succeed("session_get", "{}").contains("Listen to it before you do anything else."))
+        let given = try #require(Tools.handOver(desk))
+        #expect(given.sound.samples.count == 2400 && given.words.hasPrefix("“My tune” is 300 seconds long") && given.words.contains("Its first 240 seconds come next.") && given.words.contains("Making music from it:"))
+        #expect(succeed("session_get", "{}").contains("It came with their message."))
         refuse("reference_get", #"{"from":20,"to":10}"#, "less than")
         #expect(desk.session.steps.isEmpty)
     }

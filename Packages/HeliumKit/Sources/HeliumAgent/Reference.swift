@@ -6,7 +6,7 @@ import HeliumSong
 public struct Reference: Sendable {
     /// What Helium has found out about it.
     public var file: Audio
-    /// Where it is, for a track that plays it as it is.
+    /// Where it is, in its full quality.
     public var place: URL
     /// What an agent gets to hear.
     public var recording: Recording
@@ -51,7 +51,8 @@ extension Tools {
         guard let reference = desk.reference else { return nil }
         desk.reference?.isNew = false
         let part = reference.recording.part(from: 0, to: longestPart), isAll = part.seconds > reference.recording.seconds - 0.01
-        return (about(reference, sent: isAll ? "The sound comes next." : "Its first \(longestPart.plain) seconds come next. You can't hear the rest, so tell them where you stopped."), part)
+        let sent = isAll ? "The sound comes next." : "Its first \(longestPart.plain) seconds come next. You can't hear the rest, so tell them where you stopped."
+        return (about(reference, sent: sent + " Work it out by ear: there is no file to open and no command to run."), part)
     }
 
     private static func about(_ reference: Reference, sent: String) -> String {
@@ -60,7 +61,7 @@ extension Tools {
         \(sent)
 
         \(remaking)
-        If they only want the recording itself in the song, call audio_add with the file \(reference.place.path)
+        If they only want the recording itself in the song, call audio_add with file set to recording.
         """
     }
 
@@ -71,7 +72,7 @@ extension Tools {
         a guess, so trust your ears.
         - If Helium names a speed and where a bar begins, it has measured them. Keep to that, or to twice or half the speed if it \
         counts better. Never bend the speed to make the recording fit: 16 beats are a section, and a longer recording takes more \
-        sections, in the same order.
+        sections, in the same order. Leave out less than a bar that is left over at the end.
         - Put every note on a beat or a simple part of one, such as 0.5 or 0.25, even if it wasn't played that way. If many don't \
         fit there, the speed is wrong.
         - People want to know it again. Unless they ask for something else, keep its melody, chords, key and shape, and change the \
