@@ -67,6 +67,16 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 `vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
 
+## Playing for people who never learned music
+
+Most people know what they want when they hear it, but not what it is called. An agent knows the words, but it can't hear what it does. So the texts that every agent gets, without anything to install, close both gaps:
+
+- [PlainWords.swift](../Packages/HeliumKit/Sources/HeliumAgent/PlainWords.swift) says how to work with somebody who asks for a mood, a place or a band: play something first, make changes big enough to notice, keep what they liked when it isn't right yet, and write captions in everyday words.
+- `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drums hit harder when the other tracks are turned down, not when drums are turned up. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
+- `track_add` describes each instrument with words that people use for it, such as "a music box" for a high bell.
+
+After a guess at a mood, an agent may ask one short question, such as "Calmer, or more to dance to?" The agent that Helium starts has its last line shown for that, even though a change is usually told by its caption alone.
+
 ## Sound files
 
 Helium has no search of its own. An agent looks for a voice or a sound wherever it can, and hands the link to the file to `audio_add`. That can also be a file on your Mac. Only links that begin with https work. With a link to a web page nothing is added, but the answer lists the sound files that the page links to, because many agents get to read a page without seeing where its links lead. A file can be 250 MB large and ten minutes long.

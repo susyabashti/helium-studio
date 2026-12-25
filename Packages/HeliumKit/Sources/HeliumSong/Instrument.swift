@@ -32,29 +32,29 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     /// Everything that plays notes.
     public static let played = allCases.filter(\.playsNotes)
 
-    /// What it is good for, for an agent that has to choose one.
+    /// What it is good for, for an agent that has to choose one. With the words that people use who don't know its name.
     public var about: String {
         switch self {
-        case .discoKit: "tight house and disco drums"
-        case .eightOhEightKit: "long, deep kick and thin hats, for hip-hop and trap"
+        case .discoKit: "tight house and disco drums, the usual beat to dance to"
+        case .eightOhEightKit: "long, deep kick and thin hats, for hip-hop, trap and anything slow and heavy"
         case .tambourine: "jingles, one sound"
         case .shaker: "soft shaker, one sound"
-        case .analogBass: "punchy, E1 to E3"
-        case .subBass: "round and deep, C1 to C3"
-        case .acidBass: "squelchy, C1 to C3"
-        case .polySynth: "warm disco chords"
-        case .warmPad: "slow and soft, for long chords"
-        case .strings: "string section, for long chords and lines"
-        case .brass: "bright stabs"
-        case .superSaw: "wide and bright, for big chords"
-        case .organ: "drawbar organ; add rotary for a Leslie"
-        case .housePiano: "bright piano for off-beat stabs"
-        case .electricPiano: "mellow, Rhodes-like"
-        case .glassPluck: "short and sparkling, for arpeggios"
-        case .marimba: "short and woody"
-        case .bell: "long, clear ring"
-        case .softLead: "one voice that glides, like singing"
-        case .brightLead: "one voice that glides, with an edge"
+        case .analogBass: "punchy and bouncy, the usual bass, E1 to E3"
+        case .subBass: "round and deep, a rumble in the chest, C1 to C3"
+        case .acidBass: "squelchy and rubbery, C1 to C3"
+        case .polySynth: "warm chords, from disco to the eighties"
+        case .warmPad: "slow and soft like a cloud, for long chords"
+        case .strings: "violins and the rest of a film orchestra, for long chords and lines"
+        case .brass: "trumpets and horns, for bright stabs"
+        case .superSaw: "huge, wide and bright, for big chords at a festival"
+        case .organ: "drawbar organ, from church to soul; add rotary for a Leslie"
+        case .housePiano: "bright, hard piano for happy off-beat stabs"
+        case .electricPiano: "mellow, Rhodes-like, the piano for a café or late at night"
+        case .glassPluck: "short and sparkling, twinkles and water drops, for arpeggios"
+        case .marimba: "short and woody, playful and tropical"
+        case .bell: "long, clear ring, a music box when it plays high"
+        case .softLead: "one voice that glides, like singing, whistling or a flute"
+        case .brightLead: "one voice that glides, with an edge, like a laser or an old video game"
         case .vocals: "a recorded voice"
         case .audio: "a sound file"
         }

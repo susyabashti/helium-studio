@@ -108,6 +108,14 @@ private final class Events: Sendable {
         #expect(heard.first { $0["id"]?.number == 92 }?["error"]?["code"]?.number == -32601)
     }
 
+    @Test func onlyAnAnswerOrAQuestionIsShown() {
+        func line(_ text: String, isComplete: Bool = true, _ hasChanged: Bool) -> String? { Partner.Reply(text: text, isComplete: isComplete).line(besideAChange: hasChanged) }
+        #expect(line("Slow and dreamy now.", true) == nil)
+        #expect(line("Slow and dreamy now.\nCalmer, or more to dance to? \n", true) == "Calmer, or more to dance to?")
+        #expect(line("\nIt sounds like disco.\nMore of it?", false) == "It sounds like disco.")
+        #expect(line("Calmer, or", isComplete: false, false) == nil && line(" \n", false) == nil && line("", true) == nil)
+    }
+
     /// Three models. The thinking depends on the model, and the one called "plain" has none. It refuses the one called "secret".
     private static let models = greeting + """
         levels = {"quick": ["low", "high"], "clever": ["low", "medium", "high", "xhigh"], "plain": [], "secret": ["low"]}

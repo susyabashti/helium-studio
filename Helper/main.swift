@@ -60,10 +60,11 @@ actor Studio {
 
 let studio = Studio()
 let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-let server = Server(info: Implementation(name: "helium-studio", version: version, title: "Helium Studio"), instructions: Tools.instructions)
-
 /// Helium started the agent itself.
 let isPartner = ProcessInfo.processInfo.environment[Tools.partnerVariable] != nil
+let server = Server(
+    info: Implementation(name: "helium-studio", version: version, title: "Helium Studio"), instructions: isPartner ? Tools.instructionsForPartner : Tools.instructions
+)
 
 for tool in isPartner ? Tools.forPartner : Tools.all {
     let schema = try JSONDecoder().decode(Value.self, from: Data(tool.schema.utf8))

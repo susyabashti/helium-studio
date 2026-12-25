@@ -93,6 +93,14 @@ struct ToolTests {
         #expect(desk.session.steps == steps, "A refused call changes nothing", sourceLocation: location)
     }
 
+    /// Codex may go by the first 512 characters of the instructions, and Claude Code cuts off every text after 4,096.
+    @Test func everyTextArrivesWhole() {
+        #expect(Tools.instructions.count <= 4096 && Tools.instructions.contains(Tools.plainWords))
+        #expect(Tools.instructions.prefix(512).contains("everyday words"))
+        #expect(!Tools.instructionsForPartner.contains(Tools.plainWords))                       // its briefing has them
+        for tool in Tools.all { #expect(tool.about.count <= 4096, "\(tool.name)") }
+    }
+
     @Test func theViewIsNotPartOfTheSong() {
         _ = succeed("track_add", #"{"name":"Bass","instrument":"analog bass","notes":[{"pitches":["D2"],"beats":[0]}]}"#)
         #expect(succeed("stage_set", #"{"view":"studio","track":"bass"}"#) == "They see the studio now, with Bass open.")

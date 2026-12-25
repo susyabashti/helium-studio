@@ -2,42 +2,48 @@ import HeliumSong
 
 /// Every tool, and the few things to know before using them.
 public enum Tools {
-    public static let instructions = """
+    /// For agents that people start themselves. Codex may go by the first 512 characters alone, and Claude Code cuts off what comes
+    /// after 4,096.
+    public static let instructions = instructions(plainWords)
+    /// For the one that Helium starts. Its briefing has the rest.
+    public static let instructionsForPartner = instructions()
+
+    private static func instructions(_ more: String...) -> String {
+        ([basics] + more + [craft]).joined(separator: "\n\n")
+    }
+
+    private static let basics = """
         Helium Studio is a music studio that is open on this person's Mac. They hear and see every change as you make it, so \
-        this is a live performance: act first, talk little, and make one musical move at a time.
+        this is a live performance: act first, talk little, and make one musical move at a time. Call session_get once before your \
+        first change. Say what you did in everyday words, because most people here never learned music.
 
-        A song starts as one loop of 4 bars with 4 beats each. Time is counted in beats from 0 up to 16, so bar 1 starts at 0, bar 2 \
-        at 4, bar 3 at 8 and bar 4 at 12. Nothing depends on the tempo. A change starts on the next bar, so it never breaks the beat.
+        Time is counted in beats from 0 up to 16. That is one loop of 4 bars, so bar 1 starts at 0, bar 2 at 4, bar 3 at 8 and bar 4 at \
+        12, at any speed. A change starts on the next bar, so it never breaks the beat. Every answer tells you what changed, so there \
+        is no need to read the session again unless the person changed something. Independent changes can be made in parallel.
 
-        A loop can become a whole song with sections, such as verses and choruses, played in an order. Each section is a loop of 4 \
-        bars, counted from 0 to 16 again, with its own notes and chords. Tracks sound the same everywhere: instrument, mix and \
-        effects are for the whole song. Either one section goes round and round, or the song plays from start to end. Tools that \
-        write notes work on the section that plays. In a song with several sections, name the one you mean, because the song moves on \
-        while you work.
+        A loop can become a song with sections, such as verses and choruses. Each is a loop of its own, with its own notes and chords. \
+        Instruments, mix and effects are for the whole song. Tools that write notes work on the section that plays, so name the one you \
+        mean, because the song moves on while you work.
+        """
 
-        Call session_get once before your first change. After that every answer tells you what changed, so there is no need to \
-        read the session again unless the person changed something themselves. Independent changes can be made in parallel.
-
+    private static let craft = """
         What makes it sound good:
         - Give each track its own space: bass between D1 and D3, chords between C3 and C5, sparkle and melodies above that.
         - Follow the chords. Start a phrase on a chord tone, and lead from one chord to the next.
         - Leave gaps. Off-beats and rests make people move more than more notes do.
         - Vary velocity: strong beats near 1, ghost notes near 0.4.
         - Change one thing when asked for one thing, and keep what already works.
-        - Make a song out of a good loop: copy it with section_add, then let the sections differ. Fewer tracks in the intro and the \
-        verse, everything and something new in the chorus, a break before the last one. Most sections go round twice.
+        - For a whole song, copy a good loop with section_add and let the sections differ: less in the intro and the verse, everything \
+        and something new in the chorus, a break before the last one.
 
-        When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. Helium \
-        counts them in, and what they hum plays the moment they stop. When they want their own voice in the song, with words, call \
-        vocals_record instead. vocals_set then turns it into other voices.
+        When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. When they \
+        want their own voice in the song, with words, call vocals_record instead. vocals_set then turns it into other voices.
 
-        When they want a voice or a sound that nobody here can make, find a sound file and add it with audio_add: a file on this Mac \
-        if they name one, or else one from the web. Search for one that everybody may use, such as public domain or Creative Commons, \
-        in the tempo and the key of the song if you can, and take the https link to the file itself. If you only find the page it is \
-        on, call audio_add with that, and it answers with the links to the sound files there. Put who made it and the license into \
-        credit. You can't hear it, so read what audio_add says about it.
+        When they want a voice or a sound that nobody here can make, add a sound file with audio_add: a file on this Mac if they name \
+        one, or else one from the web that everybody may use, such as public domain or Creative Commons, in the tempo and the key of \
+        the song if you can. Put who made it and the license into credit. You can't hear it, so read what audio_add says about it.
 
-        Give each change a caption of two to six words. It appears under the picture, for example "Bass walks between the chords".
+        Give each change a caption of two to six words. It appears under the picture.
         """
 
     public static let all: [Tool] = [
@@ -76,7 +82,7 @@ public enum Tools {
         ),
         Tool(
             name: "track_update", title: "Change a track’s sound",
-            about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.",
+            about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.\n\nWhat can be heard: another instrument is always a big change. With brightness, 0.3 up or down is a clear step for bright sounds and a very large one for drums, and soft ones such as warm pad, organ and analog bass need 0.6. Electric piano, marimba, bell and sub bass hardly answer to it, so play them an octave lower or higher, or take another instrument. A sub bass is hardly there on small speakers, however loud it is, and an analog bass is.",
             schema: object([
                 ("track", track),
                 ("instrument", choice(Instrument.played.map(\.name))),
@@ -117,17 +123,28 @@ public enum Tools {
         ),
         Tool(
             name: "effect_set", title: "Set an effect",
-            about: "Sets how much of an effect a track goes through, in all sections. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".",
+            about: "Sets how much of an effect a track goes through, in all sections. 0 takes it off.\n\nEffects: " + Effect.allCases.map { "\($0.rawValue) (\($0.about))" }.joined(separator: "; ") + ".\n\n" + """
+                What can be heard:
+                - lowpass depends on how bright the sound is. The first clear step is 0.3 for drums, which lose their hats, 0.4 for super saw \
+                and bright lead, 0.6 for brass, poly synth, strings and acid bass, 0.7 for organ, house piano, glass pluck and soft lead, and 0.8 for \
+                warm pad and analog bass. Below that, nothing seems to happen. Under water, or behind a wall, is 0.8 and more on everything. \
+                Electric piano, marimba, bell and sub bass are dark already and only get quieter.
+                - reverb: every instrument comes with some, up to 0.4. 0.6 is a clearly larger room, and 1 is far away once the track is \
+                turned down as well.
+                - chorus makes a sound wide from 0.6 on.
+                - drive makes chords and melodies thicker and rougher from 0.3 on. It flattens drums and basses, so it takes away their \
+                punch. For drums that hit harder, turn the other tracks down with mix_set.
+                """,
             schema: object([
                 ("track", track),
                 ("effect", choice(Effect.allCases.map(\.rawValue))),
-                ("amount", #"{"type":"number","description":"0 to 1. Around 0.3 is subtle and 0.7 is plenty."}"#),
+                ("amount", #"{"type":"number","description":"0 to 1. What can be heard is different for each effect."}"#),
                 ("caption", caption),
             ], required: ["track", "effect", "amount"])
         ),
         Tool(
             name: "mix_set", title: "Set the mix",
-            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.",
+            about: "Sets a track's volume, its place between left and right, and whether it is heard, in all sections.\n\nThe song as a whole is kept from getting too loud, so in a full song, turning a track up mostly squeezes everything else. To bring something out, or to make the drums hit harder, turn all the others down by 3 to 6 instead, the bass too.",
             schema: object([
                 ("track", track),
                 ("level", level),
