@@ -478,9 +478,13 @@ public enum Phrases {
 
     private static func nicknames(_ lane: Lane, _ instrument: Instrument) -> [String] {
         let kind = switch instrument {
-        case .discoKit, .eightOhEightKit: ["drums", "beat", "kit", "percussion"]
-        case .analogBass, .subBass, .acidBass: ["bass"]
-        case .housePiano, .electricPiano: ["piano", "keys"]
+        case .discoKit, .eightOhEightKit, .acousticKit: ["drums", "beat", "kit", "percussion"]
+        case .analogBass, .subBass, .acidBass, .bassGuitar: ["bass"]
+        case .piano, .housePiano, .electricPiano: ["piano", "keys"]
+        case .acousticGuitar, .electricGuitar, .rockGuitar: ["guitar"]
+        case .stringOrchestra: ["strings", "orchestra"]
+        case .violin: ["fiddle"]
+        case .saxophone: ["sax"]
         case .softLead, .brightLead: ["lead", "melody"]
         case .polySynth, .superSaw: ["synth"]
         case .warmPad: ["pad"]

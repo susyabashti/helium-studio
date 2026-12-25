@@ -450,9 +450,7 @@ final class Conversation {
         lastStep = steps.last?.id ?? 0
         do {
             let reply = try await starting.value.ask(sentence, song: summary(for: sentence.text))
-            // What changed is in the caption already. An answer to a question is not.
-            let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
-            show(studio.session.steps == steps && reply.isComplete && !text.isEmpty ? text : nil, briefly: true)
+            show(reply.line(besideAChange: studio.session.steps != steps), briefly: true)
         } catch {
             guard partner == starting else { return }
             partner = nil

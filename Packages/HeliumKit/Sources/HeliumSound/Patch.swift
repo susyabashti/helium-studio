@@ -35,6 +35,7 @@ extension HeliumPatch {
         switch instrument {
         case .discoKit: self.init(HeliumVoiceKit)
         case .eightOhEightKit: self.init(HeliumVoiceKit, tone: 1.15, weight: 4.5)
+        case .acousticKit: self.init(HeliumVoiceToneKit, gain: 1)
         case .tambourine: self.init(HeliumVoiceTambourine)
         case .shaker: self.init(HeliumVoiceShaker)
 
@@ -54,6 +55,18 @@ extension HeliumPatch {
         case .glassPluck: self.init(HeliumVoiceBell, attack: 0.002, decay: 0.085, sustain: 0, release: 0.03, sweep: 0.06, ratio: 3.004, depth: 1.9, ring: 0.3)
         case .marimba: self.init(HeliumVoiceBell, gain: 1.4, attack: 0.001, decay: 0.16, sustain: 0, release: 0.05, sweep: 0.018, ratio: 3.93, depth: 1.45, ring: 0.6)
         case .bell: self.init(HeliumVoiceBell, gain: 0.75, attack: 0.001, decay: 0.75, sustain: 0, release: 0.3, sweep: 0.5, ratio: 3.51, depth: 1.4, ring: 2.4)
+
+        // Recorded, so there is only how loud they are and how they start and stop. See Tones.swift.
+        case .bassGuitar: self.init(HeliumVoiceTones, gain: 1.25, attack: 0.001, release: 0.06)
+        case .piano: self.init(HeliumVoiceTones, gain: 0.84, attack: 0.001, release: 0.12)
+        case .acousticGuitar, .electricGuitar: self.init(HeliumVoiceTones, gain: 0.72, attack: 0.001, release: 0.14)
+        case .rockGuitar: self.init(HeliumVoiceTones, gain: 0.39, attack: 0.001, release: 0.07)
+        case .stringOrchestra: self.init(HeliumVoiceTones, gain: 0.52, attack: 0.06, release: 0.3)
+        case .choir: self.init(HeliumVoiceTones, gain: 0.57, attack: 0.05, release: 0.35)
+        case .violin: self.init(HeliumVoiceTones, gain: 0.45, attack: 0.03, release: 0.12)
+        case .trumpet: self.init(HeliumVoiceTones, gain: 0.69, attack: 0.012, release: 0.09)
+        case .saxophone: self.init(HeliumVoiceTones, gain: 0.61, attack: 0.012, release: 0.09)
+        case .flute: self.init(HeliumVoiceTones, gain: 0.55, attack: 0.012, release: 0.09)
 
         case .softLead: self.init(HeliumVoiceLead, attack: 0.014, release: 0.035, resonance: 1.175)
         case .brightLead: self.init(HeliumVoiceLead, gain: 0.8, attack: 0.008, release: 0.03, tone: 2.4, resonance: 1.3, spread: 2.4)

@@ -69,8 +69,8 @@ final class Synth: @unchecked Sendable {
     // MARK: Control thread
 
     /// `sound` answers with a recorded voice, or nil as long as it isn't ready, and `file` does the same for sound files.
-    /// `insert` finds the plug-ins of a track.
-    func setArrangement(_ arrangement: Arrangement, sound: (Recipe) -> Sound? = { _ in nil }, file: (Cut) -> Sound? = { _ in nil }, insert: (Track) -> Insert? = { _ in nil }) {
+    /// `insert` finds the plug-ins of a track, and `tones` what somebody recorded of an instrument.
+    func setArrangement(_ arrangement: Arrangement, sound: (Recipe) -> Sound? = { _ in nil }, file: (Cut) -> Sound? = { _ in nil }, insert: (Track) -> Insert? = { _ in nil }, tones: (Instrument) -> Tones? = Tones.read) {
         let paces = arrangement.paces.map { HeliumPace(from: $0.from, beatsPerSecond: $0.tempo / 60) }
         var notes: [HeliumNote] = [], parts: [(part: HeliumPart, first: Int)] = [], held: [AnyObject] = []
         // A section that comes back has the same notes again, and they are only handed over once.
@@ -83,8 +83,10 @@ final class Synth: @unchecked Sendable {
                     HeliumNote(beat: $0.beat, length: $0.length, pitch: Float($0.pitch), velocity: Float($0.velocity), drum: Int32($0.drum?.rawValue ?? 0))
                 }
             }
+            let tones = part.track.instrument.isRecorded ? tones(part.track.instrument) : nil
             for piece in arrangement.pieces(of: part) {
                 var next = HeliumPart(part)
+                if let tones { next.tones = UnsafePointer(tones.list.baseAddress); next.toneCount = Int32(tones.list.count) }
                 (next.from, next.to) = (piece.from, piece.to)
                 if let sound = piece.recipe.flatMap(sound) ?? piece.cut.flatMap(file) {
                     (next.sound, next.soundBeats, next.soundPeriod) = (sound.pointer, piece.length, Song.beats)

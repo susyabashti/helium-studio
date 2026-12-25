@@ -16,7 +16,7 @@ let package = Package(
 
         // The instruments and the mixer, in C++. Optimised in debug builds too, so sound never drops out while developing.
         .target(name: "HeliumDSP", cxxSettings: [.unsafeFlags(["-O2"])]),
-        .target(name: "HeliumSound", dependencies: ["HeliumSong", "HeliumDSP"]),
+        .target(name: "HeliumSound", dependencies: ["HeliumSong", "HeliumDSP"], resources: [.copy("Tones")]),
 
         // The 3D stage. `HeliumStageTypes` holds the structs that Swift and the shaders share.
         .target(name: "HeliumStageTypes"),

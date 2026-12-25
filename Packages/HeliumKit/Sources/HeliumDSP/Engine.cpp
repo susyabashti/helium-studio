@@ -81,7 +81,7 @@ struct HeliumEngine {
         beat -= most * tempo / rate;
     }
     void hush() {
-        bursts.clear(); kicks.clear(); skins.clear(); pads.clear(); organ.clear(); bass.clear(); piano.clear(); bells.clear();
+        bursts.clear(); kicks.clear(); skins.clear(); pads.clear(); organ.clear(); bass.clear(); piano.clear(); bells.clear(); tones.clear();
         for (auto &v : leads) v.clear();
         for (auto &t : tapes) t.clear();
         for (auto &s : strip) s.clear();
@@ -93,13 +93,14 @@ struct HeliumEngine {
     }
     void skin(int at, double hz, double second, double drop, double length, float v, int lane) { auto &s = skins.take(); s.lane = lane; s.start(at, hz, second, drop, length, v, rate); }
 
+    // A kick that can be heard pushes the other tracks aside.
+    void push(int at, int lane, int ahead) { if (level[size_t(lane)].target > 0 && strip[size_t(lane)].left.target + strip[size_t(lane)].right.target > 0) { duckAt = at + ahead; duckHold = int(.055 * rate); } }
+
     void drum(const HeliumPatch &p, const HeliumNote &n, int at, int lane, int ahead) {
         const float v = n.velocity * p.gain; const double thin = double(p.tone);
         switch (n.drum) {
             case HeliumDrumKick:
-                { auto &k = kicks.take(); k.lane = lane; k.start(at, double(p.weight)); } burst(at, .014, Burst::High, 2600, 1.047, .22f, lane);
-                if (level[size_t(lane)].target > 0 && strip[size_t(lane)].left.target + strip[size_t(lane)].right.target > 0) { duckAt = at + ahead; duckHold = int(.055 * rate); }
-                break;
+                { auto &k = kicks.take(); k.lane = lane; k.start(at, double(p.weight), double(n.velocity)); } burst(at, .014, Burst::High, 2600, 1.047, .22f * std::min(n.velocity / .8f, 1.0f), lane); push(at, lane, ahead); break;
             case HeliumDrumClap:
                 burst(at, .016, Burst::Band, 1450, 1.1, .30f * v * 1.5f, lane, .30f, -.12f); burst(at + int(.011 * rate), .016, Burst::Band, 1450, 1.1, .26f * v * 1.5f, lane, .30f, .14f);
                 burst(at + int(.022 * rate), .19, Burst::Band, 1450, 1.1, .40f * v * 1.5f, lane, .30f); break;
@@ -125,6 +126,17 @@ struct HeliumEngine {
             case HeliumVoicePiano: take(piano).start(at, waves, pitch, seconds, v, p, rate); burst(at, .018, Burst::Band, 1900, .8, .035f * v, lane); break;
             case HeliumVoiceBell: take(bells).start(at, pitch, seconds, v, p, rate); break;
             case HeliumVoiceLead: leads[size_t(lane)].start(at, pitch, seconds, v, p); break;
+            case HeliumVoiceTones: {
+                const auto *end = part.tones + part.toneCount, *tone = std::find_if(part.tones, end, [&](const HeliumTone &t) { return pitch <= t.top; });
+                if (tone != end) take(tones).start(at, *tone, pitch - double(tone->pitch), seconds, v, p, rate);
+                break;
+            }
+            case HeliumVoiceToneKit: {
+                const auto *end = part.tones + part.toneCount, *tone = std::find_if(part.tones, end, [&](const HeliumTone &t) { return n.drum == t.top; });
+                if (tone != end) take(tones).start(at, *tone, 0, double(tone->frames) / HELIUM_TONE_RATE, v, p, rate);
+                if (n.drum == HeliumDrumKick) push(at, lane, ahead);
+                break;
+            }
             default: break;
         }
     }
@@ -178,6 +190,7 @@ struct HeliumEngine {
         for (int k = 0; k < HELIUM_LANE_COUNT; ++k) if (leads[size_t(k)].awake()) both(k, [&](float *m) { leads[size_t(k)].render(m, frames); });
         pads.each([&](SynthPad &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
         piano.each([&](PianoKey &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames, rate); });
+        tones.each([&](ToneNote &v) { wake(v.lane); v.render(l[size_t(v.lane)].data(), r[size_t(v.lane)].data(), frames); });
         bursts.each([&](Burst &b) {
             wake(b.lane); mono.fill(0); b.render(mono.data(), frames, noise); const auto lane = size_t(b.lane); const float send = b.send * level[lane].value * strip[lane].left.value; const size_t from = lateAt + size_t(behind[lane]);
             for (size_t i = 0; i < size_t(frames); ++i) { l[lane][i] += mono[i] * b.pan.left; r[lane][i] += mono[i] * b.pan.right; late[(from + i) % kLate] += mono[i] * send; }
@@ -267,7 +280,7 @@ struct HeliumEngine {
     static constexpr size_t kLate = 1 << 16; std::array<float, kLate> late{}; size_t lateAt = 0; std::array<int, HELIUM_LANE_COUNT> behind{};
     std::array<Glide, HELIUM_LANE_COUNT> level; Glide volume, duck, away; Filter farL, farR; float duckDown = 0, duckUp = 0; int duckAt = 0, duckHold = 0;
     Random noise{0x9E3779B9u};
-    Pool<Burst, 96> bursts; Pool<Kick, 8> kicks; Pool<Skin, 24> skins; Pool<SynthPad, 64> pads; Pool<OrganKey, 40> organ; Pool<BassNote, 16> bass; Pool<PianoKey, 56> piano; Pool<Bell, 48> bells;
+    Pool<Burst, 96> bursts; Pool<Kick, 8> kicks; Pool<Skin, 24> skins; Pool<SynthPad, 64> pads; Pool<OrganKey, 40> organ; Pool<BassNote, 16> bass; Pool<PianoKey, 56> piano; Pool<Bell, 48> bells; Pool<ToneNote, 96> tones;
     std::array<Lead, HELIUM_LANE_COUNT> leads; std::array<Strip, HELIUM_LANE_COUNT> strip; Echo echo; Room room; Biquad airL, airR; Limiter limiter;
 };
 

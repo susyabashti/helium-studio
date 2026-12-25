@@ -21,7 +21,7 @@ Open `HeliumStudio.xcodeproj` and press Run.
 
 ## Play it with your voice
 
-Hold Space and say what you want, such as "a late-night house loop with a warm bass". The first time, macOS asks whether Helium may use the microphone, and Helium asks which agent should play. It can start these, which you install and sign in to yourself:
+Hold Space and say what you want, such as "a late-night house loop with a warm bass". You don't need to know music: "something sad, like driving alone in the rain" and "not like that, it should hit harder" work too. The first time, macOS asks whether Helium may use the microphone, and Helium asks which agent should play. It can start these, which you install and sign in to yourself:
 
 | Agent | What it needs |
 | --- | --- |

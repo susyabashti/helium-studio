@@ -100,6 +100,16 @@ public enum Change: Hashable, Codable, Sendable {
         }
     }
 
+    /// The instrument that a track gets with it.
+    var instrument: Instrument? {
+        switch self {
+        case .add(_, let track): track.instrument
+        case .instrument(_, let instrument): instrument
+        case .within(_, let change): change.instrument
+        default: nil
+        }
+    }
+
     /// The section it is about. Nil if it is about all of them.
     public var section: SongForm.Section.ID? {
         switch self {

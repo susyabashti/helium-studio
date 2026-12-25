@@ -58,8 +58,9 @@ struct Burst : Voice {
 };
 
 struct Kick : Voice {                            // `weight` 1 is short and tight, and more than that is a long boom
-    double phase = 0, fall = .075, end = .60; int age = 0;
-    void start(int delay, double weight) { wait = delay; fall = .075 * weight; end = .16 + .44 * weight; }
+    double phase = 0, fall = .075, end = .60, gain = 1; int age = 0;
+    // It carries the song, so it is as loud as it gets from the usual velocity on. Only one that is meant to be soft is softer.
+    void start(int delay, double weight, double velocity) { wait = delay; fall = .075 * weight; end = .16 + .44 * weight; gain = std::min(velocity / .8, 1.0); }
     void render(float *out, int frames, double rate) {
         for (int i = 0; i < frames; ++i) {
             if (wait > 0) { --wait; continue; }
@@ -67,7 +68,7 @@ struct Kick : Voice {                            // `weight` 1 is short and tigh
             if (t > end) { active = false; return; }
             const double hz = t < .06 ? 176 * std::pow(56.0 / 176, t / .06) : t < .32 ? 56 * std::pow(43.0 / 56, (t - .06) / .26) : 43;
             const double level = t < .002 ? .84 * t / .002 : t < .07 ? .84 : .84 * std::exp(-(t - .07) / fall);
-            out[i] += float(std::sin(2 * kPi * phase) * level); phase += hz / rate;
+            out[i] += float(std::sin(2 * kPi * phase) * level * gain); phase += hz / rate;
         }
     }
 };
@@ -172,6 +173,32 @@ struct Bell : Voice {                            // two sines, one bending the o
             depth = floor + (depth - floor) * fall;
         }
         if (env.done()) active = false;
+    }
+};
+
+// A note that somebody recorded, a little faster or slower to reach the pitch. Struck softly, it is darker too.
+struct ToneNote : Voice {
+    const HeliumTone *tone = nullptr; double at = 0, step = 1; Envelope env; Filter filter, side;
+    void start(int delay, const HeliumTone &t, double semitones, double seconds, float velocity, const HeliumPatch &p, double rate) {
+        wait = delay; tone = &t; step = std::pow(2.0, semitones / 12) * HELIUM_TONE_RATE / rate; const float peak = p.gain * velocity; env.start(double(p.attack), peak, 1, peak, seconds, double(p.release), rate);
+        const double hz = 800 * std::pow(25.0, double(velocity)) * double(p.tone); filter.tune(hz, .7, rate); side.tune(hz, .7, rate);
+    }
+    void render(float *l, float *r, int frames) {
+        const int last = tone->loopEnd > 0 ? tone->loopEnd : tone->frames; const bool one = tone->left == tone->right;
+        for (int i = 0; i < frames; ++i) {
+            if (wait > 0) { --wait; continue; }
+            if (at >= last) { if (tone->loopEnd <= 0) { active = false; return; } at -= tone->loopEnd - tone->loopStart; }
+            const int k = int(at); const float f = float(at - k), e = env.next(), x = filter.run(read(tone->left, k, f, last)).low * e;
+            l[i] += x; r[i] += one ? x : side.run(read(tone->right, k, f, last)).low * e; at += step;
+        }
+        if (env.done()) active = false;
+    }
+
+private:
+    float read(const float *s, int k, float f, int last) const {                         // cubic, and across the seam of a loop
+        const auto v = [&](int i) { return i < 0 ? 0 : i < last ? s[i] : tone->loopEnd > 0 ? s[i - last + tone->loopStart] : 0; };
+        const float a = v(k - 1), b = v(k), c = v(k + 1), d = v(k + 2), m = .5f * (c - a), n = .5f * (d - b), h = b - c;
+        return ((2 * h + m + n) * f - (3 * h + 2 * m + n)) * f * f + m * f + b;
     }
 };
 
