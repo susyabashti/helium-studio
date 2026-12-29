@@ -339,7 +339,7 @@ struct LookDirectorTests {
     }
 }
 
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) struct LookPictureTests {
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct LookPictureTests {
     private static let width = 640, height = 400
 
     /// Every look has light in the middle, and never loses a number on the way.
@@ -348,10 +348,8 @@ struct LookDirectorTests {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
-        let texture = try #require(device.makeTexture(descriptor: descriptor)), set = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-        set.addAllocation(texture)
-        set.commit()
-        renderer.use(set)
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        renderer.use(texture)
         try renderer.prepare(look)
 
         var director = StageDirector(), input = StageInput()

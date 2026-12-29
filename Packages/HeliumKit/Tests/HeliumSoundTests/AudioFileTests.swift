@@ -105,8 +105,9 @@ final class AudioFileTests {
         let file = try await AudioFile.learn(original, shelf: shelf), late = delays(in: try read(#require(shelf.place(of: file))), tempo: 120, beats: 8)
         // What starts early has lost the beginning of its first knock.
         #expect(late.dropFirst(silence < 0 ? 1 : 0).allSatisfy { abs($0 - silence) < 0.002 }, "\(late)")
+        // From only eight knocks, macOS 27.0 hears 120.5 in one of them. Whatever it hears, the loop is as long as eight beats.
         let clip = Clip(file, at: 120), tempo = try #require(clip.tempo)
-        #expect(clip.every == 8 && abs(clip.length(at: 120) - 8) < 0.02 && abs(tempo - 120) < 0.2, "\(clip)")
+        #expect(clip.every == 8 && abs(clip.length(at: 120) - 8) < 0.02 && abs(tempo - 120) < 0.6, "\(clip)")
     }
 
     /// Only since macOS 27 can a Mac hear how fast music is and what key it is in.

@@ -7,29 +7,28 @@ import os
 import simd
 
 public enum StageError: LocalizedError {
-    case needsMetal4
+    case needsMetal
     case missing(String)
 
     public var errorDescription: String? {
         switch self {
-        case .needsMetal4: "Helium needs a Mac whose graphics support Metal 4."
+        case .needsMetal: "Helium needs a Mac whose graphics support Metal."
         case .missing(let what): "Metal could not make \(what)."
         }
     }
 }
 
-/// Draws frames with Metal 4. Used from one thread.
+/// Draws frames with Metal. Used from one thread.
 ///
 /// A look draws its own picture. Then comes bloom, which is most of what reads as neon, and one last step turns light into
 /// what the display can show. While one look gives way to another there are two pictures, which that last step adds up.
 public final class StageRenderer {
     public static let pixelFormat = Easel.pixelFormat
 
-    private let queue: any MTL4CommandQueue
+    private let chip: any Chip
     private let workshop: Workshop
     private let easel: Easel
     private let last: any MTLRenderPipelineState
-    private let finished: any MTLSharedEvent
     private var frameNumber: UInt64 = 0
 
     private let ring: RingPainter
@@ -53,17 +52,17 @@ public final class StageRenderer {
     }
 
     public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
-        guard let device, device.supportsFamily(.metal4) else { throw StageError.needsMetal4 }
-        queue = try made(device.makeMTL4CommandQueue(), "a command queue")
+        guard let device else { throw StageError.needsMetal }
+        chip = device.supportsFamily(.metal4) ? try Metal4(device, slots: Easel.framesInFlight) : try Metal3(device)
         workshop = try Workshop(device)
-        easel = try Easel(device, queue, workshop)
+        easel = try Easel(device, chip, workshop)
         last = try workshop.pipeline("screenVertex", "finishFragment", adds: false)
-        finished = try made(device.makeSharedEvent(), "an event")
         ring = try RingPainter(workshop, easel)
     }
 
     /// Keeps a layer's drawables, or any other target, ready for the graphics chip.
-    public func use(_ set: any MTLResidencySet) { queue.addResidencySet(set) }
+    public func use(_ layer: CAMetalLayer) { chip.use(layer) }
+    public func use(_ target: any MTLTexture) { chip.keep([target]) }
 
     // MARK: - Looks
 
@@ -108,7 +107,7 @@ public final class StageRenderer {
         let layers = Array(frame.layers.filter { $0.look == .ring || painters[$0.look] != nil }.prefix(Int(StageLayerCount)))
         guard picture.width >= 16, picture.height >= 16, !layers.isEmpty, prepareCanvases(layers.count, picture.width, picture.height) else { return }
         frameNumber += 1
-        if frameNumber > UInt64(Easel.framesInFlight) { finished.wait(untilSignaledValue: frameNumber - UInt64(Easel.framesInFlight), timeoutMS: 1000) }
+        if frameNumber > UInt64(Easel.framesInFlight) { chip.wait(for: frameNumber - UInt64(Easel.framesInFlight), milliseconds: 1000) }
         easel.begin(frameNumber)
         for (layer, canvas) in zip(layers, canvases) {
             if layer.look == .ring { ring.paint(frame, on: canvas, with: easel) } else { painters[layer.look]?.paint(layer.picture, on: canvas, with: easel) }
@@ -117,25 +116,15 @@ public final class StageRenderer {
         }
         finish(frame, layers, into: picture)
         tidyUp()
-        easel.end()
-
-        if let drawable { queue.waitForDrawable(drawable) }
-        let options = MTL4CommitOptions()
-        options.addFeedbackHandler { [effort] feedback in
-            if let error = feedback.error { Self.log.error("A frame failed: \(error.localizedDescription)") }
-            effort.seconds.withLock { $0 = feedback.gpuEndTime - feedback.gpuStartTime }
+        chip.commit(frameNumber, presenting: drawable) { [effort] seconds, error in
+            if let error { Self.log.error("A frame failed: \(error.localizedDescription)") }
+            effort.seconds.withLock { $0 = seconds }
         }
-        queue.commit([easel.commands], options: options)
-        if let drawable {
-            queue.signalDrawable(drawable)
-            drawable.present()
-        }
-        queue.signalEvent(finished, value: frameNumber)
     }
 
     /// Waits until every frame so far is drawn.
     public func finishDrawing() {
-        if frameNumber > 0 { finished.wait(untilSignaledValue: frameNumber, timeoutMS: 5000) }
+        if frameNumber > 0 { chip.wait(for: frameNumber, milliseconds: 5000) }
     }
 
     private static let log = Logger(subsystem: "HeliumStudio", category: "stage")

@@ -12,6 +12,7 @@ All eight steps of the [build order](docs/stack.md) are here: a Mac app with the
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
 - [MCP tools](docs/mcp-tools.md): what an agent can do, and how it reaches the app
 - [Design preview](design/prototype): the working preview
+- [Testing](docs/testing.md): what GitHub's Macs try after every push, how to get at the results, and what needs a real Mac
 
 ## Build the app
 

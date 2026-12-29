@@ -10,34 +10,21 @@ final class Easel {
     static let pixelFormat = MTLPixelFormat.rgba16Float
     static let framesInFlight = 3
 
-    let commands: any MTL4CommandBuffer
     private let device: any MTLDevice
-    private let allocators: [any MTL4CommandAllocator]
+    private let chip: any Chip
     private let arenas: [Arena]
-    private let table: any MTL4ArgumentTable
-    private let residency: any MTLResidencySet
     private let halve, grow: any MTLRenderPipelineState
     private var arena: Arena
     private var frameNumber: UInt64 = 0
     /// Pictures that nothing new uses, until the last frame that does is done.
     private var discarded: [(frame: UInt64, textures: [any MTLTexture])] = []
 
-    init(_ device: any MTLDevice, _ queue: any MTL4CommandQueue, _ workshop: Workshop) throws {
+    init(_ device: any MTLDevice, _ chip: any Chip, _ workshop: Workshop) throws {
         self.device = device
-        commands = try made(device.makeCommandBuffer(), "a command buffer")
-        allocators = try (0..<Self.framesInFlight).map { _ in try made(device.makeCommandAllocator(), "a command allocator") }
+        self.chip = chip
         arenas = try (0..<Self.framesInFlight).map { _ in try made(Arena(device, size: 1 << 22), "a frame buffer") }
         arena = arenas[0]
-
-        let bindings = MTL4ArgumentTableDescriptor()
-        bindings.maxBufferBindCount = 6
-        bindings.maxTextureBindCount = 6
-        table = try device.makeArgumentTable(descriptor: bindings)
-        residency = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-        residency.addAllocations(arenas.map(\.buffer))
-        residency.commit()
-        queue.addResidencySet(residency)
-
+        chip.keep(arenas.map(\.buffer))
         halve = try workshop.pipeline("screenVertex", "halveFragment", adds: false)
         grow = try workshop.pipeline("screenVertex", "growFragment")
     }
@@ -50,16 +37,12 @@ final class Easel {
         let slot = Int(frame % UInt64(Self.framesInFlight))
         arena = arenas[slot]
         arena.reset()
-        allocators[slot].reset()
         while let first = discarded.first, first.frame + UInt64(Self.framesInFlight) <= frame {
-            residency.removeAllocations(first.textures)
-            residency.commit()
+            chip.letGo(first.textures)
             discarded.removeFirst()
         }
-        commands.beginCommandBuffer(allocator: allocators[slot])
+        chip.begin(slot)
     }
-
-    func end() { commands.endCommandBuffer() }
 
     // MARK: - Memory
 
@@ -83,10 +66,7 @@ final class Easel {
     }
 
     /// Keeps these in memory for as long as they are drawn with.
-    func keep(_ things: [any MTLAllocation]) {
-        residency.addAllocations(things)
-        residency.commit()
-    }
+    func keep(_ things: [any MTLAllocation]) { chip.keep(things) }
 
     /// Gives pictures back once the frames that use them are done.
     func discard(_ textures: [any MTLTexture]) {
@@ -102,18 +82,9 @@ final class Easel {
         into texture: any MTLTexture, level: Int = 0, slice: Int = 0, resolvingTo resolved: (any MTLTexture)? = nil,
         load: MTLLoadAction = .clear, readsEarly: Bool = false, _ draw: (Pen) -> Void
     ) {
-        let descriptor = MTL4RenderPassDescriptor()
-        let color = descriptor.colorAttachments[0]!
-        (color.texture, color.level, color.slice) = (texture, level, slice)
-        color.resolveTexture = resolved
-        color.loadAction = load
-        color.storeAction = resolved == nil ? .store : .multisampleResolve
-        color.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
-        encoder.barrier(afterQueueStages: [.fragment, .blit], beforeStages: readsEarly ? [.vertex, .fragment] : .fragment, visibilityOptions: .device)
-        encoder.setArgumentTable(table, stages: [.vertex, .fragment])
-        draw(Pen(encoder: encoder, table: table))
-        encoder.endEncoding()
+        guard chip.startStep(into: Target(texture: texture, level: level, slice: slice, resolved: resolved, load: load), readsEarly: readsEarly) else { return }
+        draw(Pen(chip: chip))
+        chip.endStep()
     }
 
     /// Makes one picture out of others, pixel by pixel.
@@ -130,12 +101,7 @@ final class Easel {
     }
 
     /// Makes the smaller sizes of a picture from the largest one.
-    func shrink(_ texture: any MTLTexture) {
-        guard let encoder = commands.makeComputeCommandEncoder() else { return }
-        encoder.barrier(afterQueueStages: [.fragment, .blit], beforeStages: .blit, visibilityOptions: .device)
-        encoder.generateMipmaps(texture: texture)
-        encoder.endEncoding()
-    }
+    func shrink(_ texture: any MTLTexture) { chip.shrink(texture) }
 
     /// Halves the picture again and again, then adds every size back together on the way up. Without a source, the
     /// first level already holds the picture; it is then left alone, and the sum of the others ends up in the second.
@@ -160,33 +126,27 @@ final class Easel {
 
 /// Draws one step. What it is told to use stays in place until it is told otherwise.
 struct Pen {
-    fileprivate let encoder: any MTL4RenderCommandEncoder
-    fileprivate let table: any MTL4ArgumentTable
+    fileprivate let chip: any Chip
 
-    func use(_ pipeline: any MTLRenderPipelineState) { encoder.setRenderPipelineState(pipeline) }
-    func set(_ address: MTLGPUAddress, _ index: Int) { table.setAddress(address, index: index) }
-    func set(_ texture: any MTLTexture, _ index: Int) { table.setTexture(texture.gpuResourceID, index: index) }
+    func use(_ pipeline: any MTLRenderPipelineState) { chip.use(pipeline) }
+    func set(_ address: MTLGPUAddress, _ index: Int) { chip.set(address, index) }
+    func set(_ texture: any MTLTexture, _ index: Int) { chip.set(texture, index) }
 
     /// Leaves out the triangles that face whoever looks, or those that face away.
-    func hide(_ side: MTLCullMode) { encoder.setCullMode(side) }
+    func hide(_ side: MTLCullMode) { chip.hide(side) }
 
     /// One triangle that covers everything.
-    func fill() { encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3) }
+    func fill() { chip.draw(.triangle, 3, instances: 1) }
 
     func points(_ count: Int, instances: Int = 1) {
-        if instances > 0 { encoder.drawPrimitives(primitiveType: .point, vertexStart: 0, vertexCount: count, instanceCount: instances) }
+        if instances > 0 { chip.draw(.point, count, instances: instances) }
     }
 
     func strip(_ count: Int, instances: Int = 1) {
-        if instances > 0 { encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: count, instanceCount: instances) }
+        if instances > 0 { chip.draw(.triangleStrip, count, instances: instances) }
     }
 
-    func mesh(_ mesh: Mesh, instances: Int = 1) {
-        encoder.drawIndexedPrimitives(
-            primitiveType: .triangle, indexCount: mesh.indexCount, indexType: .uint16,
-            indexBuffer: mesh.indices, indexBufferLength: mesh.indexCount * 2, instanceCount: instances
-        )
-    }
+    func mesh(_ mesh: Mesh, instances: Int = 1) { chip.draw(mesh, instances: instances) }
 }
 
 /// Triangles that never change.
@@ -244,16 +204,18 @@ final class Workshop: @unchecked Sendable {
 
     let device: any MTLDevice
     private let library: any MTLLibrary
-    private let compiler: any MTL4Compiler
+    /// Only there with Metal 4.
+    private let compiler: (any MTL4Compiler)?
 
     init(_ device: any MTLDevice) throws {
         self.device = device
         library = try device.makeDefaultLibrary(bundle: .module)
-        compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
+        compiler = device.supportsFamily(.metal4) ? try device.makeCompiler(descriptor: MTL4CompilerDescriptor()) : nil
     }
 
     /// Nearly everything is light, so it is added to what is there already.
     func pipeline(_ vertex: String, _ fragment: String, samples: Int = 1, adds: Bool = true) throws -> any MTLRenderPipelineState {
+        guard let compiler else { return try olderPipeline(vertex, fragment, samples: samples, adds: adds) }
         func function(_ name: String) -> MTL4LibraryFunctionDescriptor {
             let descriptor = MTL4LibraryFunctionDescriptor()
             descriptor.library = library
@@ -275,6 +237,25 @@ final class Workshop: @unchecked Sendable {
             color.destinationAlphaBlendFactor = .one
         }
         return try compiler.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    /// The same without Metal 4.
+    private func olderPipeline(_ vertex: String, _ fragment: String, samples: Int, adds: Bool) throws -> any MTLRenderPipelineState {
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = fragment
+        descriptor.vertexFunction = library.makeFunction(name: vertex)
+        descriptor.fragmentFunction = library.makeFunction(name: fragment)
+        descriptor.rasterSampleCount = samples
+        let color = descriptor.colorAttachments[0]!
+        color.pixelFormat = Easel.pixelFormat
+        if adds {
+            color.isBlendingEnabled = true
+            color.sourceRGBBlendFactor = .one
+            color.destinationRGBBlendFactor = .one
+            color.sourceAlphaBlendFactor = .zero
+            color.destinationAlphaBlendFactor = .one
+        }
+        return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 }
 
