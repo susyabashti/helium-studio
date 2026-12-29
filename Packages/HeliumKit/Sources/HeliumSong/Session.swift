@@ -96,7 +96,9 @@ public struct Session: Hashable, Codable, Sendable {
     public func song(after count: Int) -> Song { form(after: count).sections[0].loop }
 
     /// The number of the next section. Those of sections that are gone are not used again, because a step may still bring them back.
-    public var nextSection: SongForm.Section.ID { (steps.flatMap(\.changes).compactMap(\.section).max() ?? SongForm.first) + 1 }
+    public var nextSection: SongForm.Section.ID {
+        (steps.lazy.flatMap(\.changes).compactMap { if case .unroll(let next) = $0 { next + SongForm.longest } else { $0.section } }.max() ?? SongForm.first) + 1
+    }
 
     /// The new step gets the next number. `highest` is one that was used before, by a step that is gone. `first` is the first step
     /// that was made for the same request.

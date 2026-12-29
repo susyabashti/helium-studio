@@ -209,7 +209,7 @@ extension Track {
     /// Lays it out anew in a section of so many beats.
     mutating func lay(_ blocks: [Block], in length: Double) {
         let blocks = blocks.filter { $0.length > 0.001 && $0.start < length - 0.001 }.sorted { $0.start < $1.start }.compactMap { $0.cut(from: 0, to: length) }
-        (notes, vocal, clip) = (blocks.flatMap(\.played), blocks.lazy.compactMap(\.vocal).first, blocks.lazy.compactMap(\.clip).first)
+        (notes, vocal, clip) = (blocks.joined.flatMap(\.played), blocks.lazy.compactMap(\.vocal).first, blocks.lazy.compactMap(\.clip).first)
         if let only = blocks.first, blocks.count == 1, only.clip == nil, only.start == 0, only.length == length, only.offset == 0, only.vocal != nil || only.period == length {
             self.blocks = []                                                  // as if nobody had laid it out
         } else {
@@ -219,12 +219,16 @@ extension Track {
 
     /// Puts notes in the place of those that start between two beats.
     mutating func write(_ new: [Note], from: Double, to: Double, in length: Double) {
+        let new = new.filter { $0.beat < length }
         notes.removeAll { $0.beat >= from && $0.beat < to }
         notes += new
         guard !blocks.isEmpty else { return }
         if from <= 0, to >= length || new.isEmpty && notes.isEmpty { return blocks = [] }
         let bar = Song.beatsPerBar
-        for index in blocks.indices where blocks[index].start < to && blocks[index].end > from { blocks[index] = blocks[index].holding(notes) }
+        for index in blocks.indices {
+            let block = blocks[index], isWritten = block.start < to && block.end > from && from < to || new.contains { $0.beat > block.start - 0.001 && $0.beat < block.end - 0.001 }
+            if isWritten { blocks[index] = block.holding(notes) }
+        }
         // What is written where there was nothing gets a block of its own, as many bars long as it needs.
         for note in new.sorted(by: { $0.beat < $1.beat }) where !blocks.contains(where: { $0.start <= note.beat + 0.001 && $0.end > note.beat + 0.001 }) {
             let place = (note.beat / bar + 0.0001).rounded(.down) * bar, start = max(blocks.lazy.map(\.end).filter { $0 <= note.beat + 0.001 }.max() ?? 0, place)
