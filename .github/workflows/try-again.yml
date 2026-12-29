@@ -1,0 +1,31 @@
+name: Try again
+
+# Now and then GitHub has no free Mac, and gives up on a job after a while. That says nothing about the code, so the job is started once
+# more, up to four times in all. GitHub only runs this from the main branch, and there it counts for all branches.
+on:
+  workflow_run:
+    workflows: [Build, Oldest Mac]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  again:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      CHECKS: repos/${{ github.repository }}/check-runs
+    steps:
+      - run: |
+          for job in $(gh api "$RUN/jobs" --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id'); do
+            if gh api "$CHECKS/$job/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+              gh api -X POST "$RUN/rerun-failed-jobs"
+              exit 0
+            fi
+          done
+          echo "It wasn't for want of a Mac."
