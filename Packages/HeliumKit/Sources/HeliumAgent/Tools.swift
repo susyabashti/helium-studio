@@ -15,16 +15,16 @@ public enum Tools {
     private static let basics = """
         Helium Studio is a music studio that is open on this person's Mac. They hear and see every change as you make it, so \
         this is a live performance: act first, talk little, and make one musical move at a time. Call session_get once before your \
-        first change. Say what you did in everyday words, because most people here never learned music.
+        first change. Say what you did in everyday words.
 
-        Time is counted in beats from 0 up to 16. That is one loop of 4 bars, so bar 1 starts at 0, bar 2 at 4, bar 3 at 8 and bar 4 at \
-        12, at any speed. What you change is heard from the next bar on, and everything that belongs to one request is heard together \
-        and undone together. Every answer tells you what changed, so there is no need to read the session again unless the person \
-        changed something. Independent changes can be made in parallel.
+        Time is counted in beats, from 0 at the start of a section. A bar has 4 beats, so bar 3 starts at 8, at any \
+        speed. A song starts as a loop of 4 bars, beats 0 to 16, and can be as long as it needs: section_set sets the bars. What you \
+        change is heard from the next bar on, and all that belongs to one request is heard and undone together. Every answer tells you \
+        what changed, so read the session again only if the person changed something. Independent changes can be made in parallel.
 
-        A loop can become a song with sections, such as verses and choruses. Each is a loop of its own, with its own notes and chords. \
-        Instruments, mix and effects are for the whole song. Tools that write notes work on the section that plays, so name the one you \
-        mean, because the song moves on while you work.
+        A loop can become a song with sections, such as verses. Each has its own length, notes and chords. Instruments, mix and effects \
+        are for the whole song. Name the section you mean, because the song moves on while you work. session_get says what they have \
+        chosen on the screen, which is what “this” means.
         """
 
     private static let craft = """
@@ -34,21 +34,21 @@ public enum Tools {
         - Leave gaps. Off-beats and rests make people move more than more notes do.
         - Vary velocity: strong beats near 1, ghost notes near 0.4.
         - Change one thing when asked for one thing, and keep what already works.
-        - For a whole song, copy a good loop with section_add and let the sections differ: less in the intro and the verse, everything \
-        and something new in the chorus, a break before the last one.
+        - For a whole song, use song_arrange on a good loop, or section_add. Then let the sections differ: less in the intro and the \
+        verse, everything and something new in the chorus, a break before the last one.
+        - For a bold idea, start a version with version_set, so that the old one stays.
 
-        When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. When they \
-        want their own voice in the song, with words, call vocals_record instead. vocals_set then turns it into other voices.
+        When the person wants to hum a line, call hum_get with listen set to true right away and say nothing first. For their own \
+        voice in the song, with words, call vocals_record instead. vocals_set then turns it into other voices.
 
         If no instrument is what they mean, make the sound from nothing with sound_make, and try again until it fits.
 
         For a voice, or a recording of something real, use audio_add with a file they name, or one from the web that everybody may \
-        use, such as Creative Commons, in the tempo and key of the song if you can. Credit who made it, with the license. Read what \
-        audio_add says about it.
+        use, such as Creative Commons, in the tempo and key of the song if you can.
 
         session_get says when they dropped a recording for you. Listen to it with reference_get first.
 
-        Give each change a caption of two to six words. It appears under the picture.
+        Give each change a caption of two to six words.
         """
 
     public static let all: [Tool] = [
@@ -149,7 +149,7 @@ public enum Tools {
             name: "chords_set", title: "Set the chords",
             about: "Sets the chords of a section and plays them as held chords on the chords track, which is added if there is none. Other tracks keep their notes, so rewrite the ones that no longer fit. For a rhythm of stabs, use notes_write.",
             schema: object([
-                ("chords", #"{"type":"array","description":"Played in order, and repeated until the loop of 16 beats is full.","items":{"type":"object","properties":{"name":{"type":"string","description":"Such as Dm7, Fmaj7, G, Bb6, F#m7b5, Csus4 or C/E."},"beats":{"type":"number","description":"How long it lasts. One bar is 4."}},"required":["name","beats"]}}"#),
+                ("chords", #"{"type":"array","description":"Played in order, and repeated until the section is over.","items":{"type":"object","properties":{"name":{"type":"string","description":"Such as Dm7, Fmaj7, G, Bb6, F#m7b5, Csus4 or C/E."},"beats":{"type":"number","description":"How long it lasts. One bar is 4."}},"required":["name","beats"]}}"#),
                 ("track", #"{"type":"string","description":"The track that plays them, if it isn't the one called Chords."}"#),
                 ("section", section),
                 ("caption", caption),
@@ -163,7 +163,7 @@ public enum Tools {
                 ("notes", notes),
                 ("mode", #"{"type":"string","enum":["replace","add"],"description":"replace is the default."}"#),
                 ("from", #"{"type":"number","description":"With replace: the first beat to replace. 0 if you leave it out."}"#),
-                ("to", #"{"type":"number","description":"With replace: replace up to this beat. 16 if you leave it out."}"#),
+                ("to", #"{"type":"number","description":"With replace: replace up to this beat. The end of the section if you leave it out."}"#),
                 ("repeat_every", repeatEvery),
                 ("section", section),
                 ("caption", caption),
@@ -214,22 +214,25 @@ public enum Tools {
                 ("name", #"{"type":"string","description":"What to call it, such as \#(SongForm.names.dropLast().joined(separator: ", ")) or \#(SongForm.names.last!)."}"#),
                 ("like", #"{"type":"string","description":"The section it starts as a copy of. The one that plays if you leave it out. none starts it with nothing to play."}"#),
                 ("after", #"{"type":"string","description":"The section it comes after. It comes last if you leave it out."}"#),
+                ("bars", bars),
                 ("times", times),
                 ("caption", caption),
             ], required: ["name"])
         ),
         Tool(
             name: "section_set", title: "Change a section",
-            about: "Says which tracks are heard in a section, lets it play the same as another one, renames it, or takes it out. Its notes and chords are changed with notes_write and chords_set.",
+            about: "Says how long a section is and which tracks are heard in it, lets it play the same as another one, renames it, or takes it out. Its notes and chords are changed with notes_write and chords_set. The loop that a song starts with is a section, too.",
             schema: object([
-                ("section", #"{"type":"string","description":"The name of the section."}"#),
+                ("section", #"{"type":"string","description":"The name of the section. The one that plays if you leave it out."}"#),
+                ("bars", bars),
                 ("rest", #"{"type":"array","items":{"type":"string"},"description":"Tracks that are silent in it from now on. They keep their notes."}"#),
                 ("play", #"{"type":"array","items":{"type":"string"},"description":"Tracks that are heard in it again."}"#),
                 ("like", #"{"type":"string","description":"Another section. The tracks in play get the same to play as there. Without play, all of them do, and the chords come along."}"#),
+                ("from_version", #"{"type":"string","description":"The name of another version of the song. The section plays from now on what it does there."}"#),
                 ("name", #"{"type":"string","description":"Another name for it."}"#),
                 ("remove", #"{"type":"boolean","description":"true takes it out of the song."}"#),
                 ("caption", caption),
-            ], required: ["section"])
+            ])
         ),
         Tool(
             name: "order_set", title: "Set the order of the song",
@@ -238,6 +241,37 @@ public enum Tools {
                 ("order", #"{"type":"array","description":"Such as [{\"section\":\"Intro\"},{\"section\":\"Verse\",\"times\":2},{\"section\":\"Chorus\",\"times\":2}].","items":{"type":"object","properties":{"section":{"type":"string","description":"The name of the section."},"times":\#(times)},"required":["section"]}}"#),
                 ("caption", caption),
             ], required: ["order"])
+        ),
+        Tool(
+            name: "song_arrange", title: "Make a song of the loop",
+            about: "Makes a whole song out of a loop that they like: an intro, verses, choruses, a break and an ending, each 8 or 16 bars long, with tracks that come in and leave. It is the quickest way to a first draft, and the person has the same button. Change the sections afterwards, so that no two are the same. It only works as long as the song is a single loop.",
+            schema: object([("caption", caption)])
+        ),
+        Tool(
+            name: "blocks_set", title: "Copy, move or take out what a track plays",
+            about: "Changes where a track plays, without writing it again: copies a stretch of what it plays to another place, once or many times in a row, moves it, or takes it out. That works for notes, voices and sound files alike, in one section or from one to another. What was in the new place makes way. The person sees these stretches as blocks, and can drag them.\n\nFor example, bass that plays on beats 0 to 16 of 64 goes on to the end with action copy, to 16, at 16 and times 3. A track that should come in later is taken out at the start with action remove, to 16.",
+            schema: object([
+                ("track", track),
+                ("action", #"{"type":"string","enum":["copy","move","remove"],"description":"copy is the default."}"#),
+                ("from", #"{"type":"number","description":"The first beat of the stretch, in its section. 0 if you leave it out."}"#),
+                ("to", #"{"type":"number","description":"The beat on which the stretch is over. The end of the section if you leave it out."}"#),
+                ("section", stay),
+                ("at", #"{"type":"number","description":"For copy and move: the beat it starts on in its new place."}"#),
+                ("to_section", #"{"type":"string","description":"For copy and move: the section it goes to. The same one if you leave it out."}"#),
+                ("to_track", #"{"type":"string","description":"For copy and move: another track that plays it, such as a second instrument for the same melody."}"#),
+                ("times", #"{"type":"integer","description":"For copy: how many times in a row. 1 if you leave it out. What goes past the end of the section is left out."}"#),
+                ("caption", caption),
+            ], required: ["track"])
+        ),
+        Tool(
+            name: "version_set", title: "Start or open a version",
+            about: "A song can have several versions, like branches. A new one begins as a copy, and the old one stays as it was, so that both can be compared. Start one before you try something bold, or when they ask for another take on the song. session_get names the versions there are. To bring one section over from another version, use section_set with from_version.",
+            schema: object([
+                ("action", #"{"type":"string","enum":["new","open","rename"],"description":"new is the default."}"#),
+                ("name", #"{"type":"string","description":"For new and rename: what to call it, such as Slower or With brass. For open: the version to open."}"#),
+                ("after", #"{"type":"integer","description":"For new: the number of a step. The version goes on from how the song was after it. From how it is now if you leave it out."}"#),
+                ("version", #"{"type":"string","description":"For rename: the version that gets the name. The one that is open if you leave it out."}"#),
+            ])
         ),
         Tool(
             name: "playback_set", title: "Play, pause, or go somewhere",
@@ -251,9 +285,9 @@ public enum Tools {
         ),
         Tool(
             name: "stage_set", title: "Show the stage, the studio or the projector",
-            about: "Chooses what the person sees, in the window and on the wall. The stage is the song as a ring of light, or in another look. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. A projector or any second screen can show the stage at the same time, over the whole screen and without controls. Use this when they ask to see something, and leave it alone otherwise. It changes nothing in the song.\n\nLooks:" + Look.allCases.map { "\n- \($0.rawValue): \($0.about)" }.joined(),
+            about: "Chooses what the person sees, in the window and on the wall. The stage is the song as a ring of light, or in another look. The studio is the same song as a timeline, with the tracks one above the other, where they can move notes by hand. song is the whole song from its start to its end, where they move blocks and parts, and sounds is where they keep the sounds you make together, in packs. A projector or any second screen can show the stage at the same time, over the whole screen and without controls. Use this when they ask to see something, and leave it alone otherwise. It changes nothing in the song.\n\nLooks:" + Look.allCases.map { "\n- \($0.rawValue): \($0.about)" }.joined(),
             schema: object([
-                ("view", #"{"type":"string","enum":["stage","studio","projector"],"description":"What the window on the Mac shows. projector is where they fit the picture to their wall by dragging its corners."}"#),
+                ("view", #"{"type":"string","enum":["stage","studio","projector","song","sounds"],"description":"What the window on the Mac shows. projector is where they fit the picture to their wall by dragging its corners."}"#),
                 ("track", #"{"type":"string","description":"The name of a track to open in the studio, so that they can read and edit its notes. As long as it is open, the song stays with its section. Without it, no track is open."}"#),
                 ("look", choice(Look.allCases.map(\.rawValue) + ["next", "previous"], "How the song is drawn on the stage and on the wall. next and previous go through all of them.")),
                 ("project", #"{"type":"boolean","description":"true puts the stage on the projector, and false takes it off."}"#),
@@ -263,7 +297,7 @@ public enum Tools {
         ),
         Tool(
             name: "undo", title: "Undo a step",
-            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
+            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. If the last thing was a sound that you made or changed, it takes back that. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
             schema: object([
                 ("step", #"{"type":"integer","description":"The number of the step, from session_get or from the answer that made it."}"#),
                 ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),
@@ -379,11 +413,12 @@ public enum Tools {
     private static let section = #"{"type":"string","description":"The name of the section it is about, or all for every one of them. The one that plays if you leave it out."}"#
     private static let stay = #"{"type":"string","description":"The section to do it in. The one that plays if you leave it out."}"#
     private static let times = #"{"type":"integer","description":"How many times round it goes before the next one begins. 1 if you leave it out."}"#
+    private static let bars = #"{"type":"integer","description":"How many bars it has, 1 to 400. A bar is 4 beats. If it gets longer, what plays at its end goes on."}"#
     /// What is heard of a sound file.
     private static let clip = [
         ("from", #"{"type":"number","description":"The second of the file it begins at. From the first sound on if you leave it out."}"#),
         ("to", #"{"type":"number","description":"The second of the file it ends at."}"#),
-        ("at", #"{"type":"number","description":"The beat of the section it begins on, from 0 up to 16. If you leave it out, the bars of the file lie on the bars of the song."}"#),
+        ("at", #"{"type":"number","description":"The beat of the section it begins on. If you leave it out, the bars of the file lie on the bars of the song."}"#),
         ("bpm", #"{"type":"number","description":"How fast the file is, if you know that better than Helium does. 0 leaves it at its own speed, which is right for talking and for single sounds."}"#),
         ("key", #"{"type":"string","description":"The key it is in, if you know, such as A minor."}"#),
         ("fit_key", #"{"type":"boolean","description":"true moves it up or down into the key of the song. Good for voices and melodies, and wrong for drums."}"#),
@@ -394,10 +429,10 @@ public enum Tools {
     private static let caption = #"{"type":"string","description":"Two to six words that say what changed, shown under the picture."}"#
     private static let level = #"{"type":"number","description":"In decibels, -40 to 12. 0 is as the instrument was made, which suits most songs. 3 is a clear step."}"#
     private static let pan = #"{"type":"number","description":"-1 is left, 0 is the middle, 1 is right."}"#
-    private static let repeatEvery = #"{"type":"number","description":"Write one bar and pass 4 to repeat it through the loop, or 8 to repeat two bars. Every note must start before this beat."}"#
+    private static let repeatEvery = #"{"type":"number","description":"Write one bar and pass 4 to repeat it to the end of the section, or 8 to repeat two bars. Every note must start before this beat."}"#
     private static let notes = #"""
         {"type":"array","description":"Each entry is one of two things. For drums and chords: beats and pitches, where all the pitches play together at each of the beats. For melodies and bass lines: line, with one pitch after another.","items":{"type":"object","properties":{\#
-        "beats":{"type":"array","items":{"type":"number"},"description":"When it is played, in beats from 0 up to 16. 0.5 is an eighth note and 0.25 a sixteenth."},\#
+        "beats":{"type":"array","items":{"type":"number"},"description":"When it is played, in beats from the start of the section, which is 0. 0.5 is an eighth note and 0.25 a sixteenth."},\#
         "pitches":{"type":"array","items":{"type":"string"},"description":"Note names such as D2, F#3 or Bb4, where C4 is middle C. For a kit: kick, snare, clap, hat, open hat, tom, low tom, high tom, rim, cowbell, crash. Leave it out for tambourine and shaker."},\#
         "line":{"type":"array","items":{"type":"string"},"description":"One pitch for each step of the grid. \".\" is a rest, and \"-\" holds the note before it. [\"A4\",\"-\",\".\",\"C5\"] is an eighth note, a sixteenth rest and a sixteenth note. \"C5 E5\" plays both."},\#
         "grid":{"type":"number","description":"With line: the beats from one step to the next. 0.25 if you leave it out."},\#

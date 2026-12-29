@@ -30,6 +30,10 @@ public protocol Desk: AnyObject, Sendable {
     func listen(to song: Song) async -> Impression?
     /// The sounds that they have made with an agent, for any song.
     var sounds: Sounds { get set }
+    /// What agents have done with them, the last of it at the end.
+    var soundChanges: [SoundChange] { get set }
+    /// What somebody asked for, while it is being done. Nil if there is no telling.
+    var request: UUID? { get }
     /// What one of those is like on its own. Nobody hears it meanwhile. Nil if there is no telling.
     func taste(_ sound: OwnSound) async -> Taste?
     /// The same for a recording, to compare them.
@@ -76,12 +80,25 @@ public protocol Desk: AnyObject, Sendable {
     func go(to turn: Int)
     /// Stays with the section that plays, or goes on from here to the end of the song.
     func setLooping(_ isLooping: Bool)
+    /// The person looks back at how the song was after so many steps. A change there starts another version. Nil if they don't.
+    var back: Int? { get }
+    /// Starts another version of the song, from how it is now or from how it was after a step. Answers false if that can't be done now.
+    func startVersion(named name: String?, after step: Step.ID?) -> Bool
+    /// Goes to another version of the song.
+    func openVersion(_ id: Version.ID) -> Bool
+    func renameVersion(_ id: Version.ID, to name: String)
+    /// What the person has chosen on the screen. It is what they mean by “this”. Nil if that is nothing.
+    var pointing: String? { get }
     /// Shows the ring.
     func showStage()
     /// Shows the timeline, with one track open to see its notes, or none.
     func showStudio(opening lane: Lane?)
     /// Shows the picture on a wall, where the person can fit it to the real one.
     func showProjector()
+    /// Shows the whole song from its start to its end, with every track in it.
+    func showSong()
+    /// Shows the sounds that they have made with an agent.
+    func showSounds()
     /// How the song is drawn.
     var look: Look { get }
     /// Draws it another way, in the window and on the wall, where the person can see it.
@@ -92,7 +109,69 @@ public protocol Desk: AnyObject, Sendable {
     func setWall(brightness: Double?, motion: Double?)
 }
 
+/// What an agent has done with the sounds, so that it can be taken back like a step of the song.
+public struct SoundChange: Identifiable, Sendable {
+    public let id = UUID()
+    /// In a few words.
+    public var did: String
+    var before, after: Sounds
+    /// The step that gave the sound to the tracks that play it, if there are any.
+    var step: Step.ID?
+    /// The steps that were in the song then.
+    var steps: [Step.ID]
+    /// What it was done for.
+    var request: UUID?
+    var isOn = true
+}
+
 extension Desk {
+    public var request: UUID? { nil }
+
+    var heardSteps: [Step.ID] { session.steps.filter(\.isOn).map(\.id) }
+
+    /// Notes what was done with the sounds since they were like `before`. All that is done for one request, one after another, is a single
+    /// change. What was taken back until now can't be done again after that.
+    @discardableResult
+    func remember(_ did: String, since before: Sounds, for step: Step.ID? = nil) -> SoundChange.ID {
+        soundChanges.removeAll { !$0.isOn }
+        var new = SoundChange(did: did, before: before, after: sounds, step: step, steps: heardSteps, request: request)
+        if let last = soundChanges.last, last.step == nil, step == nil, last.steps == new.steps, last.request == new.request, last.request != nil, last.after.isLike(before) {
+            new = SoundChange(did: "\(last.did), and \(did)", before: last.before, after: new.after, steps: new.steps, request: new.request)
+            soundChanges.removeLast()
+        }
+        soundChanges = soundChanges.suffix(49) + [new]
+        return new.id
+    }
+
+    /// The last thing that happened, if that was about a sound and not about the song. Or what was taken back last, if it should be on again.
+    /// Whoever undoes everything in its order wants the song to be just as it was then. For others it is enough that no step came later.
+    public func soundChange(isOn: Bool = true, inOrder: Bool = true) -> SoundChange? {
+        let steps = heardSteps
+        guard let change = isOn ? soundChanges.last(where: \.isOn) : soundChanges.first(where: { !$0.isOn }),
+              change.steps == steps || !inOrder && (steps.last ?? 0) <= (change.steps.last ?? 0),
+              change.step.map({ steps.contains($0) != isOn }) ?? true,
+              sounds.isLike(isOn ? change.after : change.before) else { return nil }
+        return change
+    }
+
+    /// Takes back what was done with the sounds, or does it again. Whatever happened to them since then stays.
+    @discardableResult
+    public func setSoundChange(_ id: SoundChange.ID, isOn: Bool) -> Bool {
+        guard let index = soundChanges.firstIndex(where: { $0.id == id }), soundChanges[index].isOn != isOn else { return false }
+        let change = soundChanges[index]
+        guard sounds.isLike(isOn ? change.before : change.after) else { return false }
+        soundChanges[index].isOn = isOn
+        sounds = isOn ? change.after : change.before
+        return true
+    }
+
+    /// The same for the sounds that were changed for some steps.
+    @discardableResult
+    public func setSoundChanges(for steps: some Collection<Step.ID>, isOn: Bool) -> Bool {
+        let changes = soundChanges.filter { $0.step.map(steps.contains) ?? false }.map(\.id)
+        return (isOn ? changes : changes.reversed()).map { setSoundChange($0, isOn: isOn) }.contains(true)
+    }
+
     /// Everything that plays a file is heard again, now that the file is no longer missing.
     public func bringBack(_ file: Audio) async {
         let form = form, clips = Set(form.sections.flatMap { $0.loop.tracks.values.compactMap(\.clip) }.filter { $0.audio == file.id })

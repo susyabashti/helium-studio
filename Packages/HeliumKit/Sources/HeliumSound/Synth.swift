@@ -35,9 +35,11 @@ extension Arrangement {
             return Array(zip([part.from] + changes, changes + [part.to]))
         }
         if let vocal = track.vocal {
-            return split(at: paces.map(\.from) + moods.map(\.from)).map { from, to in
-                let harmony = moods.last { $0.from <= from }?.harmony ?? Harmony()
-                return Piece(from: from, to: to, recipe: Recipe(vocal, tempo: pace(at: from), harmony: harmony))
+            // Its first beat comes round again on each of these. In a longer loop, the chords can be others each time.
+            let first = part.reel.map { $0.start - $0.passed } ?? 0, begin = max(part.from, 0), turned = vocal.voice.followsSong && moods.contains { $0.origin != first || $0.length != Song.beats }
+            let rounds = turned ? stride(from: first + ((begin - first) / Song.beats).rounded(.down) * Song.beats, to: min(part.to, begin + 512), by: Song.beats) : stride(from: 0, to: 0, by: 1)
+            return split(at: paces.map(\.from) + moods.map(\.from) + Array(rounds)).map { from, to in
+                Piece(from: from, to: to, recipe: Recipe(vocal, tempo: pace(at: from), harmony: harmony(at: from, first: first)), reel: part.reel)
             }
         }
         if let clip = track.clip, let reel = part.reel {
@@ -91,7 +93,7 @@ final class Synth: @unchecked Sendable {
                     next.bank = tones.bank
                     held.append(tones)
                 }
-                (next.from, next.to) = (piece.from, piece.to)
+                (next.from, next.to, next.origin, next.period) = (piece.from, piece.to, part.origin, part.period)
                 if let sound = piece.recipe.flatMap(sound) ?? piece.cut.flatMap(file) {
                     (next.sound, next.soundBeats, next.soundPeriod) = (sound.pointer, piece.length, Song.beats)
                     if let reel = piece.reel { (next.soundStart, next.soundPassed, next.soundPeriod) = (reel.start, reel.passed, reel.period.isFinite ? reel.period : 0) }

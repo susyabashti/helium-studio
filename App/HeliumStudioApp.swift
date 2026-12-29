@@ -8,14 +8,14 @@ struct HeliumStudioApp: App {
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
-            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor, plugIns: delegate.plugIns)
+            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor, songs: delegate.songs, lab: delegate.lab, plugIns: delegate.plugIns)
                 .frame(minWidth: 560, minHeight: 360)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
-        .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
+        .commands { StudioCommands(studio: delegate.studio, songs: delegate.songs, lab: delegate.lab, conversation: delegate.conversation) }
 
         Settings { SettingsView(studio: delegate.studio, conversation: delegate.conversation) }
             .defaultPosition(UnitPoint(x: 0.5, y: 0.94))                       // low, so that the stage can be seen above it
@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let studio: Studio
     let conversation: Conversation
     let editor: NoteEditor
+    let songs: SongEditor
+    let lab: Lab
     let plugIns: PlugInWindows
     private let keys: Keys
     private var observers: [any NSObjectProtocol] = []
@@ -34,8 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         studio = Studio()
         conversation = Conversation(with: studio)
         editor = NoteEditor(in: studio)
+        songs = SongEditor(in: studio)
+        lab = Lab(in: studio)
         plugIns = PlugInWindows(for: studio)
-        keys = Keys(studio: studio, conversation: conversation, editor: editor)
+        keys = Keys(studio: studio, conversation: conversation, editor: editor, songs: songs, lab: lab)
         super.init()
         let (studio, conversation) = (studio, conversation)
         studio.projector.content = { AnyView(WallView(studio: studio, conversation: conversation, projector: studio.projector)) }
@@ -76,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct StudioCommands: Commands {
     @Bindable var studio: Studio
+    let songs: SongEditor
+    let lab: Lab
     let conversation: Conversation
 
     var body: some Commands {
@@ -83,9 +89,11 @@ struct StudioCommands: Commands {
             SongMenu(studio: studio, hasShortcuts: true)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(studio.undoable.map { "Undo \($0.quoted)" } ?? "Undo") { undo(UndoManager.undo) { studio.undo() } }
+            // On the Sounds screen, it is the sound that goes back.
+            let isSounds = studio.view == .sounds
+            Button((isSounds ? nil : studio.undoable).map { "Undo \($0.quoted)" } ?? "Undo") { undo(UndoManager.undo) { isSounds ? lab.undo() : studio.undo() } }
                 .keyboardShortcut("z")
-            Button(studio.redoable.map { "Redo \($0.quoted)" } ?? "Redo") { undo(UndoManager.redo) { studio.redo() } }
+            Button((isSounds ? nil : studio.redoable).map { "Redo \($0.quoted)" } ?? "Redo") { undo(UndoManager.redo) { isSounds ? lab.redo() : studio.redo() } }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(before: .toolbar) {
@@ -124,7 +132,7 @@ struct StudioCommands: Commands {
             Button("Previous Section") { move(#selector(NSResponder.moveToLeftEndOfLine(_:))) { studio.go(to: studio.turn - 1) } }
                 .keyboardShortcut(.leftArrow)
                 .disabled(studio.turn == 0)
-            Toggle("Loop Section", isOn: Binding { studio.isLooping } set: { studio.setLooping($0) })
+            Toggle("Loop Section", isOn: Binding { studio.isLooping } set: { studio.view == .song ? songs.setLooping($0) : studio.setLooping($0) })
                 .keyboardShortcut("l", modifiers: [])
                 .disabled(studio.form.isLoop)
             Divider()

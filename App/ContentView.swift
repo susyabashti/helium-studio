@@ -8,6 +8,8 @@ struct ContentView: View {
     @Bindable var studio: Studio
     @Bindable var conversation: Conversation
     let editor: NoteEditor
+    let songs: SongEditor
+    let lab: Lab
     let plugIns: PlugInWindows
 
     @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
@@ -28,6 +30,12 @@ struct ContentView: View {
 
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
+    private var isSong: Bool { studio.view == .song }
+    private var isSounds: Bool { studio.view == .sounds }
+    /// Tracks can be seen, and what plays on them.
+    private var hasLanes: Bool { isTimeline || isSong }
+    /// There is something next to the picture: the history of the song, or somebody's sample packs.
+    private var hasPanel: Bool { hasLanes || isSounds }
     private var isRoom: Bool { studio.view == .projector }
     /// Wide windows show the list of steps, or the settings of the projector, next to the picture. Others have a button for them.
     private var hasRoomForPanel: Bool { StageLayout.hasRoomForSteps(in: size) }
@@ -39,14 +47,14 @@ struct ContentView: View {
         picture
             .overlay(alignment: .bottom) { controls }
             .overlay(alignment: .bottom) {
-                if isTimeline, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
+                if hasLanes, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
             }
             .animation(.smooth(duration: 0.3), value: conversation.isListening)
             .overlay {
                 if isOffered { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(8).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
             }
             .animation(.smooth(duration: 0.2), value: isOffered)
-            .dropDestination(for: URL.self) { files, _ in take(files, forAgent: !isTimeline) } isTargeted: { isOffered = $0 }
+            .dropDestination(for: URL.self) { files, _ in take(files, forAgent: !hasLanes) } isTargeted: { isOffered = $0 }
             .background(.black)
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -61,6 +69,12 @@ struct ContentView: View {
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: happening) { activity += 1 }
+            .onChange(of: studio.form) {
+                songs.catchUp()
+                lab.follow()
+            }
+            .onChange(of: studio.view) { songs.sight.look() }
+            .onChange(of: [studio.turn, editor.lane?.rawValue ?? -1]) { songs.sight.follow() }
             .onChange(of: conversation.singalong.kind) { before, now in offerVoices(after: before, now) }
             .task(id: newVoice.map { studio.song.tracks[$0]?.vocal }) {
                 try? await Task.sleep(for: .seconds(15))
@@ -69,7 +83,7 @@ struct ContentView: View {
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, !isTimeline, !isShowingPanel, newVoice == nil, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, studio.view == .stage || isRoom, !isShowingPanel, newVoice == nil, lab.versions.isEmpty, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
@@ -90,7 +104,7 @@ struct ContentView: View {
     }
 
     /// What becomes of the file that somebody holds.
-    private var offer: String? { isOfferedToAgent || isOffered && !isTimeline ? "Drop it, and say what to make of it" : isOffered ? "Drop it to add a track" : nil }
+    private var offer: String? { isOfferedToAgent || isOffered && !hasLanes ? "Drop it, and say what to make of it" : isOffered ? "Drop it to add a track" : nil }
 
     /// Whoever sang can turn into somebody else right away. In the timeline, that is a part of the open track.
     private func offerVoices(after kind: Singalong.Kind?, _ now: Singalong.Kind?) {
@@ -103,21 +117,25 @@ struct ContentView: View {
     private var happening: Happening {
         Happening(
             caption: studio.isNews ? studio.caption : "", isPlaying: studio.isPlaying, view: studio.view, isQuiet: conversation.isQuiet && studio.errand == nil,
-            isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held
+            isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held, versions: lab.versions.map(\.id)
         )
     }
 
     private struct Happening: Equatable {
         var caption: String, isPlaying: Bool, view: Studio.View, isQuiet: Bool
-        var isProjecting: Bool, screen: Projector.Screen?, fit: Projector.Fit, held: Corners.Name?
+        var isProjecting: Bool, screen: Projector.Screen?, fit: Projector.Fit, held: Corners.Name?, versions: [OwnSound.ID]
     }
 
     /// The stage, and what lies right on top of it. It takes up the whole window, with what is behind the toolbar.
     private var picture: some View {
         Stage(studio: studio, input: input)
             .overlay { room }
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, look: studio.look, wall: isRoom ? wall : nil) }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !hasLanes, look: studio.look, wall: isRoom ? wall : nil) }
             .overlay { timeline }
+            .overlay { song }
+            .overlay { sounds }
+            .overlay(alignment: .topTrailing) { history }
+            .overlay(alignment: .topTrailing) { packs }
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 size = $0
                 // The toolbar doesn't measure its parts again if they change while it is being laid out itself.
@@ -127,10 +145,14 @@ struct ContentView: View {
             .onChange(of: studio.view) { projector.held = nil }
     }
 
+    /// How much room there is on both sides of the pill.
+    private var margin: CGFloat { hasPanel && hasRoomForPanel ? 318 : 16 }
+
     private var controls: some View {
         GlassEffectContainer {
             VStack(spacing: 8) {
                 if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice, width: size.width - 32) { conversation.sing(on: $0) }.transition(.blurReplace) }
+                if !isSounds, !lab.versions.isEmpty { SoundTray(studio: studio, lab: lab, width: size.width - margin * 2).transition(.blurReplace) }
                 if let attachment = conversation.attachment { AttachmentChip(attachment: attachment, remove: conversation.detach).transition(.blurReplace) }
                 HStack(spacing: 10) {
                     Pill(studio: studio, conversation: conversation, offer: offer)
@@ -141,28 +163,68 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { files, _ in take(files, forAgent: true) } isTargeted: { isOfferedToAgent = $0 }
         .animation(.smooth(duration: 0.4), value: newVoice)
         .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
-        .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
-        .padding(.bottom, isTimeline && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
+        .animation(.smooth(duration: 0.4), value: lab.versions.map(\.id))
+        .padding(.horizontal, margin)
+        .padding(.bottom, hasLanes && (conversation.attachment != nil || !lab.versions.isEmpty) ? 10 : 28)      // or what stands on the pill would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
 
     /// It appears once the ring has unrolled, and makes way before it rolls up again.
     private var timeline: some View {
-        TimelineOverlay(studio: studio, editor: editor, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
-            .overlay(alignment: .topTrailing) {
-                if hasRoomForPanel {
-                    StepList(studio: studio)
-                        .frame(width: 286)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                        .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
-                        .offset(x: isTimeline ? 0 : 24)
-                }
-            }
+        TimelineOverlay(studio: studio, editor: editor, sight: songs.sight, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : studio.cameFrom == .song ? 0.6 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
+    }
+
+    /// The same for the whole song. The ring has to unroll first, and then opens up into it.
+    private var song: some View {
+        SongView(studio: studio, songs: songs, editor: editor, plugIns: plugIns, isBusy: conversation.isListening || conversation.isWorking || conversation.singalong.isOn)
+            .opacity(isSong ? 1 : 0)
+            .allowsHitTesting(isSong)
+            .accessibilityHidden(!isSong)
+            .animation(isSong ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : studio.cameFrom == .studio ? 0.75 : 1.7) : .smooth(duration: 0.2), value: isSong)
+    }
+
+    /// The ring makes way for the sound that somebody works on.
+    private var sounds: some View {
+        SoundsView(studio: studio, lab: lab, panel: hasRoomForPanel ? 326 : 0) { conversation.say(Sentence($0)) }
+            .opacity(isSounds ? 1 : 0)
+            .allowsHitTesting(isSounds)
+            .accessibilityHidden(!isSounds)
+            .animation(isSounds ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : 0.15) : .smooth(duration: 0.2), value: isSounds)
+    }
+
+    @ViewBuilder
+    private var packs: some View {
+        if hasRoomForPanel {
+            PackPanel(studio: studio, lab: lab) { conversation.type(true) }
+                .frame(width: 286)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
+                .offset(x: isSounds ? 0 : 24)
+                .opacity(isSounds ? 1 : 0)
+                .allowsHitTesting(isSounds)
+                .accessibilityHidden(!isSounds)
+                .animation(isSounds ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.2) : .smooth(duration: 0.2), value: isSounds)
+        }
+    }
+
+    @ViewBuilder
+    private var history: some View {
+        if hasRoomForPanel {
+            HistoryList(studio: studio)
+                .frame(width: 286)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
+                .offset(x: hasLanes ? 0 : 24)
+                .opacity(hasLanes ? 1 : 0)
+                .allowsHitTesting(hasLanes)
+                .accessibilityHidden(!hasLanes)
+                .animation(hasLanes ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: hasLanes)
+        }
     }
 
     /// The furniture comes in once the picture is on its way to the wall. What there is to set steps aside like the other controls.
@@ -188,6 +250,8 @@ struct ContentView: View {
 
     /// The lane somebody hums or sings on grows in the timeline too.
     private var open: StageInput.OpenTrack? {
+        // In the whole song every track is as high as the others.
+        guard !isSong else { return nil }
         if conversation.singalong.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
         return editor.shown.map { .init(lane: $0, rows: editor.rows) }
     }
@@ -211,24 +275,55 @@ struct ContentView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
-            let isNeeded = !hasRoomForPanel && studio.view != .stage, name: LocalizedStringKey = isRoom ? "Projector" : "Steps"
-            Button { isShowingPanel.toggle() } label: {
-                Image(systemName: isRoom ? "slider.horizontal.3" : "list.bullet").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+            let isNeeded = !hasRoomForPanel && (isRoom || hasPanel)
+            // It is always as wide as all three, or the switch in the middle would move.
+            HStack(spacing: 6) {
+                Group {
+                    if isSounds {
+                        undo("arrow.uturn.backward", nil, "Undo", shortcut: "⌘Z", isOn: lab.canUndo, action: lab.undo)
+                        undo("arrow.uturn.forward", nil, "Redo", shortcut: "⇧⌘Z", isOn: lab.canRedo, action: lab.redo)
+                    } else {
+                        undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
+                        undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+                    }
+                }
+                .opacity(hasPanel ? 1 : 0)
+                .allowsHitTesting(hasPanel)
+                .accessibilityHidden(!hasPanel)
+                .animation(.smooth(duration: 0.3), value: hasPanel)
+                if isNeeded { panelButton.modifier(Rests(isResting: isResting)) }
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
-                if isRoom { ProjectorPanel(projector: projector) } else { StepList(studio: studio).frame(width: 300, height: 420) }
-            }
-            .help(name)
-            .accessibilityLabel(name)
-            .opacity(isNeeded ? 1 : 0)
-            .allowsHitTesting(isNeeded)
-            .accessibilityHidden(!isNeeded)
-            .modifier(Rests(isResting: isResting))
+            .frame(width: 3 * 34 + 2 * 6, alignment: .trailing)
             .padding(.trailing, 11)
         }
         .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// Brings what a small window has no room for next to the picture.
+    private var panelButton: some View {
+        let name: LocalizedStringKey = isRoom ? "Projector" : isSounds ? "Sample packs" : "History"
+        return Button { isShowingPanel.toggle() } label: {
+            Image(systemName: isRoom ? "slider.horizontal.3" : isSounds ? "square.grid.2x2" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
+            if isRoom { ProjectorPanel(projector: projector) } else if isSounds { PackPanel(studio: studio, lab: lab) { conversation.type(true) }.frame(width: 300, height: 440) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
+        }
+        .help(name)
+        .accessibilityLabel(name)
+    }
+
+    private func undo(_ symbol: String, _ what: String?, _ name: String, shortcut: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(!isOn)
+        .opacity(isOn ? 1 : 0.4)
+        .help(what.map { "\(name) \($0.quoted), \(shortcut)" } ?? "\(name), \(shortcut)")
+        .accessibilityLabel(name)
     }
 
     private var input: StageInput {
@@ -236,6 +331,8 @@ struct ContentView: View {
         input.view = studio.stage.view
         (input.open, input.lanes) = (open, studio.lanes)
         input.isCalm = reduceMotion
+        input.sheet = isSong ? songs.picture : isTimeline && songs.sight.isPaged ? songs.section : nil
+        input.sound = isSounds ? lab.picture : nil
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
         return input
@@ -256,7 +353,7 @@ private struct Rests: ViewModifier {
 
 extension Studio.View {
     var title: LocalizedStringKey {
-        switch self { case .stage: "Stage"; case .studio: "Studio"; case .projector: "Projector" }
+        switch self { case .stage: "Stage"; case .studio: "Studio"; case .projector: "Projector"; case .song: "Song"; case .sounds: "Sounds" }
     }
 }
 
@@ -362,6 +459,12 @@ private struct Pill: View {
                     .padding(.trailing, isBusy ? 4 : 16)
             }
 
+            if studio.back != nil, !conversation.isTyping, !isBusy {
+                Button { studio.lookBack(at: nil) } label: { Text("Back to the latest").font(.system(size: 13, weight: .medium)).padding(.horizontal, 12).frame(height: 32).background(.white.opacity(0.14), in: .capsule).contentShape(.capsule) }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 6)
+            }
+
             if isBusy {
                 Button { conversation.isWorking ? conversation.stopWorking() : studio.stopErrands() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)) }
                     .help("Never mind")
@@ -382,7 +485,7 @@ private struct Pill: View {
     private var isBusy: Bool { conversation.isWorking || studio.errand != nil }
     private var line: String {
         if let offer { return offer }
-        let next = conversation.attachment == nil ? studio.caption : "Hold Space and say what to make of it"
+        let next = conversation.attachment != nil ? "Hold Space and say what to make of it" : studio.view == .sounds && studio.isUsual ? "Hold Space and say what it should sound like" : studio.caption
         return conversation.isListening ? "Listening" : conversation.singalong.caption ?? studio.bench.heard?.name ?? conversation.notice ?? studio.errand ?? next
     }
 

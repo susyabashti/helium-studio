@@ -15,7 +15,7 @@ public enum Mixdown {
         progress: @escaping @MainActor (Double) -> Void = { _ in }
     ) async throws {
         // The second time round a loop, the end of the first one is still to be heard.
-        let song = song.whole, arrangement = song.isLoop ? Arrangement(always: song.sections[0].loop) : Arrangement(song), before = countIn + (song.isLoop ? Song.beats : 0)
+        let song = song.whole, arrangement = song.isLoop ? Arrangement(always: song.sections[0].loop) : Arrangement(song), before = countIn + (song.isLoop ? song.beats : 0)
 
         // Everything it needs is made again for this, so that it comes out the same whatever the Mac is connected to.
         let synth = Synth(sampleRate: rate), booth = Booth(rate: rate, shelf: shelf), rack = Rack(rate: rate)

@@ -23,6 +23,12 @@ final class Bench {
     private(set) var failure: String?
     /// The one that is heard on its own right now.
     private(set) var heard: OwnSound?
+    /// Since when, in seconds since the Mac was started.
+    private(set) var began: TimeInterval = 0
+    /// The one that was heard last.
+    private(set) var last: OwnSound.ID?
+    /// Ideas that nobody has to decide about any more.
+    private(set) var settled: Set<OwnSound.ID> = []
 
     @ObservationIgnored private let book = Soundbook()
     @ObservationIgnored private let engine: SoundEngine
@@ -31,7 +37,10 @@ final class Bench {
     init(_ engine: SoundEngine) {
         self.engine = engine
         sounds = book.open()
+        settle()
     }
+
+    func settle() { settled.formUnion(sounds.ideas.map(\.id)) }
 
     // MARK: - Packs
 
@@ -68,7 +77,7 @@ final class Bench {
                 let taste = await taste.value
                 if index > 0 { try? await Task.sleep(for: .milliseconds(350)) }
                 guard !Task.isCancelled else { return }
-                heard = sounds[index]
+                (heard, last, began) = (sounds[index], sounds[index].id, ProcessInfo.processInfo.systemUptime)
                 await engine.audition(taste)
                 guard !Task.isCancelled else { return }
             }

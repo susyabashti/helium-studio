@@ -86,8 +86,8 @@ extension Tools {
         - Listen to all of it first. Find the chord of every bar, the bass, and the melody note by note. The key that Helium names is \
         a guess, so trust your ears.
         - If Helium names a speed and where a bar begins, it has measured them. Keep to that, or to twice or half the speed if it \
-        counts better. Never bend the speed to make the recording fit: 16 beats are a section, and a longer recording takes more \
-        sections, in the same order. Leave out less than a bar that is left over at the end.
+        counts better. Never bend the speed to make the recording fit, and never make it shorter: count its bars, and give the \
+        song as many. Each part of it is a section, with the bars it needs. Leave out less than a bar that is left over at the end.
         - Put every note on a beat or a simple part of one, such as 0.5 or 0.25, even if it wasn't played that way. If many don't \
         fit there, the speed is wrong.
         - People want to know it again. Unless they ask for something else, keep its melody, chords, key and shape, and change the \

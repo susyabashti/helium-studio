@@ -46,6 +46,10 @@ public struct StageDirector {
 
     /// The looks beside the ring, and whether the ring is to be seen at all.
     private var looks: LookDirector?, drawsRing = true
+    /// The song from start to end, in the place of the flat ring, and the pages that a song of other lengths has for it.
+    private var sheet = SheetStage()
+    private var sound = SoundStage()
+    private var pages: (song: Arrangement, around: Double, shown: Arrangement)?
     /// What is sung or played as one line right now, for them. There is no list while nobody needs it.
     private var heard: [HeardLine]?
     /// How far the person has turned the picture, in degrees.
@@ -54,7 +58,9 @@ public struct StageDirector {
     public init() {}
 
     /// `seconds` is the time since the picture before this one, and `size` is in pixels.
-    public mutating func update(_ input: StageInput, clock: Moment, seconds: Double, size: SIMD2<Double>) {
+    public mutating func update(_ whole: StageInput, clock: Moment, seconds: Double, size: SIMD2<Double>) {
+        var input = whole
+        input.arrangement = paged(whole.arrangement, around: clock.beat)
         let since = seconds, seconds = min(max(seconds, 0), 0.1)
         time += seconds
         let corners = hang(input, seconds: seconds), motion = input.isCalm ? 0 : motion.value, aspect = Double(corners.size(on: CGSize(width: size.x, height: size.y)).aspect)
@@ -83,7 +89,10 @@ public struct StageDirector {
         headroom.move(to: Double(input.headroom), speed: 3, over: seconds)     // the display changes its mind in jumps
 
         aim(input, seconds: seconds, motion: motion, size: size, aspect: aspect)
-        unroll(input, at: moment, seconds: seconds, size: size)
+        unroll(input, at: moment, in: whole.arrangement, seconds: seconds, size: size)
+        sheet.update(whole, at: moment, live: live.value, timeline: timeline, isFlat: timeline.flat > 0.985, time: time, seconds: seconds, size: size)
+        if sheet.coversAll { drawsRing = false }
+        if sheet.share.value > 0.5 { point(at: sheet.needle, size: size) }
         let sliding = input.isCalm || last == nil ? nil : seconds, scenery = scenery(at: moment, needle: needle)
         var tracks = Lane.allCases.compactMap { TrackState($0, in: input.arrangement, at: moment) }
         nest.hold(rings(for: tracks, input), over: sliding)
@@ -125,6 +134,18 @@ public struct StageDirector {
         let hasJumped = last.map { $0.input.take != input.take || abs(moment.beat - $0.moment.beat - (moment.isPlaying ? since * moment.beatsPerSecond : 0)) > 0.5 } ?? false
         let seen = heard.map { hear(tracks, $0, input, at: moment, seconds: seconds, motion: motion, size: size, aspect: aspect) }
         frame.layers = looks.layers(at: seen, hasJumped: hasJumped)
+        if sheet.isSeen, input.view == .timeline || timeline.flat > 0.9 {
+            let share = sheet.coversAll ? 1 : min(max(sheet.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sheet.picture))
+            frame.layers = share == 1 ? [layer] : [StageFrame.Layer(look: .ring, share: 1 - share, picture: .ring), layer]
+        }
+        sound.update(input.sound, isCalm: input.isCalm, now: ProcessInfo.processInfo.systemUptime, time: time, seconds: seconds, size: size, scale: size.y / Double(timeline.layout.size.height))
+        if sound.isSeen {
+            let share = sound.share.value > 0.998 ? 1 : min(max(sound.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sound.picture))
+            var old = frame.layers.last ?? layer
+            old.share = 1 - share
+            frame.layers = share == 1 ? [layer] : [old, layer]
+            frame.needle.light *= Float(1 - share)
+        }
         self.looks = looks
         last = (input, moment)
     }
@@ -188,9 +209,10 @@ public struct StageDirector {
     private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>, aspect: Double) {
         if let last { turned += input.drag - last.input.drag }
         if input.isDragging { rest = 1.4 } else { rest -= seconds }
-        if rest < 0 || input.view == .timeline { turned = .zero }
+        if rest < 0 || input.view == .timeline || sheet.isSeen { turned = .zero }
         var goal = switch input.attention { case .voice: Pose.standing; case .hum: Pose.humming; case .music, .agent: Pose.lying }
-        if input.view == .timeline { goal = .timeline }
+        // Before the ring rolls up again, the sheet makes way for it.
+        if input.view == .timeline || sheet.isSeen { goal = .timeline }
         turned.y = min(max(turned.y, min(1 - goal.pitch, 0)), 86 - goal.pitch)
         goal.pitch += turned.y
         goal.yaw += turned.x
@@ -221,14 +243,16 @@ public struct StageDirector {
     }
 
     /// The ring straightens out into the timeline. Meanwhile the needle leaves the front, and the notes come to rest.
-    private mutating func unroll(_ input: StageInput, at moment: Moment, seconds: Double, size: SIMD2<Double>) {
-        let flat = timeline.flat, half = Song.beats / 2, round = 2 * .pi * STAGE_RADIUS
+    private mutating func unroll(_ input: StageInput, at moment: Moment, in song: Arrangement, seconds: Double, size: SIMD2<Double>) {
+        let flat = timeline.flat, half = Song.beats / 2, round = 2 * .pi * STAGE_RADIUS, now = max(moment.beat, 0)
+        // A page begins where its section does, or a whole number of pages later.
+        let first = song.place(at: now).map { now - $0.beat } ?? 0
         if input.view == .ring, flat < 0.0005 {
             page = nil
         } else if input.view == .timeline, flat > 0.998 {
-            page = (max(moment.beat, 0) / Song.beats).rounded(.down) * Song.beats + half
+            page = first + ((now - first) / Song.beats + 1e-9).rounded(.down) * Song.beats + half
         } else if page == nil || last?.input.take != input.take {
-            page = ((max(moment.beat, 0) - half) / Song.beats).rounded() * Song.beats + half
+            page = first + ((now - first - half) / Song.beats).rounded() * Song.beats + half
         }
         needle = page.map { (moment.beat - $0) / Song.beats * Double(flat) } ?? 0
 
@@ -249,6 +273,20 @@ public struct StageDirector {
             x: Float((lanes.midX + needle * lanes.width) * scale), top: Float((lanes.minY - 12) * scale), bottom: Float((lanes.maxY + 6) * scale),
             width: Float(1.5 * scale), light: Float(min(max(needleLight.value, 0), 1) * way * way)
         )
+    }
+
+    /// The needle on the sheet, which can show any part of the song.
+    private mutating func point(at needle: (x: Double, light: Double), size: SIMD2<Double>) {
+        let scale = size.y / Double(timeline.layout.size.height)
+        frame.needle.x = Float(needle.x * scale)
+        frame.needle.light = Float(min(max(needleLight.value, 0), 1) * needle.light)
+    }
+
+    /// One turn of the ring is sixteen beats. It shows a song of other lengths page by page.
+    private mutating func paged(_ song: Arrangement, around beat: Double) -> Arrangement {
+        if let pages, pages.song == song, abs(pages.around - beat) < Song.beats / 2 { return pages.shown }
+        pages = (song, beat, song.paged(around: beat))
+        return pages!.shown
     }
 
     /// Seconds since each of the last kicks, newest first, and how bright their track is.

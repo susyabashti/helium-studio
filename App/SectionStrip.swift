@@ -249,12 +249,13 @@ private struct SectionNeedle: View {
 /// Stays with the section that plays, or lets the song go on to the next one.
 struct LoopButton: View {
     let studio: Studio
+    let set: (Bool) -> Void
 
     @State private var isHovered = false
 
     var body: some View {
         let isOn = studio.isLooping
-        Button { studio.setLooping(!isOn) } label: {
+        Button { set(!isOn) } label: {
             HStack(spacing: 5) {
                 Image(systemName: "repeat").font(.system(size: 11, weight: .semibold))
                 Text("Loop").font(.system(size: 13, weight: .medium))

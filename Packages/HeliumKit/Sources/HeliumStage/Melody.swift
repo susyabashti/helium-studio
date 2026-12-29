@@ -7,15 +7,15 @@ struct Melody {
     var pitch: [Float]
     var sung: [Float]
 
-    init(_ notes: [Note], count: Int) {
+    init(_ notes: [Note], count: Int, length: Double = Song.beats) {
         let notes = notes.sorted { $0.beat < $1.beat }
         var pitch: [Float] = [], sung: [Float] = []
         for index in 0..<count {
-            let beat = Double(index) / Double(count) * Song.beats
-            let note = notes.first { (beat - $0.beat + 0.02).wrapped(to: Song.beats) < $0.length + 0.02 }
+            let beat = Double(index) / Double(count) * length
+            let note = notes.first { (beat - $0.beat + 0.02).wrapped(to: length) < $0.length + 0.02 }
             // Between two notes, the line moves on half of the way, while it is dark.
             let last = notes.last { $0.beat <= beat } ?? notes.last, next = notes.first { $0.beat > beat } ?? notes.first
-            let isPast = last.map { (beat - $0.beat).wrapped(to: Song.beats) - $0.length } ?? 0 > next.map { ($0.beat - beat).wrapped(to: Song.beats) } ?? 0
+            let isPast = last.map { (beat - $0.beat).wrapped(to: length) - $0.length } ?? 0 > next.map { ($0.beat - beat).wrapped(to: length) } ?? 0
             pitch.append(Float((note ?? (isPast ? next : last))?.pitch ?? 70))
             sung.append(note == nil ? 0 : 1)
         }

@@ -21,8 +21,10 @@ final class Hearing {
 
     init(rate: Double, sources: Sources) { (self.rate, self.sources) = (rate, sources) }
 
-    /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play.
+    /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play. Of a long
+    /// one, the bars with most in them have to do.
     func listen(to song: Song) async -> Impression {
+        let song = Self.gist(of: song)
         let arrangement = Arrangement(always: song), missing = Set(arrangement.parts.filter { part in
             part.track.instrument.hasTones && part.track.isPlaying && sources.tones(part.track) == nil
                 || arrangement.pieces(of: part).contains { $0.recipe.map { sources.voice($0) == nil } ?? $0.cut.map { sources.file($0) == nil } ?? false }
@@ -69,10 +71,10 @@ final class Hearing {
     }
 
     private func play(_ song: Song) -> Task<Mix, Never> {
-        let synth = Synth(sampleRate: rate), tempo = song.tempo
+        let synth = Synth(sampleRate: rate), tempo = song.tempo, length = song.length
         synth.setBare()
         synth.setArrangement(Arrangement(always: song), sound: sources.voice, file: sources.file, tones: sources.tones)
-        return Task.detached(priority: .utility) { SoundFile.render(synth, beats: Song.beats, tempo: tempo) }
+        return Task.detached(priority: .utility) { SoundFile.render(synth, beats: length, tempo: tempo) }
     }
 
     /// The tracks that tell one song from another. Nil if they have more to tell them apart, or don't have the same kicks. A kick pushes
@@ -107,8 +109,27 @@ final class Hearing {
     /// verse would be as loud as the chorus.
     func trim(for form: SongForm) async -> Double {
         var loudest = -Double.infinity
-        for section in form.sections where !Task.isCancelled { loudest = max(loudest, await listen(to: section.loop).loudness) }
+        for loop in Self.candidates(in: form) where !Task.isCancelled { loudest = max(loudest, await listen(to: loop).loudness) }
         return min(max(Self.loudness - loudest, -12), 0)
+    }
+
+    /// The sections that could be the loudest one. A verse can't be if the chorus has all that plays in it and more, and in a whole song
+    /// that is so for most of them.
+    static func candidates(in form: SongForm) -> [Song] {
+        let loops = form.sections.map { gist(of: $0.loop) }, playing = loops.map { $0.tracks.filter { $1.isPlaying && !$1.mix.isMuted } }
+        func holds(_ index: Int, all other: Int) -> Bool {
+            guard loops[index].tempo == loops[other].tempo, loops[index].length == loops[other].length else { return false }
+            return playing[other].allSatisfy { lane, less in
+                guard let more = playing[index][lane], more.silent == less.silent else { return false }
+                return less.vocal == nil && less.clip == nil ? Set(more.notes).isSuperset(of: less.notes) : more == less
+            }
+        }
+        return loops.indices.filter { index in !loops.indices.contains { $0 != index && holds($0, all: index) && ($0 < index || !holds(index, all: $0)) } }.map { loops[$0] }
+    }
+
+    private static func gist(of song: Song) -> Song {
+        let gist = song.gist()
+        return gist.upperBound - gist.lowerBound < song.length ? song.part(from: gist.lowerBound, to: gist.upperBound) : song
     }
 
     /// What music services turn everything down to, in LUFS. A song that is no louder comes back from them as it was made.

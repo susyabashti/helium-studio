@@ -64,6 +64,18 @@ struct Timeline {
     /// How much of a lane's open self is to be seen.
     func openness(of lane: Lane) -> Float { min(max(Float(openness[lane.place].value), 0), 1) * flat }
 
+    /// The rows of a lane, while there are any to be seen.
+    func rows(of lane: Lane) -> NoteRows? { openness[lane.place].value > 0.001 ? views[lane]?.rows : nil }
+
+    /// The row in the middle of a lane, and how high each one is, in points.
+    func view(of lane: Lane) -> (middle: Double, row: Double) {
+        guard let view = views[lane] else { return (0, 1) }
+        return (view.span.middle, layout.rowHeight(view.span, in: lane))
+    }
+
+    /// How much smaller the notes on a lane are than usual, because others have more of the room.
+    func squeeze(of lane: Lane) -> Float { min(0.35 + 0.65 * Float(layout.lane(lane).height / layout.frame.height) * Float(min(lanes.count, Lane.families.count)), 1) }
+
     /// The part of a lane's glass that the controls of an open voice take up.
     func foot(of lane: Lane) -> Float {
         let share = (TimelineLayout.foot / max(layout.lane(lane).height, 1) - (1 - TimelineLayout.glass) / 2) / TimelineLayout.glass
@@ -76,7 +88,7 @@ struct Timeline {
         var place = LanePlace(look: look, flat: flat, offset: radius - STAGE_RADIUS, halfHeight: look.halfHeight, flatRow: look.flatRow * height, thickness: thickness)
         place.offset += (Float(frame.midY - size.height / 2) * unit - place.offset) * flat
         place.halfHeight += (height * Float(TimelineLayout.glass) / 2 - place.halfHeight) * flat
-        place.squeeze = min(0.35 + 0.65 * Float(frame.height / layout.frame.height) * Float(min(lanes.count, Lane.families.count)), 1)
+        place.squeeze = squeeze(of: lane)
         if open > 0, let view = views[lane] {
             place.open = LanePlace.Open(way: open, rows: view.rows, middle: Float(view.span.middle), row: Float(layout.rowHeight(view.span, in: lane)) * unit)
         }

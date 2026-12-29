@@ -73,7 +73,7 @@ final class Singalong {
         guard await ear.askToListen() else { throw Failure.notAllowed }
         guard !isOn else { throw Failure.isBusy }
 
-        let end = Flag(), clock = studio.clock, singer = studio.makeRoom(on: part.lane, near: part.middle, stepBack: stepBack), from = singer.from, until = from + Song.beats
+        let end = Flag(), clock = studio.clock, singer = studio.makeRoom(on: part.lane, near: part.middle, stepBack: stepBack), from = singer.from, until = from + round
         (self.end, self.kind, caption) = (end, kind, "Get ready to \(kind)")
         let listening = Task {
             try await ear.follow(from: clock.time(of: from), onto: tape, until: { end.isSet }) { time, pitch, loudness in
@@ -111,9 +111,18 @@ final class Singalong {
         }
     }
 
+    /// How many beats they get: four bars, or all of a section that is shorter.
+    private var round: Double { min(studio.song.length, Song.beats) }
+
+    /// The bars of the section that they sang, up to `bar` or to where the song is now.
+    private func sung(by singer: StageInput.Singer, to bar: Double?) -> Range<Double> {
+        let bars = ((bar ?? studio.clock.now.beat) - singer.from) / Song.beatsPerBar, start = singer.hum.hum.start
+        return start..<start + min(max((bars - 0.01).rounded(.up), 1) * Song.beatsPerBar, round)
+    }
+
     private func show(_ beat: Double, of kind: Kind) {
-        let bar = min(Int(beat / Song.beatsPerBar) + 1, 4)
-        let text = beat < -4 ? "Get ready to \(kind)" : beat < 0 ? "\(kind.rawValue.capitalized) in \(Int((-beat).rounded(.up)))" : "\(kind.doing), bar \(bar) of 4"
+        let bars = Int(round / Song.beatsPerBar), bar = min(Int(beat / Song.beatsPerBar) + 1, bars)
+        let text = beat < -4 ? "Get ready to \(kind)" : beat < 0 ? "\(kind.rawValue.capitalized) in \(Int((-beat).rounded(.up)))" : "\(kind.doing), bar \(bar) of \(bars)"
         if caption != text { caption = text }
     }
 
@@ -125,10 +134,10 @@ final class Singalong {
         let part = try melodyPart(name)
         // The melody starts on the very beat the humming ends. What is sung after it was prepared is added a little later.
         return try await listen(.hum, for: part, stepBack: 1, ahead: 0.6, after: 0.12) { singer, bar in
-            if let changes = changes(from: singer.hum.hum, to: part) { await studio.prepare(changes, at: bar) }
+            if let changes = changes(from: singer.hum.hum, in: sung(by: singer, to: bar), to: part) { await studio.prepare(changes, at: bar) }
         } add: { singer, bar in
             let hum = singer.hum.hum
-            guard let changes = changes(from: hum, to: part) else { throw Failure.noMelody }
+            guard let changes = changes(from: hum, in: sung(by: singer, to: bar), to: part) else { throw Failure.noMelody }
             return studio.add(did: "\(part.name) plays what you hummed", changes, at: bar ?? nextBar) { $0.hum = hum }
         }
     }
@@ -152,13 +161,28 @@ final class Singalong {
     }
 
     /// Nil if there was no melody in it.
-    private func changes(from hum: Hum, to part: Part) -> [Change]? {
+    private func changes(from hum: Hum, in beats: Range<Double>, to part: Part) -> [Change]? {
         var song = studio.song
         song.tracks[part.lane] = nil                                          // the old melody says nothing about the new one
         let notes = hum.notes(in: song, near: part.middle)
         guard notes.count > 1 else { return nil }
+        if song.length != Song.beats {
+            // Only four bars of it are new, and they become a block of their own.
+            let own = notes.map { note in
+                var note = note
+                note.beat -= note.beat < beats.lowerBound ? beats.lowerBound - song.length : beats.lowerBound
+                return note
+            }
+            return changes(to: part, with: Block(start: beats.lowerBound, length: beats.upperBound - beats.lowerBound, notes: own, period: beats.upperBound - beats.lowerBound)) { Track(name: part.name, instrument: .softLead, notes: []) }
+        }
         guard let track = part.track else { return [.add(part.lane, Track(name: part.name, instrument: .softLead, notes: notes))] }
         return [.write(part.lane, notes, from: 0, to: Song.beats)] + (track.mix.isMuted ? [.mute(part.lane, false)] : [])
+    }
+
+    /// Puts a block on a track, or on a new one.
+    private func changes(to part: Part, with block: Block, new: () -> Track) -> [Change] {
+        let blocks = studio.song.blocks(on: part.lane, with: block)
+        return (part.track == nil ? [.add(part.lane, new())] : []) + [.lay(part.lane, blocks)] + (part.track?.mix.isMuted == true ? [.mute(part.lane, false)] : [])
     }
 
     // MARK: - Singing
@@ -174,10 +198,10 @@ final class Singalong {
         // With headphones on, the microphone hears nothing but the voice, and somebody who sings wants to hear the music.
         return try await listen(.sing, for: part, stepBack: studio.isPrivate ? 0 : 0.5, onto: tape, ahead: 1.6, after: latest) { singer, bar in
             // The voice is heard again on the very beat they stop. The last words are still missing in this one.
-            if let take = await take(from: tape, of: singer, isDraft: true) { await studio.prepare(changes(with: take, to: part), at: bar) }
+            if let take = await take(from: tape, of: singer, isDraft: true) { await studio.prepare(changes(with: take, in: sung(by: singer, to: bar), to: part), at: bar) }
         } add: { singer, bar in
             guard let take = await take(from: tape, of: singer, isDraft: false) else { throw Failure.noVoice }
-            let changes = changes(with: take, to: part)
+            let changes = changes(with: take, in: sung(by: singer, to: bar), to: part)
             await studio.prepare(changes, at: bar ?? nextBar)
             guard !end.isDropped, studio.stage.singer?.hum === singer.hum else { throw Failure.dropped }
             return studio.add(did: part.track?.vocal == nil ? "Added your voice" : "\(part.name), sung again", changes, at: bar ?? nextBar) { $0.keep(take) }
@@ -197,11 +221,18 @@ final class Singalong {
     }
 
     /// Another recording keeps the voice that was chosen for the one before, even if that is in another section.
-    private func changes(with take: Take, to part: Part) -> [Change] {
-        guard let track = part.track else { return [.add(part.lane, Track(name: part.name, Vocal(take: take.id, isClean: take.isNoisy)))] }
+    private func changes(with take: Take, in beats: Range<Double>, to part: Part) -> [Change] {
+        let new = Track(name: part.name, Vocal(take: take.id, isClean: take.isNoisy)), isWhole = studio.song.length == Song.beats
+        guard let track = part.track else { return isWhole ? [.add(part.lane, new)] : changes(to: part, with: block(of: new.vocal!, take, in: beats)) { new } }
         var vocal = track.vocal ?? studio.form.sections.lazy.compactMap { $0.loop.tracks[part.lane]?.vocal }.first ?? Vocal(take: take.id)
         (vocal.take, vocal.isClean) = (take.id, take.isNoisy)
+        guard isWhole else { return changes(to: part, with: block(of: vocal, take, in: beats)) { new } }
         return [.vocal(part.lane, vocal)] + (track.mix.isMuted ? [.mute(part.lane, false)] : [])
+    }
+
+    /// A recording goes round every sixteen beats. In a longer section it plays where it was sung, and the rest of the track stays.
+    private func block(of vocal: Vocal, _ take: Take, in beats: Range<Double>) -> Block {
+        Block(start: beats.lowerBound, length: beats.upperBound - beats.lowerBound, vocal, offset: take.line.start)
     }
 
     /// What was sung in the loop that began when they came in. Nil if there was nobody to be heard.
@@ -221,7 +252,7 @@ final class Singalong {
                 // What is left without the music is the voice. Music alone leaves 15 dB less, and a voice half as loud as the music 9.
                 guard let voice = left.dropLast(left.count / 10).last, voice > loud - 12 else { return nil }
             } else if loud < room + 5 { return nil }
-            let line = Hum(start: hum.start, heard.map { Hum(start: 0, $0).sung(during: during) } ?? hum.sung(during: during))
+            let line = Hum(start: hum.start.truncatingRemainder(dividingBy: Song.beats), heard.map { Hum(start: 0, $0).sung(during: during) } ?? hum.sung(during: during))
             // A draft is never written to a file, so it doesn't have to be packed.
             let sound = isDraft ? Data() : (try? TakeFile.pack(samples)) ?? Data()
             return (Take(tempo: second * 60, lead: lead, line: line, isNoisy: clean != nil, sound: sound), clean)

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Helium song and sounds</title>
+<meta name="claude:search" content="A working design preview of new screens for Helium Studio, a music studio for the Mac. On Song, a four bar disco loop becomes a whole song, and its blocks can be dragged, stretched, copied and cut. A history goes back to any moment, and versions branch off. On Sounds, a few words or six dials make a new sound, which goes into a sample pack and into the song. Labels name the Laws of UX behind each choice. Dark, minimal, with real sound. Also a small DAW, an arranger like in FL Studio, a sound designer or a synthesizer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap">
+<link rel="stylesheet" href="song/style.css">
+</head>
+<body>
+<div id="app" data-view="song">
+  <canvas id="ring" aria-hidden="true"></canvas>
+  <canvas id="glow" aria-hidden="true"></canvas>
+
+  <header>
+    <span id="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span id="name">Disco in D minor</span>
+    <nav id="views" class="glass" aria-label="View">
+      <button type="button" data-view="stage">Stage</button>
+      <button type="button" data-view="studio">Studio</button>
+      <button type="button" disabled title="Stays as it is, so it is not in this preview">Projector</button>
+      <button type="button" data-view="song">Song</button>
+      <button type="button" data-view="sounds">Sounds</button>
+    </nav>
+    <span id="right">
+      <button id="undo" class="glass round" type="button" aria-label="Undo" title="Undo, ⌘Z"><svg viewBox="0 0 24 24"><path d="M9 6.5 4.5 11 9 15.5M5 11h9.2a4.8 4.8 0 0 1 0 9.6H11"/></svg></button>
+      <button id="redo" class="glass round" type="button" aria-label="Redo" title="Redo, ⇧⌘Z"><svg viewBox="0 0 24 24"><path d="m15 6.5 4.5 4.5-4.5 4.5M19 11H9.8a4.8 4.8 0 0 0 0 9.6H13"/></svg></button>
+      <button id="open" class="glass" type="button" aria-expanded="false" aria-controls="history pack">History</button>
+    </span>
+  </header>
+
+  <main>
+    <div id="side">
+      <div id="clock"><button id="loop" type="button" title="Go round, or play on to the end. L"><svg viewBox="0 0 24 24"><path d="M17 3.5 20.5 7 17 10.5M20 7H8a4 4 0 0 0-4 4v.5M7 20.5 3.5 17 7 13.5M4 17h12a4 4 0 0 0 4-4v-.5"/></svg>Loop</button><span id="time" role="timer"></span></div>
+      <div id="heads"></div>
+    </div>
+    <div id="view">
+      <div id="parts" aria-label="Parts of the song"></div>
+      <canvas id="ruler" aria-label="Bars. Click to go there"></canvas>
+      <canvas id="blocks" aria-hidden="true"></canvas>
+      <canvas id="light" aria-hidden="true"></canvas>
+      <div id="hits" aria-label="Blocks"></div>
+      <button id="make" type="button"><svg viewBox="0 0 24 24"><path class="fill" d="M3 6.5h6v4H3zM10.5 6.5H21v4H10.5zM3 13.5h10v4H3zM14.5 13.5H21v4h-6.5z"/></svg>Make it a song</button>
+      <div id="tools" class="glass" role="toolbar" aria-label="What is selected" hidden></div>
+    </div>
+  </main>
+
+  <section id="lab" aria-label="Sounds">
+    <div id="three"></div>
+    <button id="sound" type="button" aria-label="Play this sound"><canvas id="form"></canvas></button>
+    <div id="keys" role="group" aria-label="Lower and higher"></div>
+    <div id="about"><div><input id="called" type="text" aria-label="Name of the sound" maxlength="32" spellcheck="false" autocomplete="off"><p id="words"></p></div><button id="keep" type="button">Keep it</button><button id="use" type="button" aria-expanded="false">Use in the song</button></div>
+    <div id="dials"></div>
+    <div id="where" class="glass" hidden></div>
+  </section>
+
+  <aside id="pack" class="glass side" aria-label="My sample pack">
+    <h2>My sample pack</h2>
+    <div id="packs" class="chips" role="group" aria-label="Packs"></div>
+    <div id="pads"></div>
+  </aside>
+
+  <aside id="history" class="glass side" aria-label="History">
+    <h2>History</h2>
+    <div id="versions" class="chips" role="group" aria-label="Versions"></div>
+    <ol id="steps"></ol>
+  </aside>
+
+  <div id="zoom" class="glass" role="group" aria-label="Zoom"><button id="out" type="button" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button id="fit" type="button">Whole song</button><button id="in" type="button" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button></div>
+
+  <button id="why" type="button" aria-pressed="false">Why it looks like this</button>
+  <div id="laws"></div>
+
+  <div id="dock">
+    <div id="ideas"></div>
+    <div id="pill" class="glass">
+      <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="go fill" d="M8 5.2v13.6L19 12z"/><path class="hold fill" d="M7.4 5.5h3.2v13H7.4zM13.4 5.5h3.2v13h-3.2z"/></svg></button>
+      <button id="mic" type="button" aria-label="Talk"><i></i><svg viewBox="0 0 24 24"><rect class="fill" x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.7v3"/></svg></button>
+      <span id="line" role="status"></span>
+      <button id="act" type="button" hidden></button>
+    </div>
+  </div>
+</div>
+<noscript>This design needs JavaScript.</noscript>
+<script src="prototype/js/song.js"></script>
+<script src="prototype/js/stage.js"></script>
+<script src="prototype/js/scene.js"></script>
+<script src="prototype/js/audio.js"></script>
+<script src="looks/gpu.js"></script>
+<script src="song/song.js"></script>
+<script src="song/light.js"></script>
+<script src="song/draw.js"></script>
+<script src="song/sound.js"></script>
+<script src="song/ring.js"></script>
+<script src="song/app.js"></script>
+<script src="song/lab.js"></script>
+<script src="song/why.js"></script>
+</body>
+</html>

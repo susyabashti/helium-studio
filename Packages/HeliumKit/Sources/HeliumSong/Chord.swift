@@ -49,12 +49,12 @@ public struct Chord: Hashable, Codable, Sendable {
         })
     }()
 
-    /// Holds each chord until the next, all the way round the loop.
-    public static func notes(_ chords: [Chord]) -> [Note] {
+    /// Holds each chord until the next, all the way round a loop of so many beats.
+    public static func notes(_ chords: [Chord], for beats: Double = Song.beats) -> [Note] {
         guard !chords.isEmpty, chords.allSatisfy({ $0.beats > 0 }) else { return [] }
         var notes: [Note] = [], beat = 0.0, index = 0
-        while beat < Song.beats {
-            let chord = chords[index % chords.count], pitches = chord.pitches ?? [], length = min(chord.beats, Song.beats - beat)
+        while beat < beats {
+            let chord = chords[index % chords.count], pitches = chord.pitches ?? [], length = min(chord.beats, beats - beat)
             for (row, pitch) in pitches.enumerated() {
                 notes.append(Note(
                     beat: beat, length: max(length - 0.3, length / 2), pitch: pitch, velocity: 0.8,
@@ -65,5 +65,49 @@ public struct Chord: Hashable, Codable, Sendable {
             index += 1
         }
         return notes
+    }
+}
+
+extension [Chord] {
+    /// Where another chord begins, once round a loop of so many beats.
+    public func named(in length: Double) -> [(beat: Double, name: String)] {
+        guard !isEmpty, allSatisfy({ $0.beats > 0 }) else { return [] }
+        var changes: [(beat: Double, name: String)] = [], beat = 0.0, index = 0
+        while beat < length {
+            let chord = self[index % count]
+            if changes.last?.name != chord.name { changes.append((beat, chord.name)) }
+            beat += chord.beats
+            index += 1
+        }
+        return changes
+    }
+
+    /// What is heard of them from one beat to another, in a loop of so many beats. They come again until it is over, and then once more
+    /// from the first one.
+    func heard(from: Double, to: Double, in length: Double) -> [Chord] {
+        let chords = filter { $0.beats > 0 }, loop = chords.reduce(0) { $0 + $1.beats }
+        guard loop > 0.001, length > 0.001 else { return [] }
+        var heard: [Chord] = [], place = from
+        while place < to - 0.0001 {
+            var passed = place.truncatingRemainder(dividingBy: length)
+            if passed < 0 { passed += length }
+            if length - passed < 0.0001 { passed = 0 }
+            var within = passed.truncatingRemainder(dividingBy: loop), index = 0
+            while within >= chords[index].beats - 0.0001 { (within, index) = (Swift.max(within - chords[index].beats, 0), (index + 1) % chords.count) }
+            let beats = Swift.min(chords[index].beats - within, length - passed, to - place)
+            if within > 0.0001, let last = heard.last, last.name == chords[index].name { heard[heard.count - 1].beats += beats } else { heard.append(Chord(name: chords[index].name, beats: beats)) }
+            place += beats
+        }
+        return heard
+    }
+
+    /// The part of them between two beats, once.
+    func cut(from: Double, to: Double) -> [Chord] {
+        var beat = 0.0
+        return compactMap { chord in
+            let begin = Swift.max(beat, from), end = Swift.min(beat + chord.beats, to)
+            beat += chord.beats
+            return end - begin > 0.0001 ? Chord(name: chord.name, beats: end - begin) : nil
+        }
     }
 }

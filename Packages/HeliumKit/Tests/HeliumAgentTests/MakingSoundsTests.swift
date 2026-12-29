@@ -15,6 +15,7 @@ struct MakingSoundsTests {
         return answer
     }
 
+    @discardableResult
     private func succeed(_ tool: String, _ arguments: String = "{}", _ location: SourceLocation = #_sourceLocation) async -> String {
         let answer = await answer(tool, arguments)
         #expect(!answer.isError, "\(answer.text)", sourceLocation: location)
@@ -28,6 +29,93 @@ struct MakingSoundsTests {
     }
 
     private static let horn = #"{"name":"Desert horn","about":"Many horns in a wide valley","note":"C3","recipe":{"layers":[{"source":"saw","players":7,"cutoff":[[0,300],[0.1,1500]],"drive":0.2}],"finish":{"space":0.4}}}"#
+
+    @Test func undoTakesBackWhatHappenedToASound() async {
+        _ = desk.add(did: "A whole song from the loop", [.tempo(100)])
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn)]}"#)
+        let made = desk.sounds
+        #expect(await succeed("sound_set", #"{"sound":"Desert horn","dials":{"size":0.5},"keep":true}"#).contains("is bigger now"))
+        #expect(desk.sounds.kept.first?.dials == [.size: 0.5])
+
+        // The last thing first, and the song stays as it is.
+        let answer = await succeed("undo")
+        #expect(answer.hasPrefix("Took it back: “Desert horn” is bigger now and is in the pack “My sounds”.") && answer.contains("nothing in the song has changed"), "\(answer)")
+        #expect(desk.sounds.isLike(made) && desk.session.steps.allSatisfy(\.isOn))
+        #expect(await succeed("undo", #"{"on":true}"#).hasPrefix("Did it again: ") && desk.sounds.kept.first?.dials == [.size: 0.5])
+        await succeed("undo")
+
+        // Where a track plays the sound, both go back together.
+        await succeed("track_add", #"{"name":"Horns","instrument":"Desert horn","notes":[{"beats":[0],"pitches":["D3"]}]}"#)
+        #expect(await succeed("sound_set", #"{"sound":"Desert horn","dials":{"size":0.5}}"#).hasPrefix("Step 3:"))
+        #expect(await succeed("undo").contains("Step 3, “Desert horn is bigger now”, is off. The sound itself is as it was, too."))
+        #expect(desk.sounds.isLike(made) && desk.session.song.tracks.values.first { $0.name == "Horns" }?.sound?.dials == [:])
+        #expect(await succeed("undo", #"{"on":true}"#).contains("is back. The sound itself is changed again, too.") && desk.sounds.ideas[0].dials == [.size: 0.5])
+    }
+
+    @Test func undoGoesBackThroughAllThatHappened() async {
+        let dials = { [desk] in desk.sounds.ideas.first { $0.name == "Desert horn" }?.dials }
+        _ = desk.add(did: "A whole song from the loop", [.tempo(100)])
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn)]}"#)
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"size":0.5}}"#)
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"brightness":0.3}}"#)
+        _ = desk.add(did: "Louder", [.tempo(110)])
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"distance":0.2}}"#)
+        #expect(await succeed("undo").contains("farther away") && dials() == [.size: 0.5, .brightness: 0.3])
+        #expect(await succeed("undo").contains("“Louder”, is off"))
+        #expect(await succeed("undo").contains("brighter") && dials() == [.size: 0.5])
+        #expect(await succeed("undo").contains("bigger") && dials() == [:])
+        #expect(await succeed("undo").contains("Made “Desert horn”") && desk.sounds.all.isEmpty)
+        #expect(await succeed("undo").contains("“A whole song from the loop”, is off"))
+
+        // And all the way forward again.
+        await succeed("undo", #"{"step":1,"on":true}"#)
+        for expected in [[:], [.size: 0.5], [.size: 0.5, .brightness: 0.3]] as [[Dial: Double]] {
+            await succeed("undo", #"{"on":true}"#)
+            #expect(dials() == expected)
+        }
+        #expect(await succeed("undo", #"{"on":true}"#).contains("“Louder”, is back"))
+        await succeed("undo", #"{"on":true}"#)
+        #expect(dials() == [.size: 0.5, .brightness: 0.3, .distance: 0.2])
+
+        // A step that is taken out by its number doesn't stand in the way of what came after it.
+        await succeed("undo", #"{"step":1}"#)
+        #expect(await succeed("undo").contains("farther away") && desk.session.steps[1].isOn)
+        // After something new, nobody can go forward to what was undone.
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"length":0.4}}"#)
+        #expect(desk.soundChanges.allSatisfy(\.isOn) && desk.soundChanges.count == 4)
+    }
+
+    @Test func whatIsDoneForOneRequestIsUndoneAtOnce() async {
+        desk.request = UUID()
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn)]}"#)
+        desk.request = UUID()
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"size":0.5}}"#)
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"brightness":0.3}}"#)
+        #expect(await succeed("undo").hasPrefix("Took it back: “Desert horn” is bigger now, and “Desert horn” is brighter now."))
+        #expect(desk.sounds.ideas.first?.dials == [:])
+
+        // Two sounds that tracks play, for one request.
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn),\#(Self.horn.replacing("Desert", with: "Forest"))]}"#)
+        for name in ["Desert", "Forest"] { await succeed("track_add", #"{"name":"\#(name)","instrument":"\#(name) horn","notes":[{"beats":[0],"pitches":["D3"]}]}"#) }
+        let before = desk.sounds
+        for name in ["Desert", "Forest"] { await succeed("sound_set", #"{"sound":"\#(name) horn","dials":{"size":0.5}}"#) }
+        let after = desk.sounds, steps = desk.session.steps.suffix(2).map(\.id)
+        desk.setSteps(steps, isOn: false)
+        #expect(desk.setSoundChanges(for: steps, isOn: false) && desk.sounds.isLike(before))
+        desk.setSteps(steps, isOn: true)
+        #expect(desk.setSoundChanges(for: steps, isOn: true) && desk.sounds.isLike(after))
+    }
+
+    @Test func ideasThatNobodyKeptAreStillThere() async {
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn)]}"#)
+        await succeed("sound_set", #"{"sound":"Desert horn","dials":{"size":0.5}}"#)
+        await succeed("sound_make", #"{"sounds":[\#(Self.horn.replacing("Desert", with: "Forest"))]}"#)
+        let list = await succeed("sounds_get")
+        #expect(list.contains("- “Forest horn”") && list.contains("Made before and not kept, but still there under their names: “Desert horn”."), "\(list)")
+        await succeed("sound_set", #"{"sound":"desert horn","keep":true}"#)
+        #expect(desk.sounds.kept.map(\.name) == ["Desert horn"] && desk.sounds.kept[0].dials == [.size: 0.5] && desk.sounds.passed.isEmpty)
+        #expect(desk.sounds.ideas.map(\.name) == ["Forest horn"])
+    }
 
     @Test func aSoundFromNothingIsHeardAndThenPlayed() async throws {
         let made = await answer("sound_make", #"{"sounds":[\#(Self.horn),{"name":"Low thunder","kind":"hit","note":"E1","recipe":{"layers":[{"source":"noise","shape":[[0,1],[2,0]]}]}}]}"#)

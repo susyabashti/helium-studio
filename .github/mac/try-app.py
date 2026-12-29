@@ -2,7 +2,7 @@
 
 try-app.py <Helium Studio.app> <helium-lab> <folder for the results>
 
-It moves the pointer to nothing, but it types, puts a program called agy into ~/.local/bin, and fills the screen. So it refuses to run on
+It clicks and types, puts a program called agy into ~/.local/bin, and fills the screen. So it refuses to run on
 a Mac that belongs to somebody.
 """
 
@@ -42,6 +42,28 @@ def press(key, *modifiers):
     answer = run("osascript", "-e", f'tell application "System Events" to {what}{using}')
     if answer.returncode:
         problems.append(f"The keyboard doesn't work: {answer.stderr.strip()}")
+
+
+def click(x, y, to=None):
+    """Clicks on a place of the display, or drags from there to another one. The window is always at the same place of this display, so
+    the places can be read off a picture: what is at 1000, 500 there is at 756, 378 here if the picture is 2000 wide."""
+    ways = [(5, x, y), (1, x, y)]
+    if to:
+        ways += [(6, x + (to[0] - x) * step / 12, y + (to[1] - y) * step / 12) for step in range(1, 13)]
+    ways.append((2, *(to or (x, y))))
+    script = "ObjC.import('CoreGraphics');" + "".join(
+        f"$.CGEventPost(0, $.CGEventCreateMouseEvent(null, {kind}, {{x: {left}, y: {top}}}, 0)); delay(0.05);" for kind, left, top in ways
+    )
+    answer = run("osascript", "-l", "JavaScript", "-e", script)
+    if answer.returncode:
+        problems.append(f"The pointer doesn't work: {answer.stderr.strip()}")
+
+
+def names():
+    """What the buttons are called for people who can't see them."""
+    found = run("pgrep", "-x", NAME).stdout.split() or ["0"]
+    answer = run("swift", HERE / "names.swift", found[-1], timeout=300)
+    (OUT / "names of the buttons.txt").write_text(answer.stdout + answer.stderr)
 
 
 def duration(file):
@@ -154,6 +176,12 @@ class Helium:
             "gaps in the sound": sum("overload" in line for line in lines),
         }
 
+    def explain(self, name):
+        """What this Mac is busy with, and what Helium does all the time."""
+        busy = run("ps", "-Ao", "pcpu,comm", "-r").stdout.splitlines()[:12]
+        run("sample", self.process, "4", "-mayDie", "-file", OUT / f"{name}, time.txt")
+        (OUT / f"{name}, busy.txt").write_text("\n".join(busy))
+
     def quit(self):
         """As with ⌘Q. It has to come to an end by itself."""
         self.helper.stdin.close()
@@ -212,6 +240,62 @@ def tour():
     time.sleep(1)
     app.use("session_new", title="Something new", bpm=100)
     app.picture("empty song", after=3)
+    app.use("stage_set", view="sounds")
+    app.picture("sounds, empty", after=3)
+    app.use("stage_set", view="song")
+    app.picture("song, empty", after=3)
+    app.quit()
+
+
+def song():
+    """A loop becomes a whole song. Its blocks, its parts, its versions, and a long part of it in the studio."""
+    app = Helium("song", "-playOnLaunch", "YES")
+    app.use("playback_set", action="play")
+    app.use("stage_set", view="song")
+    app.picture("song, only a loop", after=4)
+    click(724, 514)                                                           # "Make it a song"
+    app.wait("It goes Intro, Verse, Chorus")
+    app.picture("song, made of the loop", after=4)
+    click(478, 175)                                                           # the first verse, over its blocks
+    app.picture("song, a part is chosen", after=1)
+    press(53)                                                                 # Esc
+    click(580, 515)                                                           # the piano in the first chorus
+    app.picture("song, a block is chosen", after=1)
+    press(53)
+    before = app.steps()
+    click(973, 743, to=(768, 743))                                            # the drums of the outro go into the break
+    app.picture("song, a block was moved", after=1.5)
+    if not app.steps() - before:
+        problems.append("song: dragging a block did nothing.")
+    press("z", "command")
+    time.sleep(1)
+    if app.steps() != before:
+        problems.append(f"song: one undo left something of the drag behind: {app.steps() - before}.")
+    click(1234, 487)                                                          # something that was said long before
+    app.picture("song, looking back", after=2)
+    press("z", "command")
+    app.picture("song, back again", after=2)
+    app.use("version_set", name="With less")
+    app.use("blocks_set", track="Drums", section="Verse", action="remove", to=16)
+    app.use("blocks_set", track="Lead", section="Chorus", to_section="Verse 2", at=16, to=16)
+    app.use("playback_set", section="Verse", mode="song")
+    app.picture("song, another version", after=5)
+    click(640, 400)
+    app.picture("song, after a click", after=1)
+    press(53)
+    app.use("stage_set", view="studio")
+    app.picture("studio, a long part", after=3)
+    app.use("playback_set", section="Verse", mode="loop")
+    app.use("stage_set", view="studio", track="Bass")
+    app.picture("studio, an open track in a long part", after=3)
+    app.use("stage_set", view="stage")
+    app.picture("stage, a long part", after=3)
+    app.use("version_set", action="open", name="First version")
+    app.wait("version “First version”")
+    app.use("stage_set", view="song")
+    app.picture("song, back in the first version", after=3)
+    numbers["the whole song"] = app.watch(8)
+    names()
     app.quit()
 
 
@@ -255,12 +339,35 @@ def sounds():
         numbers[f"seconds until {what}"] = round(time.time() - start, 1)
         return text
 
+    # Three to choose from. They stay above the pill until one of them is in the song.
+    def drums(name, low, dirt):
+        kick = {"layers": [{"source": "sine", "pitch": [[0, 24], [0.08, 0]], "shape": [[0, 1], [0.25, 0]], "drive": dirt}]}
+        snare = {"layers": [{"source": "noise", "cutoff": low, "shape": [[0, 1], [0.18, 0]]}]}
+        return {"name": name, "hits": [{"drum": "kick", "recipe": kick}, *({"drum": drum, "recipe": snare} for drum in ("clap", "open hat"))]}
+    app.use("playback_set", action="play")
+    print(app.use("sound_make", sounds=[drums("Dry drums", 2500, 0), drums("Wet drums", 5000, 0.2), drums("Big drums", 9000, 0.6)]))
+    app.picture("versions of a sound, the first is heard", after=0.5)
+    time.sleep(16)
+    click(703, 784)                                                           # the second one
+    app.picture("versions of a sound, one again", after=0.6)
+    time.sleep(5)
+    click(939, 784)                                                           # "Use It"
+    app.picture("versions of a sound, where to", after=1)
+    press(53)                                                                 # Esc
+    app.use("track_update", track="Drums", instrument="Wet drums")
+    app.picture("versions of a sound, one is chosen", after=2)
+    press("z", "command")
+    app.picture("versions of a sound, back again", after=1.5)
+    app.use("playback_set", action="pause")
+
     horns = {"layers": [
         {"source": "saw", "players": 7, "detune": 14, "loose": 0.8, "width": 0.9, "cutoff": [[0, 350], [0.12, 1500]], "shape": [[0, 0], [0.09, 1]], "drive": 0.2},
         {"source": "trumpet", "players": 3, "level": -6},
     ], "finish": {"space": 0.4, "space_time": 2.8}}
     print(timed("a new sound is there", "sound_make", sounds=[{"name": "Valley horns", "note": "C3", "recipe": horns}]))
     app.picture("a new sound on its own", after=0.7)
+    app.use("stage_set", view="sounds")
+    app.picture("sounds, an idea", after=3)
     timed("a dial has turned it", "sound_set", sound="Valley horns", dials={"size": 0.5, "distance": 0.2}, keep=True, play=False)
 
     # Every Mac has this plug-in, with 128 instruments in it.
@@ -280,6 +387,22 @@ def sounds():
     run("ditto", "-c", "-k", "--keepParent", folder, f"{folder}.zip")
     shutil.rmtree(folder)
     print(timed("a pack is taken in", "pack_add", file=f"{folder}.zip", credit="Made by the test"))
+
+    app.picture("sounds, their packs", after=3)
+    click(872, 652)                                                           # "Keep It"
+    app.picture("sounds, kept", after=1)
+    click(1146, 291)                                                          # the horns, in the pack
+    time.sleep(1.5)
+    press("g")
+    app.picture("sounds, while one is heard", after=0.3)
+    click(287, 720, to=(370, 720))                                            # brighter
+    app.picture("sounds, a dial was turned", after=2)
+    press("z", "command")
+    app.picture("sounds, turned back", after=2)
+    press("z", "command")                                                     # and once more: not in the pack after all
+    app.picture("sounds, not kept after all", after=1)
+    press("z", "command", "shift")
+    time.sleep(1)
 
     app.use("track_remove", track="Drums")
     app.use("track_add", name="Beat", instrument="Dusty drums kit", notes=[{"pitches": ["kick"], "beats": [0, 4, 8, 12]}, {"pitches": ["snare"], "beats": [2, 6, 10, 14]}])
@@ -305,7 +428,7 @@ def sounds():
 # MARK: - What it takes
 
 def heavy():
-    """24 tracks at once, and a song with sections and a sound file."""
+    """24 tracks at once, for one loop and for a whole song, and a song with sections and a sound file."""
     made = WORK / "songs"
     assert not (grown := run(LAB, "grow", made)).returncode, grown.stderr
     for title, name in [("Everybody", "24 tracks"), ("Sections", "sections and a sound file")]:
@@ -320,13 +443,28 @@ def heavy():
         time.sleep(3)
         numbers[f"{name}: timeline"] = app.watch(15)
         app.picture(f"{name}, timeline", after=0)
-        waits = []
-        for level in [-3, -6, -9, -4, -7, -10, -5, -8]:
-            start = time.time()
-            app.use("mix_set", track="Bass", level=level)
-            waits.append(time.time() - start)
-        numbers[f"{name}: seconds for an answer to an agent"] = {"usual": round(statistics.median(waits), 2), "longest": round(max(waits), 2)}
+        numbers[f"{name}: seconds for an answer to an agent"] = answers(app)
+        if title == "Everybody":
+            app.use("song_arrange")
+        app.use("stage_set", view="song")
+        app.use("playback_set", mode="song")
+        time.sleep(3)
+        numbers[f"{name}: whole song"] = app.watch(15)
+        app.explain(f"{name}, whole song")
+        app.picture(f"{name}, whole song", after=0)
+        if title == "Everybody":
+            numbers[f"{name}: seconds for an answer to an agent, in a whole song"] = answers(app)
         app.quit()
+
+
+def answers(app):
+    """How long an agent waits after it changed something."""
+    waits = []
+    for level in [-3, -6, -9, -4, -7, -10, -5, -8]:
+        start = time.time()
+        app.use("mix_set", track="Bass", level=level)
+        waits.append(time.time() - start)
+    return {"usual": round(statistics.median(waits), 2), "longest": round(max(waits), 2)}
 
 
 def crashes(since):
@@ -339,7 +477,7 @@ def crashes(since):
 
 began = time.time()
 OUT.mkdir(parents=True, exist_ok=True)
-for part in [tour, talk, sounds, heavy]:
+for part in [tour, song, talk, sounds, heavy]:
     try:
         part()
     except Exception as error:                                                # the other parts can still say something

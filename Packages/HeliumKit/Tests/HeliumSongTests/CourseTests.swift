@@ -198,12 +198,12 @@ struct CourseTests {
         course.begin()
         course.setLooping(false, at: 8)
         #expect(course.isLooping && course.arrangement.end == .infinity)
-        // One that lost its sections on the way goes on as a loop, and stays with it when there are more again.
+        // One that lost its sections on the way goes on as a loop, until there are more again.
         course = begun(isLooping: false)
         course.change(to: SongForm(tempo: 120), at: 40)
         #expect(course.isLooping && !course.isOver(at: 1e6))
         course.change(to: form, at: 500)
-        #expect(course.isLooping && !course.isOver(at: 1e6))
+        #expect(!course.isLooping && !course.isOver(at: 500) && course.isOver(at: 1e6))
     }
 
     @Test func itKnowsHowFarItIs() {
@@ -317,6 +317,26 @@ struct CourseTests {
         course.follow(to: 113)
         course.change(to: form, at: 116)
         #expect(course.isOver(at: 113) && heard(course, 111, 112, 116) == [2, nil, nil])
+    }
+
+    @Test func aSongGoesOnAfterALookAtTheLoopThatItWas() {
+        var course = begun(isLooping: false)
+        course.change(to: SongForm(tempo: 120), at: 20, isEdit: true)
+        #expect(course.isLooping)
+        course.change(to: SongForm(tempo: 100), at: 25, isEdit: true)
+        course.change(to: form, at: 40, isEdit: true)
+        #expect(!course.isLooping && course.section.name == "Verse")
+        #expect(heard(course, 40, 47, 48, 64, 80) == [verse, verse, chorus, verse, bridge], "\(heard(course, 40, 47, 48, 64, 80))")
+
+        // Whoever wants the loop, or has only made one so far, stays with it.
+        course.change(to: SongForm(tempo: 120), at: 60, isEdit: true)
+        course.setLooping(true, at: 61)
+        course.change(to: form, at: 70, isEdit: true)
+        #expect(course.isLooping)
+        var new = Course(SongForm(tempo: 120))
+        new.begin()
+        new.change(to: form, at: 20, isEdit: true)
+        #expect(new.isLooping)
     }
 
     @Test func aLoopGoesWhereSomethingChanges() {

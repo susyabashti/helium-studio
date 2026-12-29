@@ -34,14 +34,27 @@ public struct Sounds: Hashable, Sendable {
 
     public func pack(of id: OwnSound.ID) -> Pack? { packs.first { $0.sounds.contains { $0.id == id } } }
 
-    /// By its name, however it is written.
+    /// By its name, however it is written. An idea that others have taken the place of can still be found.
     public func find(_ name: String) -> OwnSound? {
         let wanted = Self.simple(name)
-        return all.first { Self.simple($0.name) == wanted }
+        return (all + passed).first { Self.simple($0.name) == wanted }
     }
+
+    /// Sounds that nobody has kept, the last ones first. Whatever a later version was made from is not one of them.
+    public var passed: [OwnSound] {
+        var taken = Set(all.map { Self.simple($0.name) })
+        let parents = Set((all + earlier).compactMap(\.parent)), known = Set(all.map(\.id))
+        return earlier.reversed().filter { !parents.contains($0.id) && !known.contains($0.id) && taken.insert(Self.simple($0.name)).inserted }
+    }
+
+    /// Whether there are the same sounds in both. What they were made from doesn't matter.
+    public func isLike(_ other: Sounds) -> Bool { packs == other.packs && ideas == other.ideas }
 
     /// The version that a sound was made from, if it is still there.
     public func parent(of sound: OwnSound) -> OwnSound? { sound.parent.flatMap { self[$0] } }
+
+    /// A sound and all that it was made from, one after another.
+    public func origins(of sound: OwnSound) -> [OwnSound.ID] { sequence(first: sound) { parent(of: $0) }.prefix(Self.mostEarlier).map(\.id) }
 
     /// New ones to choose from, in place of the last ones. Each gets a name that no other has. Answers with what they are called.
     @discardableResult

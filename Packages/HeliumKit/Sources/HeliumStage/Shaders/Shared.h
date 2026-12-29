@@ -75,6 +75,12 @@ static inline float squareAt(float2 away, float side, float round) {
     return length(max(corner, 0.0)) - round + min(max(corner.x, corner.y), 0.0);
 }
 
+/// The same for a box. `side` is half of its width and of its height.
+static inline float boxAt(float2 away, float2 side, float round) {
+    float2 corner = away - side + round;
+    return length(max(corner, 0.0)) - round + min(max(corner.x, corner.y), 0.0);
+}
+
 /// A soft bump around 0.
 static inline float bump(float x) { return exp(-x * x); }
 

@@ -13,16 +13,17 @@ Any push to any branch starts [Build](../.github/workflows/build.yml). It has tw
 | **tests** | Runs all tests of `HeliumKit`, and those that fetch sound files from the web |
 | **app** | Builds the app and `helium-lab`, checks the helper that agents start, draws pictures of all looks and scenes, renders the demo song and the example sounds, and then opens the app and plays with it |
 
-[try-app.py](../.github/mac/try-app.py) opens the app on a display like that of a MacBook Pro, with a projector next to it. It does four things there:
+[try-app.py](../.github/mac/try-app.py) opens the app on a display like that of a MacBook Pro, with a projector next to it. It does five things there:
 
 1. **A tour.** Every look, the studio with an open track and with sections, the projector and what lands on the wall, the panel with the agents, the settings, an empty song, and an export. It takes a picture of each.
-2. **A sentence.** It types "Make it dreamier". An [agent that follows a script](../.github/mac/stand-in-agent.py) stands in for Antigravity, so no account is needed. Helium starts it like the real one, its changes have to arrive in the song, and one undo has to take all of them back.
-3. **Sounds of an agent.** It makes one from nothing, turns a dial, records a plug-in that every Mac has, takes in a zip file with samples, and lets a song play all of them. It measures how long an agent waits for each.
-4. **Big songs.** One with 24 tracks, and one with sections and a sound file. It measures pictures a second, processor, memory, gaps in the sound, and how long an agent waits for an answer.
+2. **A whole song.** It clicks on **Make it a song**, chooses a part and a block, starts another version, goes back to the first one, and opens a long part in the studio.
+3. **A sentence.** It types "Make it dreamier". An [agent that follows a script](../.github/mac/stand-in-agent.py) stands in for Antigravity, so no account is needed. Helium starts it like the real one, its changes have to arrive in the song, and one undo has to take all of them back.
+4. **Sounds of an agent.** It makes one from nothing, looks at it on the Sounds screen, turns a dial, records a plug-in that every Mac has, takes in a zip file with samples, and lets a song play all of them. It measures how long an agent waits for each.
+5. **Big songs.** One with 24 tracks, and one with sections and a sound file. It measures pictures a second, processor, memory, gaps in the sound, and how long an agent waits for an answer.
 
 It fails if the app doesn't open, doesn't quit, crashes, can't draw a frame, or loses a sentence. The measurements never make it fail, because these Macs are slow and share their processor with others. Compare them with those of another run, and not with a real Mac.
 
-[Oldest Mac](../.github/workflows/oldest-mac.yml) runs the tests with macOS 26 and Xcode 26, only for pull requests, `native-app` and `dev`. Xcode 26 is stricter in places, and there is less to do for it: the app itself is only built there.
+[Oldest Mac](../.github/workflows/oldest-mac.yml) runs the tests with macOS 26 and Xcode 26, only for pull requests, `native-app` and `dev`. Xcode 26 is stricter in places. The app is tried there in the same way, so there are pictures of it on macOS 26 as well.
 
 ## Getting the results
 

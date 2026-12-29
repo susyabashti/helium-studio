@@ -18,19 +18,37 @@ concurrency:
 jobs:
   tests:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
 
       - name: Tools
-        run: bash .github/mac/tools.sh
+        run: |
+          bash .github/mac/tools.sh
+          mkdir -p "$RUNNER_TEMP/out/app"
 
+      - name: App
+        id: app
+        run: xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
+
+      # What fails here says nothing about the rest, and it takes long to get another one of these Macs.
       - name: Test
+        if: ${{ !cancelled() }}
         working-directory: Packages/HeliumKit
         run: |
           xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet || failed=1
           python3 ../../.github/mac/sum-up-tests.py "$RUNNER_TEMP/tests.xcresult"
           exit ${failed:-0}
 
-      - name: App
-        run: xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
+      - name: Try the app
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          (cd Packages/HeliumKit && xcodebuild build -scheme helium-lab -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet)
+          bash .github/mac/displays.sh
+          python3 .github/mac/try-app.py "$RUNNER_TEMP/build/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/build/Build/Products/Release/helium-lab" "$RUNNER_TEMP/out/app"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: helium-studio-on-macos-26
+          path: ${{ runner.temp }}/out

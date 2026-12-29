@@ -57,6 +57,8 @@ final class TestDesk: Desk {
     func export(as kind: SoundKind) async throws -> URL { URL(filePath: "/Music/\(session.title).\(kind.rawValue)") }
     /// Their own sounds, which all are what `portrait` says, and those that they heard on their own.
     var sounds = Sounds()
+    var soundChanges: [SoundChange] = []
+    var request: UUID?
     var portrait = Portrait(shape: [Float](repeating: 1, count: 160), brightness: [Float](repeating: 0.35, count: 160), seconds: 2, isHeld: true, attack: 0.09, width: 0.4, octaves: [-6, -3, -4, -8, -14, -20, -30, -40, -60])
     var goal: Portrait?
     var auditions: [[String]] = []
@@ -87,6 +89,18 @@ final class TestDesk: Desk {
     func showStage() { shown = nil }
     func showStudio(opening lane: Lane?) { shown = lane.map { [$0] } ?? [] }
     func showProjector() { isFitting = true }
+    func showSong() { asked.append("show the song") }
+    func showSounds() { asked.append("show the sounds") }
+    var back: Int?, pointing: String?, isBusy = false
+    func startVersion(named name: String?, after step: Step.ID?) -> Bool {
+        if !isBusy { session.branch(named: name, after: step.flatMap { id in session.steps.firstIndex { $0.id == id } }.map { $0 + 1 } ?? session.steps.count) }
+        return !isBusy
+    }
+    func openVersion(_ id: Version.ID) -> Bool {
+        if !isBusy { session.open(id) }
+        return !isBusy
+    }
+    func renameVersion(_ id: Version.ID, to name: String) { session.renameVersion(id, to: name) }
     var look = Look.ring
     func show(_ look: Look) { self.look = look }
     /// The second screen, what is set for it, and whether the ring is on it.
@@ -178,7 +192,7 @@ struct ToolTests {
         #expect(desk.shown == [])
         #expect(succeed("stage_set", #"{"view":"stage"}"#) == "They see the stage now." && desk.shown == nil)
         #expect(succeed("stage_set", #"{"track":"bass"}"#) == "They see the studio now, with Bass open.")
-        refuse("stage_set", #"{"view":"kitchen"}"#, "stage, studio or projector")
+        refuse("stage_set", #"{"view":"kitchen"}"#, "stage, studio, projector, song or sounds")
         refuse("stage_set", #"{"view":"studio","track":"violin"}"#, "violin")
         refuse("stage_set", #"{"view":"stage","track":"bass"}"#, "opens in the studio")
         refuse("stage_set", "{}", "Say what to change")

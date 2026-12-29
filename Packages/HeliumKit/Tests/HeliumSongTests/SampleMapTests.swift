@@ -64,26 +64,32 @@ struct SampleMapTests {
     /// Two instruments and four recordings of a hundred samples: the left and the right side of one, one by itself, and a drum.
     static let font: Data = {
         func number(_ value: Int, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }) }
+        func joined(_ parts: [Data]) -> Data { parts.reduce(Data(), +) }
         func chunk(_ name: String, _ data: Data) -> Data { Data(name.utf8) + number(data.count, 4) + data }
         func list(_ name: String, _ parts: [Data]) -> Data { chunk("LIST", Data(name.utf8) + parts.reduce(Data(), +)) }
         func name(_ text: String) -> Data { Data(text.utf8) + Data(count: 20 - text.utf8.count) }
         func words(_ list: [(Int, Int)]) -> Data { list.reduce(Data()) { $0 + number($1.0, 2) + number($1.1, 2) } }
         let samples = (1...4).reduce(Data()) { all, value in all + (0..<100).reduce(Data()) { data, _ in data + number(value, 2) } }
         func head(_ text: String, _ index: Int, note: Int, kind: Int, partner: Int) -> Data {
-            name(text) + number(index * 100, 4) + number(index * 100 + 100, 4) + number(index * 100 + 10, 4) + number(index * 100 + 90, 4) + number(1000, 4) + number(note, 1) + number(0, 1) + number(partner, 2) + number(kind, 2)
+            let start = index * 100
+            return joined([name(text), number(start, 4), number(start + 100, 4), number(start + 10, 4), number(start + 90, 4), number(1000, 4), number(note, 1), number(0, 1), number(partner, 2), number(kind, 2)])
         }
-        func preset(_ text: String, _ place: Int, bank: Int, bag: Int) -> Data { name(text) + number(place, 2) + number(bank, 2) + number(bag, 2) + Data(count: 12) }
-        let parts = [
-            chunk("phdr", preset("Drums", 0, bank: 128, bag: 0) + preset("Glass", 3, bank: 0, bag: 1) + preset("EOP", 0, bank: 0, bag: 2)),
-            chunk("pbag", number(0, 2) + number(0, 2) + number(1, 2) + number(0, 2) + number(2, 2) + number(0, 2)),
+        func preset(_ text: String, _ place: Int, bank: Int, bag: Int) -> Data { joined([name(text), number(place, 2), number(bank, 2), number(bag, 2), Data(count: 12)]) }
+        let heads = [
+            head("Low L", 0, note: 48, kind: 4, partner: 1), head("Low R", 1, note: 48, kind: 2, partner: 0), head("High", 2, note: 72, kind: 1, partner: 0),
+            head("Kick", 3, note: 60, kind: 1, partner: 0), head("EOS", 0, note: 0, kind: 0, partner: 0),
+        ]
+        let parts: [Data] = [
+            chunk("phdr", joined([preset("Drums", 0, bank: 128, bag: 0), preset("Glass", 3, bank: 0, bag: 1), preset("EOP", 0, bank: 0, bag: 2)])),
+            chunk("pbag", words([(0, 0), (1, 0), (2, 0)])),
             chunk("pgen", words([(41, 1), (41, 0), (0, 0)])),
-            chunk("inst", name("Glass") + number(0, 2) + name("Drums") + number(4, 2) + name("EOI") + number(5, 2)),
+            chunk("inst", joined([name("Glass"), number(0, 2), name("Drums"), number(4, 2), name("EOI"), number(5, 2)])),
             // The first zone of the glass is for all of it: it goes round.
             chunk("ibag", [0, 3, 6, 9, 13, 16].reduce(Data()) { $0 + number($1, 2) + number(0, 2) }),
             chunk("igen", words([(54, 1), (36, 1200), (37, 60), (43, 59 << 8), (58, 48), (53, 0), (43, 59 << 8), (58, 48), (53, 1), (43, 127 << 8 | 60), (54, 0), (52, -50), (53, 2), (43, 36 << 8 | 36), (56, 0), (53, 3), (0, 0)])),
-            chunk("shdr", head("Low L", 0, note: 48, kind: 4, partner: 1) + head("Low R", 1, note: 48, kind: 2, partner: 0) + head("High", 2, note: 72, kind: 1, partner: 0) + head("Kick", 3, note: 60, kind: 1, partner: 0) + head("EOS", 0, note: 0, kind: 0, partner: 0)),
+            chunk("shdr", joined(heads)),
         ]
-        let data = Data("sfbk".utf8) + list("sdta", [chunk("smpl", samples)]) + list("pdta", parts)
-        return Data("RIFF".utf8) + number(data.count, 4) + data
+        let data = joined([Data("sfbk".utf8), list("sdta", [chunk("smpl", samples)]), list("pdta", parts)])
+        return joined([Data("RIFF".utf8), number(data.count, 4), data])
     }()
 }
