@@ -42,7 +42,7 @@ A sound file is drawn as a line of light that swells with its loudness, on the r
 
 ## Song, History and Sounds
 
-This part is a proposal. It can be tried in `design/song.html`, and the app doesn't have it yet.
+These screens were tried out in `design/song.html` before they were built in the app. Where the two differ, the app is right.
 
 Stage, Studio and Projector keep their look, their place and their keys. Two screens come after them, Song on 4 and Sounds on 5, and the history takes the place of the steps beside the timeline. The pill stays the one place to talk to, on every screen.
 

@@ -2,7 +2,7 @@
 
 try-app.py <Helium Studio.app> <helium-lab> <folder for the results>
 
-It moves the pointer to nothing, but it types, puts a program called agy into ~/.local/bin, and fills the screen. So it refuses to run on
+It clicks and types, puts a program called agy into ~/.local/bin, and fills the screen. So it refuses to run on
 a Mac that belongs to somebody.
 """
 
@@ -42,6 +42,42 @@ def press(key, *modifiers):
     answer = run("osascript", "-e", f'tell application "System Events" to {what}{using}')
     if answer.returncode:
         problems.append(f"The keyboard doesn't work: {answer.stderr.strip()}")
+
+
+def click(x, y, to=None):
+    """Clicks on a place of the display, or drags from there to another one."""
+    ways = [(5, x, y), (1, x, y)]
+    if to:
+        ways += [(6, x + (to[0] - x) * step / 12, y + (to[1] - y) * step / 12) for step in range(1, 13)]
+    ways.append((2, *(to or (x, y))))
+    script = "ObjC.import('CoreGraphics');" + "".join(
+        f"$.CGEventPost(0, $.CGEventCreateMouseEvent(null, {kind}, {{x: {left}, y: {top}}}, 0)); delay(0.05);" for kind, left, top in ways
+    )
+    answer = run("osascript", "-l", "JavaScript", "-e", script)
+    if answer.returncode:
+        problems.append(f"The pointer doesn't work: {answer.stderr.strip()}")
+
+
+def tap(name):
+    """Clicks on what has this name for people who can't see it."""
+    answer = run("osascript", "-l", "JavaScript", "-e", f"""
+        const wanted = {json.dumps(name)}, app = Application("System Events").processes.byName("{NAME}");
+        let found = "";
+        for (const window of app.windows()) for (const part of window.entireContents()) {{
+            if (found) break;
+            for (const about of ["description", "name", "title"]) {{
+                try {{
+                    if (part[about]() !== wanted) continue;
+                    const [x, y] = part.position(), [width, height] = part.size();
+                    found = `${{x + width / 2}} ${{y + height / 2}}`;
+                    break;
+                }} catch {{}}
+            }}
+        }}
+        found""", timeout=120)
+    if not (place := answer.stdout.split()):
+        return problems.append(f"There is no “{name}” to click on. {answer.stderr.strip()}")
+    click(*map(float, place))
 
 
 def duration(file):
@@ -212,6 +248,45 @@ def tour():
     time.sleep(1)
     app.use("session_new", title="Something new", bpm=100)
     app.picture("empty song", after=3)
+    app.use("stage_set", view="sounds")
+    app.picture("sounds, empty", after=3)
+    app.use("stage_set", view="song")
+    app.picture("song, empty", after=3)
+    app.quit()
+
+
+def song():
+    """A loop becomes a whole song. Its blocks, its parts, its versions, and a long part of it in the studio."""
+    app = Helium("song", "-playOnLaunch", "YES")
+    app.use("playback_set", action="play")
+    app.use("stage_set", view="song")
+    app.picture("song, only a loop", after=4)
+    tap("Make it a song")
+    app.wait("It goes Intro, Verse, Chorus")
+    app.picture("song, made of the loop", after=4)
+    tap("Verse, 16 bars, 2 of 8")
+    app.picture("song, a part is chosen", after=1)
+    press(53)                                                                 # Esc
+    app.use("version_set", name="With less")
+    app.use("blocks_set", track="Drums", section="Verse", action="remove", to=16)
+    app.use("blocks_set", track="Lead", section="Chorus", to_section="Verse 2", at=16, to=16)
+    app.use("playback_set", section="Verse", mode="song")
+    app.picture("song, another version", after=5)
+    click(640, 400)
+    app.picture("song, after a click", after=1)
+    press(53)
+    app.use("stage_set", view="studio")
+    app.picture("studio, a long part", after=3)
+    app.use("playback_set", section="Verse", mode="loop")
+    app.use("stage_set", view="studio", track="Bass")
+    app.picture("studio, an open track in a long part", after=3)
+    app.use("stage_set", view="stage")
+    app.picture("stage, a long part", after=3)
+    app.use("version_set", action="open", name="First version")
+    app.wait("version “First version”")
+    app.use("stage_set", view="song")
+    app.picture("song, back in the first version", after=3)
+    numbers["the whole song"] = app.watch(8)
     app.quit()
 
 
@@ -261,6 +336,8 @@ def sounds():
     ], "finish": {"space": 0.4, "space_time": 2.8}}
     print(timed("a new sound is there", "sound_make", sounds=[{"name": "Valley horns", "note": "C3", "recipe": horns}]))
     app.picture("a new sound on its own", after=0.7)
+    app.use("stage_set", view="sounds")
+    app.picture("sounds, an idea", after=3)
     timed("a dial has turned it", "sound_set", sound="Valley horns", dials={"size": 0.5, "distance": 0.2}, keep=True, play=False)
 
     # Every Mac has this plug-in, with 128 instruments in it.
@@ -280,6 +357,8 @@ def sounds():
     run("ditto", "-c", "-k", "--keepParent", folder, f"{folder}.zip")
     shutil.rmtree(folder)
     print(timed("a pack is taken in", "pack_add", file=f"{folder}.zip", credit="Made by the test"))
+
+    app.picture("sounds, their packs", after=3)
 
     app.use("track_remove", track="Drums")
     app.use("track_add", name="Beat", instrument="Dusty drums kit", notes=[{"pitches": ["kick"], "beats": [0, 4, 8, 12]}, {"pitches": ["snare"], "beats": [2, 6, 10, 14]}])
@@ -339,7 +418,7 @@ def crashes(since):
 
 began = time.time()
 OUT.mkdir(parents=True, exist_ok=True)
-for part in [tour, talk, sounds, heavy]:
+for part in [tour, song, talk, sounds, heavy]:
     try:
         part()
     except Exception as error:                                                # the other parts can still say something

@@ -22,7 +22,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 ## Rules every tool follows
 
 - A song starts as one loop of four bars. Time is counted in beats from 0 up to 16, so nothing depends on the tempo.
-- A longer song has sections, such as verses and choruses, and each is a loop of its own with beats from 0 up to 16. All of them have the same tracks, and a track sounds the same everywhere. Its notes are written for each section.
+- A longer song has sections, such as verses and choruses, and each has a length of its own, from 1 bar up to 400. Beats are counted from the start of the section. All of them have the same tracks, and a track sounds the same everywhere. Its notes are written for each section.
 - Tools that write notes take a `section`: its name, or `all`. Without it, they change the one that plays.
 - A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
 - A call that changes the song becomes a step in the session. A step can be switched off later without losing the ones after it.
@@ -50,15 +50,18 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
 | `mix_set` | `track`, optional `level`, `pan`, `mute`, `solo` | Sets volume, pan, mute and solo |
 | `tempo_set` | `bpm` | Changes the speed |
-| `section_add` | `name`, optional `like`, `after`, `times` | Adds a section. It starts as a copy of another one, or with nothing to play |
-| `section_set` | `section`, optional `rest`, `play`, `like`, `name`, `remove` | Says which tracks are heard in a section, lets it play the same as another one, renames it or takes it out |
+| `section_add` | `name`, optional `like`, `after`, `bars`, `times` | Adds a section. It starts as a copy of another one, or with nothing to play |
+| `section_set` | optional `section`, `bars`, `rest`, `play`, `like`, `from_version`, `name`, `remove` | Says how long a section is and which tracks are heard in it, lets it play the same as another one or as in another version, renames it or takes it out |
+| `song_arrange` | none | Makes a whole song out of a loop: intro, verses, choruses, a break and an ending. The button **Make it a song** does the same |
+| `blocks_set` | `track`, optional `action`: `copy`, `move` or `remove`, `from`, `to`, `section`, `at`, `to_section`, `to_track`, `times` | Copies a stretch of what a track plays to another place, moves it, or takes it out. That works for notes, voices and sound files |
+| `version_set` | optional `action`: `new`, `open` or `rename`, `name`, `after`, `version` | Starts another version of the song, from how it is now or was after a step, or opens one. Only you can throw one away |
 | `order_set` | `order`: a list of `section` and `times` | Sets the order of the song. A section can come more than once |
 | `audio_add` | `file`: a path, an https link, or `recording` for the one that you dropped on Helium, optional `name`, `section`, `credit`, `source`, `from`, `to`, `at`, `bpm`, `key`, `fit_key`, `shift`, `repeat_every`, `runs_on` | Adds a sound file as a track, at the speed of the song. The answer says how long and how fast it is, in what key, and when there is something to hear in it |
 | `audio_set` | optional `track`, `section`, and the same as above from `credit` on | Changes which part of a file plays, when, how fast and how high. Without a `section`, that is the part that is heard, or every part of the file if none is |
 | `reference_get` | optional `from`, `to`, in seconds | Plays the recording that you dropped on Helium to the agent, so that it can make music from it. Without `from` and `to` that is all of it, or the first four minutes |
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
-| `stage_set` | optional `view`: `stage`, `studio` or `projector`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
+| `stage_set` | optional `view`: `stage`, `studio`, `projector`, `song` or `sounds`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request |
 | `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |

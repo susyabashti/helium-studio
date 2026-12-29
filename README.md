@@ -12,7 +12,7 @@ All eight steps of the [build order](docs/stack.md) are here: a Mac app with the
 - [Technology stack](docs/stack.md): what the app is built with, what was ruled out, and the build order
 - [MCP tools](docs/mcp-tools.md): what an agent can do, and how it reaches the app
 - [Design preview](design/prototype): the working preview
-- [Song and Sounds](design/song.html): a preview of screens that are proposed and not in the app yet
+- [Song and Sounds](design/song.html): the preview that the screens Song, History and Sounds were built from
 - [Testing](docs/testing.md): what GitHub's Macs try after every push, how to get at the results, and what needs a real Mac
 
 ## Build the app
@@ -239,4 +239,4 @@ Open http://localhost:8000 in Chrome, turn the sound on and press **Play the ses
 
 No agent is connected. The preview plays a sample session, and afterwards it understands a few phrases by itself, such as "mute the drums", "faster" and "undo".
 
-For the proposed Song, History and Sounds screens, start the server in `design` instead and open http://localhost:8000/song.html.
+For the preview of the Song, History and Sounds screens, start the server in `design` instead and open http://localhost:8000/song.html.
