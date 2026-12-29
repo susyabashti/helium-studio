@@ -270,7 +270,7 @@ private struct About: View {
 }
 
 /// A track of its own, or the place of a sound that a track has now.
-private struct Places: View {
+struct Places: View {
     let studio: Studio
     let lab: Lab
     let use: (Lane?) -> Void

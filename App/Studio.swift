@@ -74,7 +74,8 @@ final class Studio: Desk {
     func showSounds() { view = .sounds }
 
     /// What is chosen on the screen that they see.
-    var pointing: String? { points[view]?() }
+    var pointing: String? { points[view]?() ?? offering() }
+    @ObservationIgnored var offering: () -> String? = { nil }
     @ObservationIgnored var points: [View: () -> String?] = [:]
 
     /// How the song is drawn, in the window and on the wall. Remembered between launches.
@@ -1120,6 +1121,7 @@ final class Studio: Desk {
         number += 1
         back = nil
         self.session = session
+        bench.settle()
         // An agent may begin a song for the recording it has just heard. Otherwise that belongs to the last song.
         if Request.current == nil, reference?.isNew == false { reference = nil }
         sound.rack.empty()

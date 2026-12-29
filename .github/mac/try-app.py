@@ -339,6 +339,27 @@ def sounds():
         numbers[f"seconds until {what}"] = round(time.time() - start, 1)
         return text
 
+    # Three to choose from. They stay above the pill until one of them is in the song.
+    def drums(name, low, dirt):
+        kick = {"layers": [{"source": "sine", "pitch": [[0, 24], [0.08, 0]], "shape": [[0, 1], [0.25, 0]], "drive": dirt}]}
+        snare = {"layers": [{"source": "noise", "cutoff": low, "shape": [[0, 1], [0.18, 0]]}]}
+        return {"name": name, "hits": [{"drum": "kick", "recipe": kick}, {"drum": "snare", "recipe": snare}]}
+    app.use("playback_set", action="play")
+    print(app.use("sound_make", sounds=[drums("Dry drums", 2500, 0), drums("Wet drums", 5000, 0.2), drums("Big drums", 9000, 0.6)]))
+    app.picture("versions of a sound, the first is heard", after=0.5)
+    time.sleep(12)
+    click(703, 784)                                                           # the second one
+    app.picture("versions of a sound, one again", after=0.6)
+    time.sleep(5)
+    click(939, 784)                                                           # "Use It"
+    app.picture("versions of a sound, where to", after=1)
+    press(53)                                                                 # Esc
+    app.use("track_update", track="Drums", instrument="Wet drums")
+    app.picture("versions of a sound, one is chosen", after=2)
+    press("z", "command")
+    app.picture("versions of a sound, back again", after=1.5)
+    app.use("playback_set", action="pause")
+
     horns = {"layers": [
         {"source": "saw", "players": 7, "detune": 14, "loose": 0.8, "width": 0.9, "cutoff": [[0, 350], [0.12, 1500]], "shape": [[0, 0], [0.09, 1]], "drive": 0.2},
         {"source": "trumpet", "players": 3, "level": -6},

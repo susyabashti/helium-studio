@@ -69,7 +69,10 @@ struct ContentView: View {
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: happening) { activity += 1 }
-            .onChange(of: studio.form) { songs.catchUp() }
+            .onChange(of: studio.form) {
+                songs.catchUp()
+                lab.follow()
+            }
             .onChange(of: studio.view) { songs.sight.look() }
             .onChange(of: [studio.turn, editor.lane?.rawValue ?? -1]) { songs.sight.follow() }
             .onChange(of: conversation.singalong.kind) { before, now in offerVoices(after: before, now) }
@@ -80,7 +83,7 @@ struct ContentView: View {
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, studio.view == .stage || isRoom, !isShowingPanel, newVoice == nil, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, studio.view == .stage || isRoom, !isShowingPanel, newVoice == nil, lab.versions.isEmpty, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
@@ -114,13 +117,13 @@ struct ContentView: View {
     private var happening: Happening {
         Happening(
             caption: studio.isNews ? studio.caption : "", isPlaying: studio.isPlaying, view: studio.view, isQuiet: conversation.isQuiet && studio.errand == nil,
-            isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held
+            isProjecting: projector.isOn, screen: projector.screen, fit: projector.fit, held: projector.held, versions: lab.versions.map(\.id)
         )
     }
 
     private struct Happening: Equatable {
         var caption: String, isPlaying: Bool, view: Studio.View, isQuiet: Bool
-        var isProjecting: Bool, screen: Projector.Screen?, fit: Projector.Fit, held: Corners.Name?
+        var isProjecting: Bool, screen: Projector.Screen?, fit: Projector.Fit, held: Corners.Name?, versions: [OwnSound.ID]
     }
 
     /// The stage, and what lies right on top of it. It takes up the whole window, with what is behind the toolbar.
@@ -142,10 +145,14 @@ struct ContentView: View {
             .onChange(of: studio.view) { projector.held = nil }
     }
 
+    /// How much room there is on both sides of the pill.
+    private var margin: CGFloat { hasPanel && hasRoomForPanel ? 318 : 16 }
+
     private var controls: some View {
         GlassEffectContainer {
             VStack(spacing: 8) {
                 if let newVoice, !isTimeline { VoicePicker(studio: studio, lane: newVoice, width: size.width - 32) { conversation.sing(on: $0) }.transition(.blurReplace) }
+                if !isSounds, !lab.versions.isEmpty { SoundTray(studio: studio, lab: lab, width: size.width - margin * 2).transition(.blurReplace) }
                 if let attachment = conversation.attachment { AttachmentChip(attachment: attachment, remove: conversation.detach).transition(.blurReplace) }
                 HStack(spacing: 10) {
                     Pill(studio: studio, conversation: conversation, offer: offer)
@@ -156,8 +163,9 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { files, _ in take(files, forAgent: true) } isTargeted: { isOfferedToAgent = $0 }
         .animation(.smooth(duration: 0.4), value: newVoice)
         .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
-        .padding(.horizontal, hasPanel && hasRoomForPanel ? 318 : 16)
-        .padding(.bottom, hasLanes && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
+        .animation(.smooth(duration: 0.4), value: lab.versions.map(\.id))
+        .padding(.horizontal, margin)
+        .padding(.bottom, hasLanes && (conversation.attachment != nil || !lab.versions.isEmpty) ? 10 : 28)      // or what stands on the pill would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }

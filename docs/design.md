@@ -77,6 +77,7 @@ One sound is large. Everything that is done to it is heard at once.
 - The picture is the sound itself. Its height is the loudness, its colour is how bright it sounds, and a big sound has more strands. The strands glow like the notes do.
 - **Keep it** puts the sound into your own pack at the right. There can be several packs.
 - **Use in the song** gives the sound a track of its own, or puts it in place of the sound that a track has now. The song keeps its own copy, so turning a dial later doesn't change a finished song.
+- Whoever asks for a sound on another screen stays there. The versions stand above the pill with a number, a small picture and their name, so nobody has to remember them while the song goes on. A click plays one again, **Use It** puts the one that was heard last into the song, and "use the second one" works, too. They go once one of them is in the song. If undo takes it out again, they are back.
 - Undo covers this screen, too: a dial, a sound that was kept, moved or removed, and a pack that is gone.
 
 ### The reasons
@@ -96,6 +97,7 @@ The choices follow the [Laws of UX](https://lawsofux.com) collected by Jon Yablo
 | Law of Uniform Connectedness | One line joins the steps, and a branch leaves it where two versions part. |
 | Postel's Law | People say it in their own words. Helium turns them into music terms. |
 | Hick's Law | One sound at a time can be changed. |
+| Working Memory | The versions of a sound keep their names on the screen until one is chosen. |
 | Choice Overload | Three ideas, never a list of hundreds. |
 | Doherty Threshold | A dial is heard in less than 0.4 seconds. |
 | Law of Common Region | Everything inside the panel is yours. |

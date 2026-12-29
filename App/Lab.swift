@@ -14,6 +14,7 @@ final class Lab {
         self.studio = studio
         catchUp()
         studio.points[.sounds] = { [weak self] in self?.pointing }
+        studio.offering = { [weak self] in self?.offering }
     }
 
     /// Where the large one is drawn, in the window.
@@ -283,7 +284,7 @@ final class Lab {
     }
 
     /// A track plays it from now on, in every section. Without one it gets a track of its own.
-    func use(on lane: Lane? = nil) {
+    func use(on lane: Lane? = nil, showing: Bool = true) {
         letGo()
         guard let sound = chosen.flatMap({ bench.sounds[$0] }) else { return }
         let form = studio.form
@@ -295,7 +296,7 @@ final class Lab {
             let choruses = form.sections.filter { $0.name.localizedCaseInsensitiveContains("chorus") }, places = form.isLoop || choruses.isEmpty ? [studio.section] : choruses
             _ = studio.add(did: "\(sound.name) plays on a new track", places.map { Change.add(lane, Track(name: sound.name, sound, notes: Self.notes(for: sound, in: $0.loop))).within($0.id) })
         }
-        studio.view = .song
+        if showing { studio.view = .song }
     }
 
     /// Something simple to begin with: a hit on every fourth bar, a beat, or the chords of the song.
@@ -327,8 +328,69 @@ final class Lab {
         }
     }
 
+    // MARK: - Beside the song
+
+    /// The ideas that somebody can still choose from, in the order in which they were heard. They stay on the screen with their names, so
+    /// that nobody has to remember them, until one of them plays in the song or they are waved away.
+    var versions: [OwnSound] {
+        let versions = bench.sounds.ideas.filter { !isSettled($0) }, used = versions.filter { !players(of: $0).isEmpty }
+        if versions.count < 2 { return used.isEmpty && versions.contains(where: isLast) ? versions : [] }
+        // An agent can put the first one into the song right away. The others are still there to compare it with.
+        return used.allSatisfy { $0.id == versions[0].id && $0.id != picked } ? versions : []
+    }
+
+    /// The one that was heard last, which is the one that “Use It” means.
+    var version: OwnSound? { versions.first(where: isLast) }
+    /// A dial makes another one of it while it is heard.
+    private func isLast(_ sound: OwnSound) -> Bool { bench.last.map { $0 == sound.id || $0 == sound.parent } == true }
+    /// The one that a hand has put into the song.
+    private var picked: OwnSound.ID?
+    /// The request that brought one of them into the song.
+    private var choice: Step.ID?
+
+    /// Whether somebody has decided about it, or about the sound that it was made from.
+    private func isSettled(_ sound: OwnSound) -> Bool {
+        var next: OwnSound? = sound, seen: Set<OwnSound.ID> = []
+        while let sound = next, seen.insert(sound.id).inserted {
+            if bench.settled.contains(sound.id) { return true }
+            next = bench.sounds.parent(of: sound)
+        }
+        return false
+    }
+
+    func settle() { bench.settle() }
+
+    /// The song has changed. As long as the choice was the last thing that happened, undo brings the others back.
+    func follow() {
+        guard versions.isEmpty, bench.sounds.ideas.contains(where: { !isSettled($0) && !players(of: $0).isEmpty }) else { return choice = nil }
+        let last = studio.session.steps.last?.request
+        if let choice, last != choice { settle() }
+        choice = choice ?? last
+    }
+
+    /// The track that one of the others plays on. Without one, somebody has to say where it should go.
+    var home: Lane? { versions.lazy.compactMap { self.players(of: $0).first }.first }
+
+    /// Makes it the large one, so that the places are its own.
+    func pickUp() { if let version { look(at: version.id) } }
+
+    /// Puts the version that was heard last into the song.
+    func pick(on lane: Lane?) {
+        guard let version else { return }
+        pickUp()
+        picked = version.id
+        use(on: lane, showing: false)
+    }
+
     // MARK: - For the agent
 
     /// What is large right now, for whoever is asked to change something about it.
     var pointing: String? { sound.map { "the sound “\($0.name)”" } }
+
+    /// Beside the song they mean one of the versions.
+    var offering: String? {
+        let names = versions.map { "“\($0.name)”" }
+        guard let version else { return nil }
+        return "the sound “\(version.name)”" + (names.count > 1 ? ", out of \(names.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))," : "")
+    }
 }

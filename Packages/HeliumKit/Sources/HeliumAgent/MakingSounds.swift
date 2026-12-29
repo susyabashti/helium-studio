@@ -36,7 +36,7 @@ extension Tools {
             text = ["Step \(step.id): \(track.name) plays “\(sounds[0].name)” now. \(desk.whenHeard())"]
         } else if try arguments.flag("play") != false {
             desk.audition(sounds)
-            text = [sounds.count == 1 ? "Made “\(sounds[0].name)”. They hear it now." : "Made \(join(sounds.map { "“\($0.name)”" })). They hear them now, one after the other, in this order."]
+            text = [sounds.count == 1 ? "Made “\(sounds[0].name)”. They hear it now." : "Made \(join(sounds.map { "“\($0.name)”" })). They hear them now, one after the other. The names stay on the screen in this order, until one of them plays in the song, so “the second one” is the second of these."]
         } else {
             text = ["Made \(join(sounds.map { "“\($0.name)”" })). They haven't heard \(sounds.count == 1 ? "it" : "them") yet."]
         }
