@@ -28,7 +28,8 @@ public struct Song: Hashable, Sendable {
         switch change {
         case .add(let lane, let track): tracks[lane] = track
         case .remove(let lane): tracks[lane] = nil
-        case .instrument(let lane, let instrument): tracks[lane]?.instrument = instrument
+        case .instrument(let lane, let instrument): tracks[lane]?.take(instrument)
+        case .sound(let lane, let sound): tracks[lane]?.take(sound.instrument, sound)
         case .timbre(let lane, let timbre): tracks[lane]?.timbre = timbre
         case .write(let lane, let notes, let from, let to):
             tracks[lane]?.notes.removeAll { $0.beat >= from && $0.beat < to }
@@ -65,6 +66,8 @@ public enum Change: Hashable, Codable, Sendable {
     case add(Lane, Track)
     case remove(Lane)
     case instrument(Lane, Instrument)
+    /// A sound that somebody made, in place of an instrument.
+    case sound(Lane, OwnSound)
     case timbre(Lane, Timbre)
     /// Puts notes in the place of those that start between two beats. An empty range only adds.
     case write(Lane, [Note], from: Double, to: Double)
@@ -92,7 +95,7 @@ public enum Change: Hashable, Codable, Sendable {
     /// The track it is about. The chords, the tempo and the sections belong to the whole song.
     public var lane: Lane? {
         switch self {
-        case .add(let lane, _), .remove(let lane), .instrument(let lane, _), .timbre(let lane, _), .write(let lane, _, _, _),
+        case .add(let lane, _), .remove(let lane), .instrument(let lane, _), .sound(let lane, _), .timbre(let lane, _), .write(let lane, _, _, _),
              .effect(let lane, _, _), .level(let lane, _), .pan(let lane, _), .mute(let lane, _), .vocal(let lane, _), .plugIns(let lane, _),
              .clip(let lane, _), .rest(let lane, _): lane
         case .within(_, let change): change.lane
@@ -105,6 +108,7 @@ public enum Change: Hashable, Codable, Sendable {
         switch self {
         case .add(_, let track): track.instrument
         case .instrument(_, let instrument): instrument
+        case .sound(_, let sound): sound.instrument
         case .within(_, let change): change.instrument
         default: nil
         }
@@ -147,7 +151,7 @@ public enum Change: Hashable, Codable, Sendable {
     public func isLike(_ other: Change) -> Bool {
         switch (self, other) {
         case (.level(let a, _), .level(let b, _)), (.pan(let a, _), .pan(let b, _)), (.mute(let a, _), .mute(let b, _)),
-             (.instrument(let a, _), .instrument(let b, _)), (.timbre(let a, _), .timbre(let b, _)),
+             (.instrument(let a, _), .instrument(let b, _)), (.instrument(let a, _), .sound(let b, _)), (.sound(let a, _), .instrument(let b, _)), (.sound(let a, _), .sound(let b, _)), (.timbre(let a, _), .timbre(let b, _)),
              (.vocal(let a, _), .vocal(let b, _)), (.plugIns(let a, _), .plugIns(let b, _)), (.clip(let a, _), .clip(let b, _)), (.rest(let a, _), .rest(let b, _)): a == b
         case (.effect(let a, let x, _), .effect(let b, let y, _)): a == b && x == y
         case (.write(let a, _, let from, let to), .write(let b, _, let first, let end)): a == b && first <= from && to <= end
@@ -162,6 +166,7 @@ public enum Change: Hashable, Codable, Sendable {
     private enum AddCodingKeys: String, CodingKey { case _0 = "lane", _1 = "track" }
     private enum RemoveCodingKeys: String, CodingKey { case _0 = "lane" }
     private enum InstrumentCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
+    private enum SoundCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
     private enum TimbreCodingKeys: String, CodingKey { case _0 = "lane", _1 = "to" }
     private enum WriteCodingKeys: String, CodingKey { case _0 = "lane", _1 = "notes", from, to }
     private enum EffectCodingKeys: String, CodingKey { case _0 = "lane", _1 = "effect", _2 = "to" }

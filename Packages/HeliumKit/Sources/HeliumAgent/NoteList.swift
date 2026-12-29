@@ -112,7 +112,7 @@ enum NoteList {
         }
     }
 
-    private static func drum(_ name: String) -> (Int, Drum?)? {
+    static func drum(_ name: String) -> (Int, Drum?)? {
         switch Arguments.simple(name) {
         case "kick", "bassdrum", "bd", "35", "36": (36, .kick)
         case "snare", "sd", "38", "40": (38, .snare)

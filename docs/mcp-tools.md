@@ -41,6 +41,9 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `track_add` | `name`, `instrument`, `notes`, optional `repeat_every`, `section`, `level`, `pan`, `effects` | Adds a track, up to 24 |
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
+| `sound_make` | `sounds`: one to three with a `name` and a `recipe`, or the `hits` of a kit, optional `track`, `play` | Makes new sounds from nothing and plays them to you. With a `track`, the first one is put into the song right away. See [Sounds from nothing](#sounds-from-nothing) |
+| `sounds_get` | optional `sound`, `play` | Lists the sounds that you have made. With `sound`, the agent gets its recipe and hears it |
+| `sound_set` | `sound`, optional `dials`, `name`, `about`, `keep`, `remove`, `play` | Turns the dials of a sound, renames it, keeps it in a pack or throws it away |
 | `chords_set` | `chords`: a list of `name` and `beats`, optional `track`, `section` | Sets the chords and plays them |
 | `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every`, `section` | Writes the notes of a track, or of a part of it |
 | `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
@@ -68,6 +71,37 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 `hum_get` with `listen` turns the microphone on. You see a count-in first, and Esc stops it. The agent gets the notes, never the sound. A hum is kept with its song, so an agent can read it again with another `feel`: `tight` puts the notes on the grid, `loose` leaves them as you sang them.
 
 `vocals_record` turns the microphone on in the same way. The recording stays on your Mac, inside the song. The agent learns which notes you sang and never gets the sound.
+
+## Sounds from nothing
+
+An agent isn't limited to Helium's instruments. It can write a sound of its own as a recipe, and Helium turns that into real audio in a moment. You say what you want in everyday words, such as "huge brass, like in a film" or "a drum you feel in your stomach", and never see the recipe.
+
+A recipe has up to twelve layers and a finish. A layer starts with something that vibrates: a wave, noise, a plucked string, a body that rings, or one of the instruments that people recorded. It says how many play at once and how unevenly, how loudness, pitch and brightness move, and what the body of the instrument does to it. The finish is what the whole sound goes through, such as drive, echo and a hall.
+
+```json
+{
+  "sounds": [{
+    "name": "Valley horns",
+    "about": "Many horns, far apart, in a wide valley",
+    "note": "C3",
+    "recipe": {
+      "layers": [
+        { "source": "saw", "players": 7, "detune": 14, "loose": 0.8, "width": 0.9, "cutoff": [[0, 350], [0.12, 1500]], "shape": [[0, 0], [0.09, 1]], "drive": 0.2 },
+        { "source": "sine", "octave": -1, "level": -8 }
+      ],
+      "finish": { "space": 0.45, "space_time": 3.2 }
+    }
+  }]
+}
+```
+
+- **The agent listens.** The answer has the sound itself for an agent with ears, and what Helium measured for every agent: how bright it is, how fast it starts, how long it lasts, how wide it is. If you dropped a recording, it also says in which octaves the sound is unlike it. So the agent can try again before it answers you.
+- **You listen too.** New sounds are played to you one after another, while the song is silent for a moment.
+- **Six dials do the rest.** Darker or brighter, smaller or bigger, softer or harder start, cleaner or rougher, shorter or longer, closer or farther away. Each works on every sound, whatever its recipe is.
+- **Good ones are kept in packs.** A pack is a file in `~/Library/Application Support/Helium Studio/Sounds`, and any song can use what is in it. A song has its own copy of the sounds that it plays, so it sounds the same on another Mac and long after you have changed a sound.
+- **Three kinds.** `notes` is played higher and lower. `hit` is one event that always plays to its end, such as an impact or a riser. `kit` has a sound for each drum.
+
+Helium plays a recipe once for every third note and then uses that like the recordings of its other instruments ([Baking.swift](../Packages/HeliumKit/Sources/HeliumSound/Baking.swift)). So a sound with 40 voices costs the song no more than a flute does. While a new version is on its way, the one before it is still heard.
 
 ## Recordings to make music from
 
@@ -107,6 +141,7 @@ Most people know what they want when they hear it, but not what it is called. An
 - [PlainWords.swift](../Packages/HeliumKit/Sources/HeliumAgent/PlainWords.swift) says how to work with somebody who asks for a mood, a place or a band: play something first, make changes big enough to notice, keep what they liked when it isn't right yet, and write captions in everyday words.
 - `effect_set`, `mix_set` and `track_update` say what can be heard. A lowpass of 0.5 is clear on a super saw and hardly there on a warm pad, and drive takes the punch out of drums. The numbers are measured with Helium's own sounds, and [HeardTests.swift](../Packages/HeliumKit/Tests/HeliumSoundTests/HeardTests.swift) fails when they are no longer true. A new instrument needs its place in both.
 - The answer to a change says what Helium heard. If nobody would notice it, if the other tracks cover a new one, or if the drums stand out less than before, the agent learns it while the change still waits, and can put it right before you hear it.
+- `sound_make` tells an agent how real sounds come about: many players who are a little apart, a bottom an octave below, a start that opens. [MakingSoundsTests.swift](../Packages/HeliumKit/Tests/HeliumAgentTests/MakingSoundsTests.swift) plays the example that it gives.
 - `track_add` describes each instrument with words that people use for it, such as "a music box" for a high bell.
 
 To know this, Helium plays the section to itself, many times faster than you would hear it, once with the change and once without. It compares how loud, how bright and how wide a track is, and how far it comes through in the song ([Listening.swift](../Packages/HeliumKit/Sources/HeliumAgent/Listening.swift)). That takes less than a second, stays on your Mac, and never touches what is playing. It can tell that a change is there, not that it is beautiful. Plug-ins are left out, because they only work in the song that plays. In a big song it plays only the tracks that have changed, and adds the difference to the sound that it knows already.

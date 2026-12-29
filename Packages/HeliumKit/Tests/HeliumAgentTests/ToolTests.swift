@@ -55,6 +55,14 @@ final class TestDesk: Desk {
         return add(did: did, changes)
     }
     func export(as kind: SoundKind) async throws -> URL { URL(filePath: "/Music/\(session.title).\(kind.rawValue)") }
+    /// Their own sounds, which all are what `portrait` says, and those that they heard on their own.
+    var sounds = Sounds()
+    var portrait = Portrait(shape: [Float](repeating: 1, count: 160), brightness: [Float](repeating: 0.35, count: 160), seconds: 2, isHeld: true, attack: 0.09, width: 0.4, octaves: [-6, -3, -4, -8, -14, -20, -30, -40, -60])
+    var goal: Portrait?
+    var auditions: [[String]] = []
+    func taste(_ sound: OwnSound) async -> Taste? { Taste(portraits: sound.hits.map { _ in portrait }, recording: Recording(samples: [1, 2, 3, 4], rate: 10)) }
+    func portray(_ recording: Recording) async -> Portrait? { goal }
+    func audition(_ sounds: [OwnSound]) { auditions.append(sounds.map(\.name)) }
     /// What the person sees. Nil is the ring.
     var shown: Set<Lane>?
     func showStage() { shown = nil }

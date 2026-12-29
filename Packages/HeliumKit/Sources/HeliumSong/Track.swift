@@ -84,6 +84,8 @@ public struct Track: Hashable, Codable, Sendable {
     public var vocal: Vocal?
     /// What it plays of a sound file, if it does.
     public var clip: Clip?
+    /// What it sounds like, if it isn't one of Helium's instruments.
+    public var sound: OwnSound?
     /// It is left out for now, but keeps what it has to play.
     public var isResting = false
 
@@ -103,7 +105,18 @@ public struct Track: Hashable, Codable, Sendable {
         self.clip = clip
     }
 
-    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal, clip, isResting }
+    public init(name: String, _ sound: OwnSound, notes: [Note] = []) {
+        self.init(name: name, instrument: sound.instrument, notes: notes)
+        self.sound = sound
+    }
+
+    /// Another instrument, or a sound that somebody made, plays the same notes.
+    mutating func take(_ instrument: Instrument, _ sound: OwnSound? = nil) { (self.instrument, self.sound) = (instrument, sound) }
+
+    /// What people call the thing that plays it.
+    public var instrumentName: String { sound?.name ?? instrument.name }
+
+    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal, clip, sound, isResting }
 
     /// Songs from before there were plug-ins say nothing about them, and the same goes for what came later.
     public init(from decoder: any Decoder) throws {
@@ -117,6 +130,7 @@ public struct Track: Hashable, Codable, Sendable {
         plugIns = try values.decodeIfPresent([PlugIn].self, forKey: .plugIns) ?? []
         vocal = try values.decodeIfPresent(Vocal.self, forKey: .vocal)
         clip = try values.decodeIfPresent(Clip.self, forKey: .clip)
+        sound = try values.decodeIfPresent(OwnSound.self, forKey: .sound)
         isResting = try values.decodeIfPresent(Bool.self, forKey: .isResting) ?? false
     }
 
@@ -132,6 +146,7 @@ public struct Track: Hashable, Codable, Sendable {
         if !plugIns.isEmpty { try values.encode(plugIns, forKey: .plugIns) }
         try values.encodeIfPresent(vocal, forKey: .vocal)
         try values.encodeIfPresent(clip, forKey: .clip)
+        try values.encodeIfPresent(sound, forKey: .sound)
         if isResting { try values.encode(isResting, forKey: .isResting) }
     }
 

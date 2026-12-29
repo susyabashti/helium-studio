@@ -458,7 +458,7 @@ public enum Phrases {
         let wanted = plain(spoken), tracks = Lane.allCases.compactMap { lane in song.tracks[lane].map { (lane, $0) } }
         let named = tracks.filter { plain($0.1.name) == wanted }
         if !named.isEmpty { return named.count == 1 ? named[0].1 : nil }
-        let known = tracks.filter { nicknames($0.0, $0.1.instrument).contains { plain($0) == wanted } }
+        let known = tracks.filter { nicknames($0.0, $0.1).contains { plain($0) == wanted } }
         if known.count > 1, known.allSatisfy({ $0.1.vocal != nil }) { return known.first { $0.0 == lastVoice }?.1 }
         return known.count == 1 ? known[0].1 : nil
     }
@@ -478,9 +478,9 @@ public enum Phrases {
         return name
     }
 
-    private static func nicknames(_ lane: Lane, _ instrument: Instrument) -> [String] {
-        let kind = switch instrument {
-        case .discoKit, .eightOhEightKit, .acousticKit: ["drums", "beat", "kit", "percussion"]
+    private static func nicknames(_ lane: Lane, _ track: Track) -> [String] {
+        let kind = switch track.instrument {
+        case .discoKit, .eightOhEightKit, .acousticKit, .ownKit: ["drums", "beat", "kit", "percussion"]
         case .analogBass, .subBass, .acidBass, .bassGuitar: ["bass"]
         case .piano, .housePiano, .electricPiano: ["piano", "keys"]
         case .acousticGuitar, .electricGuitar, .rockGuitar: ["guitar"]
@@ -494,6 +494,6 @@ public enum Phrases {
         case .vocals: ["voice", "singing", "singer", "my voice", "my vocals", "my singing", "me"]
         default: [String]()
         }
-        return [instrument.name] + kind + (lane == .arpeggiator ? ["arp", "arpeggio"] : [])
+        return [track.instrumentName] + kind + (lane == .arpeggiator ? ["arp", "arpeggio"] : [])
     }
 }

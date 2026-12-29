@@ -5,9 +5,9 @@ import HeliumSong
 /// Listens to loops while nobody hears it, many times faster than they play, and remembers what they sounded like.
 @MainActor
 final class Hearing {
-    /// Where recorded voices, sound files and recorded instruments come from, or nil for one that isn't ready.
+    /// Where recorded voices, sound files and the notes that were recorded or made before come from, or nil for one that isn't ready.
     struct Sources {
-        var voice: (Recipe) -> Sound?, file: (Cut) -> Sound?, tones: (Instrument) -> Tones?
+        var voice: (Recipe) -> Sound?, file: (Cut) -> Sound?, tones: (Track) -> Tones?
     }
 
     private let rate: Double, sources: Sources
@@ -24,7 +24,7 @@ final class Hearing {
     /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play.
     func listen(to song: Song) async -> Impression {
         let arrangement = Arrangement(always: song), missing = Set(arrangement.parts.filter { part in
-            part.track.instrument.isRecorded && sources.tones(part.track.instrument) == nil
+            part.track.instrument.hasTones && part.track.isPlaying && sources.tones(part.track) == nil
                 || arrangement.pieces(of: part).contains { $0.recipe.map { sources.voice($0) == nil } ?? $0.cut.map { sources.file($0) == nil } ?? false }
         }.map(\.lane)), loop = Loop(arrangement: arrangement, missing: missing)
         if let index = heard.firstIndex(where: { $0.loop == loop }) {
@@ -94,7 +94,9 @@ final class Hearing {
     private static func kicks(of song: Song) -> [Lane: Track] {
         song.tracks.compactMapValues { track in
             guard track.instrument.isKit, track.isPlaying, !track.mix.isMuted, track.notes.contains(where: { $0.drum == .kick }) else { return nil }
-            return Track(name: "", instrument: track.instrument, notes: track.notes.filter { $0.drum == .kick })
+            var kicks = Track(name: "", instrument: track.instrument, notes: track.notes.filter { $0.drum == .kick })
+            kicks.sound = track.sound
+            return kicks
         }
     }
 
