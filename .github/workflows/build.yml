@@ -56,7 +56,8 @@ jobs:
 
       - name: App
         run: |
-          xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
+          xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -showBuildTimingSummary > "$RUNNER_TEMP/build.log" || { grep -E "error:|warning:" "$RUNNER_TEMP/build.log"; tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
           ditto -c -k --keepParent "$RUNNER_TEMP/build/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/out/Helium Studio.zip"
 
       - name: Agent tools

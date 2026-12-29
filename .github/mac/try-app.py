@@ -113,6 +113,10 @@ class Helium:
             time.sleep(0.2)
         raise AssertionError(f"{self.name}: “{words}” is not in the song: {song[:200]}")
 
+    def steps(self):
+        """What was done to the song and still counts."""
+        return {line.split(". ", 1)[1] for line in self.use("session_get", detail="steps").split("\nSteps:\n")[-1].splitlines() if ". " in line}
+
     def picture(self, name, after=1.5, second=False):
         """What the display shows, or the one behind it."""
         time.sleep(after)
@@ -224,15 +228,17 @@ def talk():
     press(36)                                                                 # Return
     start = time.time()
     app.picture("the agent at work", after=0.5)
-    app.wait("100 BPM", 40)
+    app.wait("Bass quieter", 40)
     numbers["seconds until the agent's change is there"] = round(time.time() - start, 1)
+    if not {"100 beats per minute", "Bass quieter"} <= app.steps():
+        problems.append(f"agent: the sentence did not reach the song: {app.steps()}")
     app.picture("after the agent")
     if not any("Make it dreamier" in file.read_text() for file in app.home.rglob("*.helium")):
         problems.append("agent: the song doesn't remember what was said.")
     press("z", "command")
     app.wait("122 BPM")
-    if "Bass quieter (off)" not in app.use("session_get", detail="steps"):
-        problems.append("agent: one undo did not take back the whole sentence.")
+    if left := {"100 beats per minute", "Bass quieter"} & app.steps():
+        problems.append(f"agent: one undo left something of the sentence behind: {', '.join(sorted(left))}.")
     app.quit()
 
 
