@@ -302,6 +302,7 @@ def song():
     click(640, 400)
     app.picture("song, after a click", after=1)
     press(53)
+    app.picture("song, nothing is chosen", after=1)
     app.use("stage_set", view="studio")
     app.picture("studio, a long part", after=3)
     app.use("playback_set", section="Verse", mode="loop")
