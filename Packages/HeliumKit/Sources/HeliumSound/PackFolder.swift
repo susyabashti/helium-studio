@@ -148,7 +148,9 @@ public enum PackFolder {
         return (instruments.map { instrument in
             var map = instrument.map
             for index in map.regions.indices { map.regions[index].path = "\(path)/\(map.regions[index].path)" }
-            return PackPlan.Instrument(path: "\(path)/\(instrument.name.replacing("/", with: " "))", map: map, isKit: instrument.isKit)
+            // One that is alone is often just called “Instrument”.
+            let name = instruments.count == 1 ? URL(filePath: path).deletingPathExtension().lastPathComponent : instrument.name.replacing("/", with: " ")
+            return PackPlan.Instrument(path: "\(path)/\(name)", map: map, isKit: instrument.isKit)
         }, Dictionary(uniqueKeysWithValues: needed.map { ("\(path)/\($0)", folder.appending(path: $0)) }))
     }
 }

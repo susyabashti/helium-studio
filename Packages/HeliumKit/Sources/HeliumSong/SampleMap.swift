@@ -16,7 +16,34 @@ public struct SampleMap: Equatable, Sendable {
         public var offset = 0
         /// It always sounds the same, whatever key it is on.
         public var isFixed = false
+        public var envelope = Envelope()
     }
+
+    /// How loud a note is from its start to its end. A piano that goes round has to die away, which its recording doesn't do by itself.
+    public struct Envelope: Hashable, Sendable {
+        /// In seconds. `decay` is how long it would take to fall by 100 decibels, and `release` the same once nobody holds it any more.
+        public var attack = 0.0, hold = 0.0, decay = 0.0, release: Double?
+        /// Where it stops falling, in decibels below the top.
+        public var fall = 0.0
+
+        /// The same as a line for a layer, or nil if it makes no difference.
+        var shape: Motion? {
+            var points: [Motion.Point] = attack > 0.02 ? [.init(0, 0), .init(min(attack, 8), 1)] : [.init(0, 1)]
+            if fall > 1 {
+                let start = min(attack + hold, 16), pace = max(decay, 0.02) / 100
+                if hold > 0.01 { points.append(.init(start, 1)) }
+                for drop in [3.0, 6, 12, 20, 30, 45, 60] where drop < fall { points.append(.init(start + drop * pace, pow(10, -drop / 20))) }
+                points.append(.init(start + min(fall, 70) * pace, fall >= 60 ? 0 : pow(10, -fall / 20)))
+            }
+            guard points.count > 1 else { return nil }
+            var shape = Motion(1)
+            shape.points = points
+            return shape
+        }
+    }
+
+    /// That of the instrument in the middle of its keys.
+    var envelope: Envelope { regions.isEmpty ? Envelope() : regions[regions.count / 2].envelope }
 
     public var regions: [Region] = []
 
@@ -87,6 +114,9 @@ public struct SampleMap: Equatable, Sendable {
             var region = Region(path: words["sample"]!.replacing("\\", with: "/"), keys: low...high, note: center - shift)
             region.offset = Int(number(words, "offset") ?? 0)
             region.isFixed = number(words, "pitch_keytrack") == 0
+            // Here the time is how long it takes to get to where it stays, in percent.
+            let stays = min(max(number(words, "ampeg_sustain") ?? 100, 0), 100), fall = stays > 0.1 ? -20 * log10(stays / 100) : 60, time = number(words, "ampeg_decay") ?? 0
+            region.envelope = Envelope(attack: number(words, "ampeg_attack") ?? 0, hold: number(words, "ampeg_hold") ?? 0, decay: fall > 1 ? time / fall * 100 : 0, release: number(words, "ampeg_release").map { $0 * 1.6 }, fall: fall)
             if ["loop_continuous", "loop_sustain"].contains(words["loop_mode"] ?? words["loopmode"] ?? ""), let start = number(words, "loop_start") ?? number(words, "loopstart"), let end = number(words, "loop_end") ?? number(words, "loopend"), end > start, start >= 0 {
                 region.loop = Int(start)...Int(end)
             }

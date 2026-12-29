@@ -22,7 +22,7 @@ public struct PackPlan {
 
         public init(path: String, map: SampleMap, isKit: Bool? = nil) { (self.path, self.map, self.isKit) = (path, map, isKit ?? map.isKit) }
 
-        var name: String { path.split(separator: "/").last.map { $0.replacing(/\.[sS][fF][zZ]$/, with: "").replacing("_", with: " ").trimmingCharacters(in: .whitespaces) } ?? path }
+        var name: String { path.split(separator: "/").last.map { $0.replacing(/\.[sS][fF][zZ]$/, with: "").replacing(/[-_ ]\d{8}$/, with: "").replacing("_", with: " ").trimmingCharacters(in: .whitespaces) } ?? path }
     }
 
     /// As many files as one pack can have, and as many instruments.
@@ -85,7 +85,8 @@ public struct PackPlan {
                 guard !parts.isEmpty else { continue }
                 let notes = parts.compactMap(\.note).sorted()
                 sound.home = min(max(Int(notes[notes.count / 2].rounded()), 12), 108)
-                sound.hits = [OwnSound.Hit(name: sound.name, Design([.init(.files(parts))]))]
+                let envelope = instrument.map.envelope
+                sound.hits = [OwnSound.Hit(name: sound.name, Design([.init(.files(parts), envelope.shape.map { [.shape: $0] } ?? [:])], release: envelope.release.flatMap { $0 > 0.05 ? min($0 * 0.4, 6) : nil }))]
             }
             let needed = sound.fileNames
             var seen: Set<Audio.ID> = []

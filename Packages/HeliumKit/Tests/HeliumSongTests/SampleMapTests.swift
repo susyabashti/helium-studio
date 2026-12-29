@@ -25,6 +25,14 @@ struct SampleMapTests {
         #expect(map.regions[1].loop == 1000...9000 && map.regions[2].loop == nil && map.regions[2].offset == 48 && !map.isKit)
     }
 
+    @Test func aPianoThatGoesRoundDiesAway() throws {
+        #expect(SampleMap("<region>sample=a.wav").envelope.shape == nil)
+        let harp = try #require(SampleMap("<region>sample=a.wav loop_mode=loop_continuous ampeg_decay=6 ampeg_sustain=0 ampeg_release=1").envelope.shape)
+        #expect(harp.start == 1 && harp.end == 0 && abs(harp.length - 6) < 1e-9 && zip(harp.points, harp.points.dropFirst()).allSatisfy { $0.value > $1.value && $0.time < $1.time })
+        let strings = try #require(SampleMap("<region>sample=a.wav ampeg_attack=0.4 ampeg_decay=1 ampeg_sustain=50").envelope.shape)
+        #expect(strings.points.first == .init(0, 0) && strings.points[1] == .init(0.4, 1) && abs(strings.end - 0.5) < 1e-9 && abs(strings.length - 1.4) < 1e-9)
+    }
+
     @Test func aMapOfDrumsIsAKit() throws {
         let map = SampleMap("<region>sample=a/Kick.wav key=36\n<region>sample=a/Snare 2.wav key=38\n<region>sample=a/x1.wav key=46\n<region>sample=a/Shaker.wav key=70")
         #expect(map.isKit && !SampleMap("<region>sample=a.wav key=60 <region>sample=b.wav key=62").isKit)
@@ -40,6 +48,7 @@ struct SampleMapTests {
         #expect(font.instruments.map(\.name) == ["Glass", "Drums"] && font.instruments.map(\.isKit) == [false, true])
         let glass = font.instruments[0].map.regions
         #expect(glass.map(\.keys) == [0...59, 60...127] && glass.map(\.note) == [48, 72.5] && glass[0].loop == 10...90 && glass[1].loop == nil)
+        #expect(glass[0].envelope.fall == 6 && glass[0].envelope.decay == 2 && glass[0].envelope.release == nil)
         let two = try #require(font.file(at: glass[0].path)), one = try #require(font.file(at: glass[1].path))
         #expect(two.count == 44 + 400 && two[22] == 2 && one.count == 44 + 200 && one[22] == 1)
         #expect(two[44] == 1 && two[46] == 2 && one[44] == 3, "Both sides, one sample after the other")
@@ -70,8 +79,8 @@ struct SampleMapTests {
             chunk("pgen", words([(41, 1), (41, 0), (0, 0)])),
             chunk("inst", name("Glass") + number(0, 2) + name("Drums") + number(4, 2) + name("EOI") + number(5, 2)),
             // The first zone of the glass is for all of it: it goes round.
-            chunk("ibag", [0, 1, 4, 7, 11, 14].reduce(Data()) { $0 + number($1, 2) + number(0, 2) }),
-            chunk("igen", words([(54, 1), (43, 59 << 8), (58, 48), (53, 0), (43, 59 << 8), (58, 48), (53, 1), (43, 127 << 8 | 60), (54, 0), (52, -50), (53, 2), (43, 36 << 8 | 36), (56, 0), (53, 3), (0, 0)])),
+            chunk("ibag", [0, 3, 6, 9, 13, 16].reduce(Data()) { $0 + number($1, 2) + number(0, 2) }),
+            chunk("igen", words([(54, 1), (36, 1200), (37, 60), (43, 59 << 8), (58, 48), (53, 0), (43, 59 << 8), (58, 48), (53, 1), (43, 127 << 8 | 60), (54, 0), (52, -50), (53, 2), (43, 36 << 8 | 36), (56, 0), (53, 3), (0, 0)])),
             chunk("shdr", head("Low L", 0, note: 48, kind: 4, partner: 1) + head("Low R", 1, note: 48, kind: 2, partner: 0) + head("High", 2, note: 72, kind: 1, partner: 0) + head("Kick", 3, note: 60, kind: 1, partner: 0) + head("EOS", 0, note: 0, kind: 0, partner: 0)),
         ]
         let data = Data("sfbk".utf8) + list("sdta", [chunk("smpl", samples)]) + list("pdta", parts)

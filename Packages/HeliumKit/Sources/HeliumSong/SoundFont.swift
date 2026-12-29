@@ -56,7 +56,7 @@ public struct SoundFont {
     /// Numbers that a zone sets, by what they are about.
     private typealias Zone = [Int: Int]
 
-    private enum Word { static let keys = 43, loudness = 44, instrument = 41, sample = 53, loop = 54, semitones = 51, cents = 52, root = 58, scale = 56, startLoop = 2, endLoop = 3 }
+    private enum Word { static let keys = 43, loudness = 44, instrument = 41, sample = 53, loop = 54, semitones = 51, cents = 52, root = 58, scale = 56, startLoop = 2, endLoop = 3, attack = 34, hold = 35, decay = 36, fall = 37, release = 38 }
 
     private func zones(_ bags: String, _ words: String, _ range: Range<Int>) -> [Zone] {
         guard let bags = parts[bags], let words = parts[words] else { return [] }
@@ -118,6 +118,9 @@ public struct SoundFont {
             let shift = Double(Self.signed(words[Word.semitones]) + Self.signed(preset[Word.semitones])) + Double(Self.signed(words[Word.cents]) + Self.signed(preset[Word.cents]) + sample.cents) / 100
             var region = SampleMap.Region(path: Self.path(index), keys: keys, note: Double(root) - shift)
             region.isFixed = words[Word.scale] == 0
+            // Times are in cents of a second, and what a preset says is added.
+            func time(_ word: Int) -> Double { words[word] == nil && preset[word] == nil ? 0 : pow(2, Double((words[word].map(Self.signed) ?? -12_000) + Self.signed(preset[word])) / 1200) }
+            region.envelope = .init(attack: time(Word.attack), hold: time(Word.hold), decay: time(Word.decay), release: words[Word.release] == nil ? nil : time(Word.release), fall: Double(min(max(Self.signed(words[Word.fall]) + Self.signed(preset[Word.fall]), 0), 1000)) / 10)
             let start = sample.loopStart - sample.start + Self.signed(words[Word.startLoop]), end = sample.loopEnd - sample.start + Self.signed(words[Word.endLoop])
             if (words[Word.loop] ?? 0) & 1 == 1, start >= 0, end > start + 8 { region.loop = start...end }
             return (region, loudness.contains(100) ? 0 : min(abs(loudness.lowerBound - 100), abs(loudness.upperBound - 100)))

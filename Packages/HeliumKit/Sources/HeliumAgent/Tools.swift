@@ -138,9 +138,9 @@ public enum Tools {
         ),
         Tool(
             name: "pack_add", title: "Take in a sample pack",
-            about: "Takes in a whole pack of samples: a folder or a zip file on this Mac, or an https link to a zip file. Every sound file of up to 20 seconds in it becomes a sound that tracks can play by its name, and the drums become a kit as well. Use it when they name a pack that they have, or when you find a free one on the web that everybody may use. For a single file, use sound_make.",
+            about: "Takes in a whole pack of samples: a folder, a zip, 7z or tar file, or a SoundFont (sf2) on this Mac, or an https link to one of these. Every sound file of up to 20 seconds in it becomes a sound that tracks can play by its name, and the drums become a kit as well. Of a pack with SFZ or SoundFont instruments, every instrument does. Use it when they name a pack that they have, or when you find a free one on the web that everybody may use. For a single file, use sound_make.",
             schema: object([
-                ("file", #"{"type":"string","description":"The path of a folder or a zip file, or the link to a zip file."}"#),
+                ("file", #"{"type":"string","description":"The path of a folder or a file with a pack in it, or the link to one."}"#),
                 ("name", #"{"type":"string","description":"What to call the pack. Its own name if you leave it out."}"#),
                 ("credit", #"{"type":"string","description":"Who made it, and the license."}"#),
             ], required: ["file"])
