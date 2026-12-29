@@ -130,7 +130,7 @@ struct CuttingTests {
         let shelf = Self.shelf
         let (pack, left) = try await PackFolder.read(folder, named: "Horns", with: PackFolder.Reader(shelf: shelf) { place in
             #expect(place.path.contains("/Samples/Horn C"), "Only what an instrument plays is taken in")
-            let file = Audio(id: String(repeating: place.lastPathComponent.contains("C3") ? "3c" : "4c", count: 32), name: place.lastPathComponent, kind: "wav", seconds: 40_000 / 44_100)
+            let file = Audio(id: String(repeating: place.lastPathComponent.contains("C3") ? "5e" : "6f", count: 32), name: place.lastPathComponent, kind: "wav", seconds: 40_000 / 44_100)
             try shelf.keep(Data(contentsOf: place), as: file)
             return file
         } rate: { _ in 44_100 })

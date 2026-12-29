@@ -13,7 +13,7 @@ import Testing
     @Test func aPlugInIsPlayedNoteByNote() async throws {
         let band = try #require(band), begin = ContinuousClock.now
         let (file, parts) = try await PlugInPlayer.play(band, program: 48, shelf: shelf)
-        print("PlugInPlayer took \(ContinuousClock.now - begin) for \(parts.count) notes, \(file.seconds) seconds")
+        #expect(ContinuousClock.now - begin < .seconds(20), "An agent waits for this")
         #expect(parts.count > 12 && parts.allSatisfy { $0.loop == .somewhere } && file.name == "DLSMusicDevice program 48", "\(parts.count)")
         for part in parts where part.note.map({ (48...72).contains($0) }) == true {
             let heard = try #require(Cutter.snippet(of: file, from: part.from, to: part.to, shelf: shelf).note, "\(part)")
