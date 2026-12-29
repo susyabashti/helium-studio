@@ -8,6 +8,10 @@
 #include <cstdint>
 #include <vector>
 
+#if defined(__x86_64__)
+#include <xmmintrin.h>
+#endif
+
 namespace helium {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -16,6 +20,19 @@ constexpr int kBlock = 32;                       // frames rendered at a time; a
 inline double hertz(double midi) { return 440.0 * std::pow(2.0, (midi - 69.0) / 12.0); }
 inline double cents(double c) { return std::pow(2.0, c / 1200.0); }
 inline float decibels(float db) { return std::pow(10.0f, db / 20.0f); }
+
+// Very quiet tails turn into denormal numbers, which are slow. Treat them as silence while rendering.
+struct FlushTiny {
+#if defined(__aarch64__)
+    uint64_t was;
+    FlushTiny() { __asm__ volatile("mrs %0, fpcr" : "=r"(was)); __asm__ volatile("msr fpcr, %0" : : "r"(was | (uint64_t(1) << 24))); }
+    ~FlushTiny() { __asm__ volatile("msr fpcr, %0" : : "r"(was)); }
+#elif defined(__x86_64__)
+    unsigned was = _mm_getcsr();
+    FlushTiny() { _mm_setcsr(was | 0x8040); }
+    ~FlushTiny() { _mm_setcsr(was); }
+#endif
+};
 
 // How far to move each sample to approach a target with time constant `tau`.
 inline float approach(double tau, double rate) { return float(1.0 - std::exp(-1.0 / (tau * rate))); }

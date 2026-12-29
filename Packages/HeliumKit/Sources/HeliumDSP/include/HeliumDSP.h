@@ -69,6 +69,11 @@ typedef struct {
     int32_t loopStart, loopEnd;                // a note that is held goes round between these. Both are 0 if it dies away by itself
 } HeliumTone;
 
+// All tones of one instrument, lowest first. `release` is called once, on the control thread, when nothing can play them any more, and
+// then what they point to can go.
+typedef struct HeliumBank HeliumBank;
+typedef void (*HeliumBankRelease)(void *context);
+
 // A recording that is ready to play, at the speed the song has.
 typedef struct HeliumSound HeliumSound;
 
@@ -83,8 +88,7 @@ typedef void (*HeliumInsertRelease)(void *context);
 typedef struct {
     int32_t lane;
     HeliumPatch patch;
-    const HeliumTone *tones;                   // lowest first, or null. They have to stay for as long as the engine does
-    int32_t toneCount;
+    const HeliumBank *bank;                    // what the two voices with tones play, or null
     float brightness;                          // -1 to 1
     float level;                               // 1 is as it was made
     float pan;                                 // -1 left to 1 right
@@ -139,7 +143,9 @@ bool helium_engine_is_silent(const HeliumEngine *engine);
 // Audio thread. `hostTime` is when the first frame reaches the output.
 void helium_engine_render(HeliumEngine *engine, float *left, float *right, int32_t frames, uint64_t hostTime);
 
-// Any thread. A song keeps the sounds and inserts it was given, so these only let go of them. Making one can take a moment.
+// Any thread. A song keeps the banks, sounds and inserts it was given, so these only let go of them. Making one can take a moment.
+HeliumBank *helium_bank_create(const HeliumTone *tones, int32_t count, void *context, HeliumBankRelease release);
+void helium_bank_destroy(HeliumBank *bank);
 HeliumSound *helium_sound_create(const float *left, const float *right, int32_t frames);
 void helium_sound_destroy(HeliumSound *sound);
 int32_t helium_sound_length(const HeliumSound *sound);
@@ -186,6 +192,79 @@ HeliumSound *helium_sing(const HeliumTake *take, const HeliumArrangement *arrang
 
 // What makes any other sound as loud as a voice that was sung this way.
 float helium_sound_gain(const float *left, const float *right, int32_t frames, double sampleRate);
+
+// MARK: Sounds that are made from nothing
+
+#define HELIUM_STEP 32                         // whatever moves in a design has a value for every so many frames, at HELIUM_TONE_RATE
+#define HELIUM_DESIGN_LAYERS 12
+#define HELIUM_DESIGN_PLAYERS 16
+#define HELIUM_DESIGN_PARTIALS 64
+
+typedef enum {
+    HeliumSourceWave,                          // a wave with these harmonics
+    HeliumSourceSaw, HeliumSourceSquare,
+    HeliumSourcePulse,                         // a square whose upper half can be narrower than the lower one
+    HeliumSourceNoise,
+    HeliumSourceString,                        // plucked, or struck
+    HeliumSourceBody,                          // something hard that rings: each partial has its own pitch and dies away by itself
+    HeliumSourceTones,                         // what somebody recorded
+} HeliumSource;
+
+typedef enum { HeliumFilterNone, HeliumFilterLow, HeliumFilterSteep, HeliumFilterHigh, HeliumFilterBand, HeliumFilterNotch } HeliumFilter;
+
+// How something moves while a note sounds: a value for each step, and the last one from then on. Null if there is none.
+typedef struct { const float *values; int32_t count; } HeliumMotion;
+
+// A place in the spectrum that is louder than its surroundings, or quieter.
+typedef struct { float hertz, decibels, width; } HeliumPeak;
+
+// One of the sounds that together are a design. All of them play at the same time.
+typedef struct {
+    int32_t source;
+    float partials[3 * HELIUM_DESIGN_PARTIALS]; // a wave: how strong each harmonic is. A body: how high, how strong and how many seconds, for each
+    int32_t partialCount;
+    float colour;                              // of noise: 0 is white, 1 is pink, 2 is a rumble. Of a string: how bright it is, 0 to 1
+    float ring;                                // seconds until a string has died away
+    const HeliumTone *tones; int32_t toneCount; // lowest first
+    float shift;                               // in semitones, away from the note
+    float hertz;                               // above 0, it sounds at this pitch whatever the note is
+    int32_t players;
+    float detune;                              // in cents: how far apart the players are
+    float loose;                               // 0 to 1: how little they play like one machine
+    float width;                               // 0 to 1: how far apart they sit
+    float pan;                                 // -1 to 1
+    float gain;
+    HeliumMotion pitch;                        // in semitones
+    HeliumMotion level;                        // 0 to 1
+    HeliumMotion bend; float ratio;            // how far a sine at `ratio` times the pitch bends the wave, in turns
+    HeliumMotion narrow;                       // how wide the upper half of a pulse is, 0 to 1
+    HeliumMotion drive;                        // 0 to 1
+    int32_t filter;
+    HeliumMotion cutoff;                       // in hertz, at middle C
+    HeliumMotion resonance;                    // 0 to 1
+    float follow;                              // how far the cutoff goes along with the note, 0 to 1
+    float vibrato, vibratoRate, vibratoDelay;  // in semitones, times a second, and seconds until it is all there
+    HeliumPeak peaks[8]; int32_t peakCount;
+} HeliumLayer;
+
+// What all of them go through together.
+typedef struct {
+    float drive, crush, squeeze, chorus, width; // 0 to 1, and a width of 1 is as it was made
+    float lows, mids, highs;                   // in decibels
+    float echo, echoTime;                      // 0 to 1, and in seconds
+    float space, spaceTime, spaceTone;         // how much of a room, how many seconds it rings, and from 0, dark, to 1, bright
+    HeliumMotion lowpass, highpass;            // in hertz
+} HeliumFinish;
+
+typedef struct HeliumDesign HeliumDesign;
+
+// Any thread. A design can be played on several threads at once. The motions and tones have to stay as long as it does.
+HeliumDesign *helium_design_create(const HeliumLayer *layers, int32_t count, const HeliumFinish *finish);
+void helium_design_destroy(HeliumDesign *design);
+// The first `frames` of a note at HELIUM_TONE_RATE. The same note always sounds the same.
+void helium_design_play(const HeliumDesign *design, float pitch, int32_t frames, float *left, float *right);
+// Finds two places between `first` and `last` that are alike, and melts one into the other, so that a note can go round between them.
+void helium_design_loop(float *left, float *right, int32_t first, int32_t last, int32_t *start, int32_t *end);
 
 #define HELIUM_SILENCE (-100.0f)
 #define HELIUM_BANDS 18                        // half an octave each, from 45 Hz up

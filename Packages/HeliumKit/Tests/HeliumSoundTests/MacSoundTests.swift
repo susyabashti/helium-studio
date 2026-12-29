@@ -5,6 +5,33 @@ import HeliumSong
 @testable import HeliumSound
 import Testing
 
+/// Every Mac has one instrument plug-in with a whole band in it.
+@MainActor struct PlugInPlayerTests {
+    private let shelf = Shelf(folder: FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)"))
+    private let band = Rack(rate: 48_000).instruments.first { $0.name == "DLSMusicDevice" }
+
+    @Test func aPlugInIsPlayedNoteByNote() async throws {
+        let band = try #require(band)
+        let (file, parts) = try await PlugInPlayer.play(band, program: 48, shelf: shelf)
+        #expect(parts.count > 12 && parts.allSatisfy { $0.loop == .somewhere } && file.name == "DLSMusicDevice program 48", "\(parts.count)")
+        for part in parts where part.note.map({ (48...72).contains($0) }) == true {
+            let heard = try #require(Cutter.snippet(of: file, from: part.from, to: part.to, shelf: shelf).note, "\(part)")
+            let off = (heard - part.note!).truncatingRemainder(dividingBy: 12)
+            #expect(min(abs(off), 12 - abs(off)) < 0.4, "\(heard) for \(part.note!)")
+        }
+        // A piano dies away by itself, and a drum is one hit.
+        let piano = try await PlugInPlayer.play(band, program: 0, shelf: shelf).parts
+        #expect(piano.count > 12 && piano.last?.loop == nil)
+        let hit = try await PlugInPlayer.play(band, program: 115, key: 60, shelf: shelf).parts
+        #expect(hit.count == 1 && hit[0].note == nil && hit[0].loop == nil)
+    }
+
+    @Test func aWrongPresetIsRefused() async throws {
+        let band = try #require(band)
+        await #expect(throws: AudioFile.Problem.self) { try await PlugInPlayer.play(band, preset: "Nothing like this", shelf: shelf) }
+    }
+}
+
 struct TakeFileTests {
     private let rate = TakeFile.rate
 

@@ -103,6 +103,8 @@ final class Studio: Desk {
 
     let clock: SongClock
     private let sound = SoundEngine()
+    /// The sounds that they have made, for any song.
+    let bench: Bench
     /// How the song is played.
     @ObservationIgnored private var course = Course(DiscoSession.session.form)
     /// What to say, and from which beat on. Nil is what there is to say when nothing happens.
@@ -115,6 +117,7 @@ final class Studio: Desk {
 
     init() {
         clock = sound.clock
+        bench = Bench(sound)
         stage.look = look
         sound.setVolume(isSoundOn ? 1 : 0)
         if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.locate(last)) {
@@ -812,16 +815,21 @@ final class Studio: Desk {
     func listen(to song: Song) async -> Impression? { await sound.listen(to: song) }
 
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
-    func learn(_ place: URL) async throws -> Audio {
-        let file = place.isFileURL ? try await AudioFile.learn(place, shelf: shelf) : try await fetch(place)
-        if lost.remove(file.id) != nil, let known = session.audio.first(where: { $0.id == file.id }) { tell("“\(known.name)” is back") }
+    func learn(_ place: URL) async throws -> Audio { try await learn(place, isMusic: true) }
+
+    private func learn(_ place: URL, isMusic: Bool) async throws -> Audio {
+        let file = place.isFileURL ? try await AudioFile.learn(place, isMusic: isMusic, shelf: shelf) : try await fetch(place, isMusic: isMusic)
+        if lost.remove(file.id) != nil, let known = session.audio.first(where: { $0.id == file.id }) {
+            tell("“\(known.name)” is back")
+            apply()                                                          // a sound that is made of it can be heard again
+        }
         return file
     }
 
-    private func fetch(_ link: URL) async throws -> Audio {
+    private func fetch(_ link: URL, isMusic: Bool) async throws -> Audio {
         let (file, name) = try await Download.fetch(link)
         defer { try? FileManager.default.removeItem(at: file) }
-        return try await AudioFile.learn(file, name: name, source: link.absoluteString, shelf: shelf)
+        return try await AudioFile.learn(file, name: name, source: link.absoluteString, isMusic: isMusic, shelf: shelf)
     }
 
     /// Has a part of a sound file ready, so that it can be heard from its first moment on.
@@ -1025,9 +1033,59 @@ final class Studio: Desk {
         await packer?.value
     }
 
+    // MARK: - Sounds of their own
+
+    var sounds: Sounds {
+        get { bench.sounds }
+        set { bench.sounds = newValue }
+    }
+
+    func audition(_ sounds: [OwnSound]) { bench.audition(sounds) }
+
+    func taste(_ sound: OwnSound) async -> Taste? {
+        let taste = await bench.taste(of: sound).value
+        return Taste(portraits: taste.portraits, recording: await Task.detached { Recording(taste) }.value)
+    }
+
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int) {
+        var file = place, link: (file: URL, name: String)?
+        if !place.isFileURL {
+            link = try await Download.fetch(place, isPack: true)
+            file = link!.file
+        }
+        defer { if let link { try? FileManager.default.removeItem(at: link.file) } }
+        return try await bench.add(file, named: name ?? link?.name, credit: credit, source: place.isFileURL ? nil : place.absoluteString)
+    }
+
+    /// The same for packs that somebody drops on the window.
+    func addPacks(_ places: [URL]) {
+        for place in places {
+            let name = place.deletingPathExtension().lastPathComponent
+            run("Unpacking “\(name)”") { [self] in
+                let (pack, _) = try await bench.add(place) { [weak self] way in Task { @MainActor in if self?.errand != nil { self?.errand = "Listening to “\(name)”, \(Int(way * 100)) %" } } }
+                tell("“\(pack.name)” is one of your packs now, with \(pack.sounds.count) sounds")
+            }
+        }
+    }
+
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet) {
+        let file = try await learn(place, isMusic: false), shelf = shelf
+        return (file, try await Task.detached(priority: .userInitiated) { try Cutter.snippet(of: file, from: from, to: to, shelf: shelf) }.value)
+    }
+
+    func portray(_ recording: Recording) async -> Portrait? { await Task.detached { Portrait(recording) }.value }
+
     // MARK: - Plug-ins
 
     var plugIns: [PlugIn.Model] { sound.rack.installed }
+
+    var instruments: [PlugIn.Model] { sound.rack.instruments }
+
+    func presets(of instrument: PlugIn.Model) async throws -> [String] { try await PlugInPlayer.presets(of: instrument) }
+
+    func record(_ instrument: PlugIn.Model, preset: String?, program: Int?, parameters: [String: Double], key: Int?) async throws -> (file: Audio, parts: [Snippet]) {
+        try await PlugInPlayer.play(instrument, preset: preset, program: program, parameters: parameters, key: key, shelf: shelf)
+    }
 
     /// The plug-in itself, once it has loaded.
     func open(_ plugIn: PlugIn) async throws -> Rack.Unit { try await sound.rack.open(plugIn) }

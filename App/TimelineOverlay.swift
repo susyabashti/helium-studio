@@ -226,7 +226,7 @@ private struct TrackHead: View {
 
     private var name: String { track?.name ?? (lane.family == .vocals ? "Vocals" : "Lead") }
     /// The instrument, or the voice that a recording has.
-    private var kind: String { (track?.vocal?.voice.rawValue ?? track?.instrument.name ?? "").firstUppercased }
+    private var kind: String { (track?.vocal?.voice.rawValue ?? track?.instrumentName ?? "").firstUppercased }
     private var isMuted: Bool { !studio.isHeard(lane) || track?.mix.isMuted == true }
     private var isSilent: Bool { studio.silenced.contains(lane) || track?.mix.isMuted == true }
     /// It has nothing to play in this section.

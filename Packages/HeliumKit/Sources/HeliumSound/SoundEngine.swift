@@ -22,6 +22,10 @@ public final class SoundEngine {
     private let source: AVAudioSourceNode
     private let latency = Latency()
     private var isPlaying = false
+    /// Plays sounds on their own, while the song is silent.
+    private let soloist = AVAudioPlayerNode()
+    private var isSolo = false { didSet { synth.setVolume(isSolo ? 0 : volume) } }
+    private var volume = 1.0
     private var observer: (any NSObjectProtocol)?
 
     public init() {
@@ -33,6 +37,7 @@ public final class SoundEngine {
         hearing = Hearing(rate: synth.sampleRate, sources: booth.finished)
         source = Self.makeSource(synth)
         engine.attach(source)
+        engine.attach(soloist)
         connect()
         booth.onReady = { [weak self] in
             self?.apply()
@@ -44,6 +49,7 @@ public final class SoundEngine {
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.soloist.stop()
                 self.connect()
                 if self.isPlaying { self.start() }
             }
@@ -61,7 +67,7 @@ public final class SoundEngine {
     }
 
     private func apply() {
-        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: booth.tones(for:))
+        synth.setArrangement(arrangement, sound: booth.sound(for:), file: booth.sound(for:), insert: rack.insert(for:), tones: { [booth] in booth.tones(for: $0) })
         booth.tidy()
     }
 
@@ -128,7 +134,11 @@ public final class SoundEngine {
     // MARK: - Playing
 
     public func setLevel(_ level: Double, of lane: Lane) { synth.setLevel(level, of: lane) }
-    public func setVolume(_ volume: Double) { synth.setVolume(volume) }
+    public func setVolume(_ volume: Double) {
+        self.volume = volume
+        synth.setVolume(isSolo ? 0 : volume)
+        soloist.volume = Float(volume)
+    }
     public func seek(to beat: Double) { synth.seek(to: beat) }
     /// The music steps back while somebody talks: quieter, and as if heard from the next room. 1 is all the way.
     public func stepBack(_ way: Double) { synth.setAway(way) }
@@ -148,10 +158,49 @@ public final class SoundEngine {
         return Task {
             guard engine.isRunning else { return }
             for _ in 0..<40 where !synth.isSilent { try? await Task.sleep(for: .milliseconds(25)) }
-            guard !isPlaying else { return }
+            guard !isPlaying, !isSolo else { return }
             engine.pause()
             rack.fallSilent()
         }
+    }
+
+    // MARK: - Sounds on their own
+
+    /// Plays something in place of the song, which goes on in silence, and returns once it is over. What was heard like this before makes way.
+    public func audition(_ taste: Tryout.Taste) async {
+        let frames = min(taste.left.count, taste.right.count)
+        guard frames > 0, let format = AVAudioFormat(standardFormatWithSampleRate: Tryout.rate, channels: 2), let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
+        // As loud as a song is, as far as that goes.
+        let highest = max(taste.left.reduce(0) { max($0, abs($1)) }, taste.right.reduce(0) { max($0, abs($1)) }, 1e-4), gain = min(1.8, 0.9 / highest)
+        buffer.frameLength = buffer.frameCapacity
+        for (channel, samples) in [taste.left, taste.right].enumerated() { for index in 0..<frames { buffer.floatChannelData![channel][index] = samples[index] * gain } }
+        isSolo = true
+        if soloist.isPlaying {
+            soloist.volume = 0                                               // a sound that stops at once clicks
+            try? await Task.sleep(for: .milliseconds(30))
+            soloist.stop()
+            soloist.volume = Float(volume)
+            guard !Task.isCancelled else { return }
+        }
+        start()
+        guard engine.isRunning else { return }
+        soloist.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+        soloist.play()
+        try? await Task.sleep(for: .seconds(taste.seconds))
+    }
+
+    /// The song is heard again, if it is playing.
+    public func endAudition() {
+        guard isSolo else { return }
+        Task {
+            soloist.volume = 0
+            try? await Task.sleep(for: .milliseconds(30))
+            guard !isSolo else { return }                                    // somebody tries the next one already
+            soloist.stop()
+            soloist.volume = Float(volume)
+            if !isPlaying { engine.pause() }
+        }
+        isSolo = false
     }
 
     private func start() {
@@ -169,6 +218,7 @@ public final class SoundEngine {
     private func connect() {
         let format = AVAudioFormat(standardFormatWithSampleRate: synth.sampleRate, channels: 2)
         engine.connect(source, to: engine.mainMixerNode, format: format)
+        engine.connect(soloist, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: Tryout.rate, channels: 2))
     }
 
     /// 128 frames is 2.7 ms at 48 kHz. Outputs that can't go that low keep their own size.

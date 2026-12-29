@@ -10,9 +10,16 @@ public struct Shelf: Sendable {
 
     /// Where a file is, or would be. A song can come from anywhere, so a file with a name that no file here has is nowhere.
     public func place(of file: Audio) -> URL? {
-        let isName = file.id.count == 64 && file.id.allSatisfy { "0123456789abcdef".contains($0) }
-        guard isName, (1...8).contains(file.kind.count), file.kind.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        return folder.appending(path: "\(file.id).\(file.kind)")
+        place(named: file.fileName)
+    }
+
+    public func place(named name: String) -> URL? { Self.isName(name) ? folder.appending(path: name) : nil }
+
+    /// Whether a file on a shelf can be called that.
+    static func isName(_ name: String) -> Bool {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 64, parts[0].allSatisfy({ "0123456789abcdef".contains($0) }) else { return false }
+        return (1...8).contains(parts[1].count) && parts[1].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     public func has(_ file: Audio) -> Bool { place(of: file).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
@@ -30,6 +37,17 @@ public struct Shelf: Sendable {
         guard let place = place(of: file) else { throw CocoaError(.fileWriteInvalidFileName) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try sound.write(to: place, options: .atomic)
+    }
+
+    /// The same for a pack. A file that several sounds need is in there once.
+    public func packed(_ pack: Pack) -> Pack {
+        var pack = pack, done: Set<Audio.ID> = []
+        for sound in pack.sounds.indices {
+            for index in pack.sounds[sound].files.indices where done.insert(pack.sounds[sound].files[index].id).inserted {
+                pack.sounds[sound].files[index].file = place(of: pack.sounds[sound].files[index]).flatMap { try? Data(contentsOf: $0) }
+            }
+        }
+        return pack
     }
 
     /// A session that can go anywhere, because it has its sound files with it.

@@ -7,15 +7,18 @@ a Mac that belongs to somebody.
 """
 
 import json
+import math
 import os
 import pathlib
 import re
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import wave
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
     sys.exit("This is only for GitHub's Macs. It types, and it puts a program into ~/.local/bin.")
@@ -242,6 +245,63 @@ def talk():
     app.quit()
 
 
+def sounds():
+    """An agent makes sounds, out of nothing and out of what other people made, and the song plays them."""
+    app = Helium("sounds")
+
+    def timed(what, tool, **arguments):
+        start = time.time()
+        text = app.use(tool, **arguments)
+        numbers[f"seconds until {what}"] = round(time.time() - start, 1)
+        return text
+
+    horns = {"layers": [
+        {"source": "saw", "players": 7, "detune": 14, "loose": 0.8, "width": 0.9, "cutoff": [[0, 350], [0.12, 1500]], "shape": [[0, 0], [0.09, 1]], "drive": 0.2},
+        {"source": "trumpet", "players": 3, "level": -6},
+    ], "finish": {"space": 0.4, "space_time": 2.8}}
+    print(timed("a new sound is there", "sound_make", sounds=[{"name": "Valley horns", "note": "C3", "recipe": horns}]))
+    app.picture("a new sound on its own", after=0.7)
+    timed("a dial has turned it", "sound_set", sound="Valley horns", dials={"size": 0.5, "distance": 0.2}, keep=True, play=False)
+
+    # Every Mac has this plug-in, with 128 instruments in it.
+    print(timed("a plug-in is recorded", "sound_make", sounds=[{"name": "Slow strings", "recipe": {"layers": [{"source": {"plugin": "DLSMusicDevice", "program": 49}}]}}], play=False))
+
+    folder = WORK / "Dusty drums"
+    folder.mkdir()
+    for name, start, end, fall in [("Kick 1", 160, 48, 9), ("Kick 2", 210, 42, 12), ("Snare 1", 900, 190, 16), ("Glass A4", 440, 440, 3)]:
+        turn, samples = 0.0, bytearray()
+        for index in range(44_100):
+            second = index / 44_100
+            turn += (end + (start - end) * math.exp(-second * 30)) / 44_100
+            samples += struct.pack("<h", int(24_000 * math.sin(2 * math.pi * turn) * math.exp(-second * fall)))
+        with wave.open(str(folder / f"{name}.wav"), "wb") as file:
+            file.setparams((1, 2, 44_100, 0, "NONE", ""))
+            file.writeframes(samples)
+    run("ditto", "-c", "-k", "--keepParent", folder, f"{folder}.zip")
+    shutil.rmtree(folder)
+    print(timed("a pack is taken in", "pack_add", file=f"{folder}.zip", credit="Made by the test"))
+
+    app.use("track_remove", track="Drums")
+    app.use("track_add", name="Beat", instrument="Dusty drums kit", notes=[{"pitches": ["kick"], "beats": [0, 4, 8, 12]}, {"pitches": ["snare"], "beats": [2, 6, 10, 14]}])
+    app.use("track_add", name="Horns", instrument="Valley horns", notes=[{"pitches": ["D3", "A3", "D4"], "beats": [0, 8], "length": 6}])
+    app.use("track_add", name="Strings", instrument="Slow strings", notes=[{"pitches": ["D4", "F4", "A4"], "beats": [0], "length": 16}])
+    app.use("playback_set", action="play", mode="loop")
+    app.use("stage_set", view="studio", track="Horns")
+    app.wait("“Valley horns”")
+    time.sleep(4)
+    numbers["sounds of an agent"] = app.watch(8)
+    app.picture("studio, sounds of an agent", after=0)
+    kept = [file.name for file in app.home.glob("Sounds/*.heliumpack")]
+    if len(kept) != 2:
+        problems.append(f"sounds: there should be two packs, and there are {kept}.")
+    app.use("session_export", format="wav")
+    for file in app.home.glob("Exports/*.wav"):
+        shutil.copy(file, OUT / "sounds of an agent, in a song.wav")
+    if not any('"Valley horns"' in file.read_text() for file in app.home.rglob("*.helium")):
+        problems.append("sounds: the song has no copy of the sound that it plays.")
+    app.quit()
+
+
 # MARK: - What it takes
 
 def heavy():
@@ -279,7 +339,7 @@ def crashes(since):
 
 began = time.time()
 OUT.mkdir(parents=True, exist_ok=True)
-for part in [tour, talk, heavy]:
+for part in [tour, talk, sounds, heavy]:
     try:
         part()
     except Exception as error:                                                # the other parts can still say something

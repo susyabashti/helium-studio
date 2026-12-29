@@ -180,7 +180,7 @@ struct Bell : Voice {                            // two sines, one bending the o
 
 // A note that somebody recorded, a little faster or slower to reach the pitch. Struck softly, it is darker too.
 struct ToneNote : Voice {
-    const HeliumTone *tone = nullptr; double at = 0, step = 1; Envelope env; Filter filter, side;
+    const HeliumTone *tone = nullptr; const void *owner = nullptr; double at = 0, step = 1; Envelope env; Filter filter, side;
     void start(int delay, const HeliumTone &t, double semitones, double seconds, float velocity, const HeliumPatch &p, double rate) {
         wait = delay; tone = &t; step = std::pow(2.0, semitones / 12) * HELIUM_TONE_RATE / rate; const float peak = p.gain * velocity; env.start(double(p.attack), peak, 1, peak, seconds, double(p.release), rate);
         const double hz = 800 * std::pow(25.0, double(velocity)) * double(p.tone); filter.tune(hz, .7, rate); side.tune(hz, .7, rate);

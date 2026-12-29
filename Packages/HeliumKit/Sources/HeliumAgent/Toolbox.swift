@@ -14,8 +14,13 @@ extension Tools {
             let arguments = try Arguments(call.arguments)
             switch call.tool {
             case "audio_add": return await listening(ToolAnswer(try await audioAdd(arguments, desk)), to: call, since: before, on: desk)
+            case "sound_make": return try await soundMake(arguments, desk)
+            case "pack_add": return ToolAnswer(try await packAdd(arguments, desk))
+            case "sounds_get": return try await soundsGet(arguments, desk)
+            case "sound_set": return try await soundSet(arguments, desk)
             case "audio_set": return await listening(ToolAnswer(try await audioSet(arguments, desk)), to: call, since: before, on: desk)
             case "session_export": return ToolAnswer(try await sessionExport(arguments, desk))
+            case "plugins_find": return ToolAnswer(try await plugInsFind(arguments, desk))
             case "plugin_set": return ToolAnswer(try await plugInSet(arguments, desk))
             case "hum_get":
                 guard try arguments.flag("listen") == true else { return run(call, on: desk) }
@@ -23,7 +28,7 @@ extension Tools {
                 let step = try await hum(try arguments.text("track"))
                 guard let (track, place) = changed(by: step, desk) else { return ToolAnswer("The melody is gone already.", isError: true) }
                 return ToolAnswer("""
-                    Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrument.name), plays them now\(place). There is nothing left to do unless they asked for another instrument or feel.
+                    Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrumentName), plays them now\(place). There is nothing left to do unless they asked for another instrument or feel.
                     notes: [\(NoteList.write(track.notes, for: track.instrument))]
                     """)
             case "vocals_record":
@@ -73,7 +78,6 @@ extension Tools {
             case "hum_get": return ToolAnswer(try humGet(arguments, desk))
             case "reference_get": return try referenceGet(arguments, desk)
             case "vocals_set": return ToolAnswer(try vocalsSet(arguments, desk))
-            case "plugins_find": return ToolAnswer(try plugInsFind(arguments, desk))
             default: throw Refusal("There is no tool called \(call.tool). The tools are: \(all.map(\.name).joined(separator: ", ")).")
             }
         } catch let refusal as Refusal {
@@ -122,7 +126,7 @@ extension Tools {
     @MainActor
     private static func describe(_ track: Track, on lane: Lane, in section: SongForm.Section, _ desk: any Desk) -> [String] {
         let session = desk.session, isLoop = desk.form.sections.count == 1
-        var parts = [track.instrument.playsNotes ? track.instrument.name : track.instrument == .vocals ? "a recorded voice" : "a sound file"]
+        var parts = [track.sound.map { "“\($0.name)”, which was made here" } ?? (track.instrument.playsNotes ? track.instrument.name : track.instrument == .vocals ? "a recorded voice" : "a sound file")]
         if let vocal = track.vocal { parts[0] += ", \(vocal.voice.rawValue)\(sung(vocal, in: session))" }
         if let clip = track.clip { parts.append(describe(clip, at: section.loop.tempo) + (desk.missing.contains(clip.audio) ? ", but the file is missing" : "")) }
         if track.instrument.playsNotes, track.hasContent || isLoop { parts.append(count(track.notes)) }
@@ -176,39 +180,42 @@ extension Tools {
     private static func trackAdd(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let scope = try scope(arguments, desk), song = scope.song
         let name = try arguments.require("name", arguments.text("name"))
-        let instrument = try arguments.require("instrument", arguments.choice("instrument", Instrument.self))
+        let (instrument, sound) = try arguments.require("instrument", player(arguments, desk))
         guard instrument != .vocals else { throw Refusal("Only the person can sing. Call vocals_record when they are ready. A voice from a sound file is added with audio_add.") }
         guard instrument != .audio else { throw Refusal("Sound files are added with audio_add.") }
         if let lane = lane(called: name, in: song) {
             throw Refusal("There is a track called \(song.tracks[lane]!.name) already. Change it with notes_write or track_update, or choose another name.")
         }
-        guard let lane = song.freeLane(for: instrument) else {
+        guard let lane = sound.map(song.freeLane) ?? song.freeLane(for: instrument) else {
             throw Refusal("All \(Lane.count) tracks are in use: \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
         }
         let notes = try NoteList.read(arguments.list("notes") ?? [], for: instrument, repeatEvery: repeatEvery(arguments))
         guard !notes.isEmpty else { throw Refusal("notes is missing. A track without notes can't be heard.") }
 
-        var track = Track(name: name, instrument: instrument, notes: notes)
+        if let sound { try check(notes, on: sound) }
+
+        var track = sound.map { Track(name: name, $0, notes: notes) } ?? Track(name: name, instrument: instrument, notes: notes)
         track.mix.level = try arguments.number("level", in: levels) ?? 0
         track.mix.pan = try arguments.number("pan", in: -1...1) ?? 0
         track.effects = try arguments.amounts("effects", Effect.self)
         let changes = scope.sections.enumerated().map { index, section in (index == 0 ? Change.add(lane, track) : .write(lane, notes, from: 0, to: Song.beats)).within(section.id) }
         let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", changes)
         let effects = effects(of: track), elsewhere = scope.sections.count < scope.form.sections.count ? " It has nothing to play in the other sections yet." : ""
-        return "Step \(step.id): added \(name), \(instrument.name), \(count(notes))\(scope.place)\(effects.isEmpty ? "" : ", with \(effects)").\(elsewhere) \(desk.whenHeard(in: scope.sections))"
+        return "Step \(step.id): added \(name), \(track.instrumentName), \(count(notes))\(scope.place)\(effects.isEmpty ? "" : ", with \(effects)").\(elsewhere) \(desk.whenHeard(in: scope.sections))"
     }
 
     @MainActor
     private static func trackUpdate(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let (lane, track) = try track(arguments, desk)
         var changes: [Change] = [], did: [String] = []
-        if let instrument = try arguments.choice("instrument", Instrument.self) {
+        if let (instrument, sound) = try player(arguments, desk) {
             guard track.instrument.playsNotes else { throw Refusal(track.instrument == .vocals ? "\(track.name) is a recorded voice. Change it with vocals_set." : "\(track.name) plays a sound file. Change it with audio_set.") }
             guard instrument.playsNotes, instrument.isKit == track.instrument.isKit, instrument.isPercussion == track.instrument.isPercussion else {
-                throw Refusal("\(track.name) plays \(track.instrument.name), and its notes mean nothing to \(instrument.name). Add a new track with track_add, and take this one out if it is no longer needed.")
+                throw Refusal("\(track.name) plays \(track.instrumentName), and its notes mean nothing to \(sound?.name ?? instrument.name). Add a new track with track_add, and take this one out if it is no longer needed.")
             }
-            changes.append(.instrument(lane, instrument))
-            did.append("now plays \(instrument.name)")
+            if let sound { try check(track.notes, on: sound) }
+            changes.append(sound.map { .sound(lane, $0) } ?? .instrument(lane, instrument))
+            did.append("now plays \(sound?.name ?? instrument.name)")
         }
         var timbre = track.timbre
         if let brightness = try arguments.number("brightness", in: -1...1) {
@@ -226,6 +233,23 @@ extension Tools {
 
         let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) \(did[0])", changes)
         return "Step \(step.id): \(track.name) \(did.joined(separator: ", and ")). \(desk.whenHeard())"
+    }
+
+    /// The instrument that an agent names: one of Helium's own, or a sound that was made here.
+    @MainActor
+    private static func player(_ arguments: Arguments, _ desk: any Desk) throws -> (Instrument, OwnSound?)? {
+        guard let name = try arguments.text("instrument") else { return nil }
+        if let own = Instrument.allCases.first(where: { Arguments.simple($0.name) == Arguments.simple(name) && !$0.isOwn }) { return (own, nil) }
+        if let (sound, _) = try? sound(called: name, desk) { return (sound.instrument, sound) }
+        let made = desk.sounds.all.map(\.name)
+        throw Refusal("There is no instrument called \(name). Choose from: \(Instrument.played.map(\.name).joined(separator: ", ")). \(made.isEmpty ? "" : "They have also made \(join(made)). ")If none of them is what the person means, make it with sound_make.")
+    }
+
+    /// A kit that somebody made has only the drums that they gave it.
+    private static func check(_ notes: [Note], on sound: OwnSound) throws {
+        guard sound.kind == .kit else { return }
+        let drums = sound.hits.compactMap(\.drum), missing = Set(notes.compactMap(\.drum)).subtracting(drums)
+        guard missing.isEmpty else { throw Refusal("“\(sound.name)” has no \(join(missing.map(\.name).sorted())). It has \(join(drums.map(\.name))).") }
     }
 
     @MainActor
@@ -276,7 +300,7 @@ extension Tools {
             if !list.contains(voicing) { list.append(voicing) }
         }.joined(separator: ", ")
         let track = desk.session.song.tracks[player]!
-        return "Step \(step.id): \(track.name), \(track.instrument.name), plays the chords\(scope.place)\(voicings). \(desk.whenHeard(in: scope.sections))\(warning)"
+        return "Step \(step.id): \(track.name), \(track.instrumentName), plays the chords\(scope.place)\(voicings). \(desk.whenHeard(in: scope.sections))\(warning)"
     }
 
     @MainActor
@@ -406,12 +430,23 @@ extension Tools {
     // MARK: - Plug-ins
 
     @MainActor
-    private static func plugInsFind(_ arguments: Arguments, _ desk: any Desk) throws -> String {
+    private static func plugInsFind(_ arguments: Arguments, _ desk: any Desk) async throws -> String {
         let words = try arguments.text("search")?.split(separator: " ").map { Arguments.simple(String($0)) } ?? []
-        let found = desk.plugIns.filter { model in words.allSatisfy { Arguments.simple(model.maker + model.name).contains($0) } }
-        guard !found.isEmpty else { throw Refusal(words.isEmpty ? "There are no plug-ins on this Mac." : "No plug-in on this Mac matches that. Leave out search to see all of them.") }
-        let makers = Dictionary(grouping: found, by: \.maker).sorted { ($0.key == "Apple" ? 1 : 0, $0.key.lowercased()) < ($1.key == "Apple" ? 1 : 0, $1.key.lowercased()) }
-        return "\(found.count) of the \(desk.plugIns.count) effects on this Mac. Put one on a track with plugin_set.\n" + makers.map { "\($0.key): \($0.value.map(\.name).joined(separator: ", "))" }.joined(separator: "\n")
+        func isMeant(_ model: PlugIn.Model) -> Bool { words.allSatisfy { Arguments.simple(model.maker + model.name).contains($0) } }
+        func list(_ models: [PlugIn.Model]) -> String {
+            let makers = Dictionary(grouping: models, by: \.maker).sorted { ($0.key == "Apple" ? 1 : 0, $0.key.lowercased()) < ($1.key == "Apple" ? 1 : 0, $1.key.lowercased()) }
+            return makers.map { "\($0.key): \($0.value.map(\.name).joined(separator: ", "))" }.joined(separator: "\n")
+        }
+        let found = desk.plugIns.filter(isMeant), instruments = desk.instruments.filter(isMeant)
+        guard !found.isEmpty || !instruments.isEmpty else { throw Refusal(words.isEmpty ? "There are no plug-ins on this Mac." : "No plug-in on this Mac matches that. Leave out search to see all of them.") }
+        var parts = found.isEmpty ? [] : ["\(found.count) of the \(desk.plugIns.count) effects on this Mac. Put one on a track with plugin_set.\n" + list(found)]
+        if !instruments.isEmpty {
+            parts.append("\(instruments.count) of the \(desk.instruments.count) instruments on this Mac. Use one as a source in sound_make.\n" + list(instruments))
+            if instruments.count == 1, !words.isEmpty, let presets = try? await desk.presets(of: instruments[0]), !presets.isEmpty {
+                parts.append("Presets of \(instruments[0].name): " + presets.prefix(200).joined(separator: ", ") + (presets.count > 200 ? " and \(presets.count - 200) more" : ""))
+            }
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     @MainActor
@@ -482,7 +517,7 @@ extension Tools {
     }
 
     /// The one name that somebody can mean. An exact one wins.
-    private static func match(_ name: String, _ names: [String]) -> Int? {
+    static func match(_ name: String, _ names: [String]) -> Int? {
         let wanted = Arguments.simple(name), names = names.map(Arguments.simple)
         if let exact = names.firstIndex(of: wanted) { return exact }
         let close = names.indices.filter { !wanted.isEmpty && names[$0].contains(wanted) }
@@ -636,7 +671,7 @@ extension Tools {
         if let lane = lane(called: name, in: song) { return lane }
         // “The piano” is clear enough when there is only one.
         let wanted = Arguments.simple(name), close = song.tracks.filter {
-            let names = [$1.name, $1.instrument.name].map(Arguments.simple)
+            let names = [$1.name, $1.instrumentName].map(Arguments.simple)
             return names.contains { $0.contains(wanted) || wanted.contains($0) }
         }
         if close.count == 1 { return close.first!.key }

@@ -28,8 +28,26 @@ public protocol Desk: AnyObject, Sendable {
     var stillHeard: SongForm? { get }
     /// What a loop sounds like, for an agent that can't hear it. Nobody hears it meanwhile. Nil if there is no telling.
     func listen(to song: Song) async -> Impression?
+    /// The sounds that they have made with an agent, for any song.
+    var sounds: Sounds { get set }
+    /// What one of those is like on its own. Nobody hears it meanwhile. Nil if there is no telling.
+    func taste(_ sound: OwnSound) async -> Taste?
+    /// The same for a recording, to compare them.
+    func portray(_ recording: Recording) async -> Portrait?
+    /// Gets a sound file and puts it on the shelf, and finds the part of it that is meant and the note in there.
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet)
+    /// Takes in a pack of samples from a folder, a zip file or a link to one. `left` is how many of its files were left out.
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int)
+    /// Plays sounds to the person, one after the other and outside of the song.
+    func audition(_ sounds: [OwnSound])
     /// The effects by others that are installed on this Mac.
     var plugIns: [PlugIn.Model] { get }
+    /// The instruments by others that are installed on this Mac.
+    var instruments: [PlugIn.Model] { get }
+    /// What one of them can be told to sound like.
+    func presets(of instrument: PlugIn.Model) async throws -> [String]
+    /// Plays one of them, a note at a time, and keeps what it sounds like. With a `key`, only that one is played.
+    func record(_ instrument: PlugIn.Model, preset: String?, program: Int?, parameters: [String: Double], key: Int?) async throws -> (file: Audio, parts: [Snippet])
     /// Loads a plug-in, turns some of its knobs, and answers with what it is like then: all that is set in it, and its knobs.
     func turn(_ knobs: (PlugIn.Knob) -> Double?, of plugIn: PlugIn) async throws -> (settings: Data?, knobs: [PlugIn.Knob])
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.

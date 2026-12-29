@@ -104,7 +104,7 @@ extension Tools {
     // MARK: - What they send
 
     /// A path on this Mac, or a link.
-    private static func place(of text: String) throws -> URL {
+    static func place(of text: String) throws -> URL {
         if text.hasPrefix("/") || text.hasPrefix("~/") {
             let place = URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
             guard FileManager.default.fileExists(atPath: place.path) else { throw Refusal("There is no file at \(text).") }

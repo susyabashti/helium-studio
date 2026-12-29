@@ -11,13 +11,14 @@ Any push to any branch starts [Build](../.github/workflows/build.yml). It has tw
 | Part | What it does |
 | --- | --- |
 | **tests** | Runs all tests of `HeliumKit`, and those that fetch sound files from the web |
-| **app** | Builds the app and `helium-lab`, checks the helper that agents start, draws pictures of all looks and scenes, renders the demo song, and then opens the app and plays with it |
+| **app** | Builds the app and `helium-lab`, checks the helper that agents start, draws pictures of all looks and scenes, renders the demo song and the example sounds, and then opens the app and plays with it |
 
-[try-app.py](../.github/mac/try-app.py) opens the app on a display like that of a MacBook Pro, with a projector next to it. It does three things there:
+[try-app.py](../.github/mac/try-app.py) opens the app on a display like that of a MacBook Pro, with a projector next to it. It does four things there:
 
 1. **A tour.** Every look, the studio with an open track and with sections, the projector and what lands on the wall, the panel with the agents, the settings, an empty song, and an export. It takes a picture of each.
 2. **A sentence.** It types "Make it dreamier". An [agent that follows a script](../.github/mac/stand-in-agent.py) stands in for Antigravity, so no account is needed. Helium starts it like the real one, its changes have to arrive in the song, and one undo has to take all of them back.
-3. **Big songs.** One with 24 tracks, and one with sections and a sound file. It measures pictures a second, processor, memory, gaps in the sound, and how long an agent waits for an answer.
+3. **Sounds of an agent.** It makes one from nothing, turns a dial, records a plug-in that every Mac has, takes in a zip file with samples, and lets a song play all of them. It measures how long an agent waits for each.
+4. **Big songs.** One with 24 tracks, and one with sections and a sound file. It measures pictures a second, processor, memory, gaps in the sound, and how long an agent waits for an answer.
 
 It fails if the app doesn't open, doesn't quit, crashes, can't draw a frame, or loses a sentence. The measurements never make it fail, because these Macs are slow and share their processor with others. Compare them with those of another run, and not with a real Mac.
 
@@ -34,6 +35,7 @@ A run has one download, `helium-studio`:
 | `app/*.log`, `app/*.ips` | What the app logged, and a report if it crashed |
 | `app/exported by the app.wav` | The demo song, as the app exports it |
 | `looks/`, `stage/` | Pictures from `helium-lab`: all looks, somebody who talks or hums, the way to the timeline and to the wall, and voices |
+| `sounds/` | The example sounds, each on its own. The log says how soon they are ready |
 | `session.wav` | The whole demo session as sound |
 | `Helium Studio.zip` | The app. It isn't signed for other Macs, so macOS asks before it opens it |
 

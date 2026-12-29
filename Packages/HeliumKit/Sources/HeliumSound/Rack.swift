@@ -18,7 +18,10 @@ public final class Rack {
     init(rate: Double) {
         self.rate = rate
         observer = NotificationCenter.default.addObserver(forName: AVAudioUnitComponentManager.registrationsChangedNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.found = nil }
+            MainActor.assumeIsolated {
+                self?.found = nil
+                self?.played = nil
+            }
         }
     }
 
@@ -28,17 +31,24 @@ public final class Rack {
 
     // MARK: - What there is
 
-    private var found: [PlugIn.Model]?
+    private var found: [PlugIn.Model]?, played: [PlugIn.Model]?
 
     /// The effects that are installed on this Mac: those by others first, and in the order of the alphabet.
     public var installed: [PlugIn.Model] {
-        let models = found ?? Self.find()
+        let models = found ?? Self.find([kAudioUnitType_Effect, kAudioUnitType_MusicEffect])
         found = models
         return models
     }
 
-    private static func find() -> [PlugIn.Model] {
-        let kinds = [kAudioUnitType_Effect, kAudioUnitType_MusicEffect].flatMap { type in
+    /// The instruments, in the same order.
+    public var instruments: [PlugIn.Model] {
+        let models = played ?? Self.find([kAudioUnitType_MusicDevice])
+        played = models
+        return models
+    }
+
+    private static func find(_ types: [OSType]) -> [PlugIn.Model] {
+        let kinds = types.flatMap { type in
             AVAudioUnitComponentManager.shared().components(matching: AudioComponentDescription(componentType: type, componentSubType: 0, componentManufacturer: 0, componentFlags: 0, componentFlagsMask: 0))
         }
         return kinds.compactMap { component in
@@ -50,8 +60,8 @@ public final class Rack {
         }.sorted { ($0.maker == "Apple" ? 1 : 0, $0.maker.lowercased(), $0.name.lowercased()) < ($1.maker == "Apple" ? 1 : 0, $1.maker.lowercased(), $1.name.lowercased()) }
     }
 
-    /// They do nothing that anybody would notice on a track, or send its sound somewhere else.
-    private static let hidden: Set<OSType> = [kAudioUnitSubType_NetSend, kAudioUnitSubType_SampleDelay, kAudioUnitSubType_RogerBeep]
+    /// They do nothing that anybody would notice on a track, send its sound somewhere else, or are instruments with nothing in them.
+    private static let hidden: Set<OSType> = [kAudioUnitSubType_NetSend, kAudioUnitSubType_SampleDelay, kAudioUnitSubType_RogerBeep, kAudioUnitSubType_Sampler, kAudioUnitSubType_MIDISynth]
 
     // MARK: - On a track
 

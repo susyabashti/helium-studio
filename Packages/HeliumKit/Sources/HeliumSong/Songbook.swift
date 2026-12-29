@@ -47,7 +47,7 @@ public struct Songbook: Sendable {
 
     private struct File: Codable {
         /// Goes up when older versions of the app could no longer read the file. 2 has recordings and plug-ins, 3 has
-        /// sections, sound files or more than eight tracks, and 4 has instruments that people recorded.
+        /// sections, sound files or more than eight tracks, 4 has instruments that people recorded, and 5 has sounds that somebody made.
         var format = 1
         var session: Session
 
@@ -62,7 +62,8 @@ public struct Songbook: Sendable {
                 }
                 if case .add(_, let track) = change, track.clip != nil { format = max(format, 3) }
                 if let lane = change.lane, lane != lane.family { format = max(format, 3) }
-                if change.instrument?.isRecorded == true { format = 4 }
+                if change.instrument?.isRecorded == true { format = max(format, 4) }
+                if change.instrument?.isOwn == true { format = 5 }
             }
         }
     }

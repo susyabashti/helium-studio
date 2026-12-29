@@ -10,4 +10,7 @@ extension Tones {
         try file.read(into: buffer)
         return (0..<Int(file.processingFormat.channelCount)).map { Array(UnsafeBufferPointer(start: buffer.floatChannelData![$0], count: Int(buffer.frameLength))) }
     }
+
+    /// A stretch of any sound file, on two sides.
+    static func read(_ place: URL, from: Double, to: Double) throws -> [[Float]] { try AudioFile.read(place, from: from, to: to, rate: rate) }
 }

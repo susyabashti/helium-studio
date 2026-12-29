@@ -50,6 +50,16 @@ Click the waveform, press ⇧⌘H, or say "let me hum a melody". Helium counts y
 
 To hum for another track, say which: "let me hum the bass line". Press Space to stop early and keep what you have, or Esc to forget it. Hum clearly and close to the microphone. If the music is loud in the room, headphones help.
 
+## Make sounds of your own
+
+If none of the instruments is what you hear in your head, ask for it: "I want huge brass, like in a film", "make me a drum that shakes the floor", "something like a flute, but made of glass". The agent builds the sound from nothing, plays it to you, and changes it until you like it. Say what should be different: darker, bigger, softer at the start, rougher, longer, farther away.
+
+A sound can also start with something real: "find a free recording of an oud and make it huge", "use the door slam in my Downloads folder as a snare", or drop a recording and say "take the horn at the start and let me play it".
+
+You can bring whole sample packs too. Drop the folder or the zip file on Helium, and all of its sounds are yours to play, with its drums as a kit.
+
+Say "keep it" to put a sound into your own pack. Every song can use what is in there: "play the melody with my desert horn".
+
 ## Make music from a recording
 
 Drop a sound file on the ring, or on the controls at the bottom of any view. It waits above them until you say or type what to make of it, such as "play this with guitars", "make it slower and dreamy" or "write a chorus that goes with this". The agent then listens to the recording itself and plays its own version on Helium's instruments. That takes about a minute.

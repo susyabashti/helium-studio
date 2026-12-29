@@ -55,6 +55,33 @@ final class TestDesk: Desk {
         return add(did: did, changes)
     }
     func export(as kind: SoundKind) async throws -> URL { URL(filePath: "/Music/\(session.title).\(kind.rawValue)") }
+    /// Their own sounds, which all are what `portrait` says, and those that they heard on their own.
+    var sounds = Sounds()
+    var portrait = Portrait(shape: [Float](repeating: 1, count: 160), brightness: [Float](repeating: 0.35, count: 160), seconds: 2, isHeld: true, attack: 0.09, width: 0.4, octaves: [-6, -3, -4, -8, -14, -20, -30, -40, -60])
+    var goal: Portrait?
+    var auditions: [[String]] = []
+    func taste(_ sound: OwnSound) async -> Taste? { Taste(portraits: sound.hits.map { _ in portrait }, recording: Recording(samples: [1, 2, 3, 4], rate: 10)) }
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet) {
+        let file = try await learn(place), note = file.key == nil ? nil : 50.12
+        return (file, Snippet(file: file.fileName, from: from ?? 0.01, to: to ?? file.seconds, note: note))
+    }
+    var instruments: [PlugIn.Model] = []
+    var recorded: [String] = []
+    func presets(of instrument: PlugIn.Model) async throws -> [String] { ["Warm Pad", "Glass Bell"] }
+    func record(_ instrument: PlugIn.Model, preset: String?, program: Int?, parameters: [String: Double], key: Int?) async throws -> (file: Audio, parts: [Snippet]) {
+        recorded.append("\(instrument.name) \(preset ?? "-") \(program ?? -1) \(parameters.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined()) \(key ?? -1)")
+        let file = Audio(id: String(repeating: "e", count: 64), name: "\(instrument.name) \(preset ?? "")", kind: "flac", seconds: 20)
+        return (file, (key.map { [$0] } ?? [40, 60, 80]).enumerated().map { Snippet(file: file.fileName, from: Double($0) * 4, to: Double($0) * 4 + 3, note: key == nil ? Double($1) : nil, loop: key == nil ? .somewhere : nil) })
+    }
+    /// Every pack that somebody can find has these sounds in it.
+    var samples: [OwnSound] = []
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int) {
+        let pack = Pack(name: name ?? place.deletingPathExtension().lastPathComponent, samples)
+        sounds.add(pack)
+        return (pack, 2)
+    }
+    func portray(_ recording: Recording) async -> Portrait? { goal }
+    func audition(_ sounds: [OwnSound]) { auditions.append(sounds.map(\.name)) }
     /// What the person sees. Nil is the ring.
     var shown: Set<Lane>?
     func showStage() { shown = nil }
@@ -448,8 +475,8 @@ struct VoiceTests {
 
     @Test func anAgentCanUsePlugIns() async {
         desk.session = DiscoSession.session
-        #expect(desk.call("plugins_find").text.contains("Acme: Space"))
-        #expect(desk.call("plugins_find", #"{"search":"drums"}"#).isError)
+        #expect(await sing("plugins_find").text.contains("Acme: Space"))
+        #expect(await sing("plugins_find", #"{"search":"drums"}"#).isError)
 
         let added = await sing("plugin_set", #"{"track":"piano","plugin":"space","parameters":{"mix":45,"room":"hall"}}"#)
         #expect(!added.isError && added.text.contains("Piano goes through Space, with Mix 45 % and Room Hall") && added.text.contains("- Room: Hall, one of Small, Large, Hall"), "\(added.text)")

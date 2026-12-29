@@ -8,6 +8,7 @@
 // helium-lab covers <folder>                                         the small pictures of all looks, for the settings of the app
 // helium-lab sound <file.wav> [<beats>]                              the session as sound
 // helium-lab mix <file.wav or file.m4a>                              the whole song, as the app exports it
+// helium-lab sounds <file.heliumpack> <folder>                       every sound in a pack on its own, and how soon somebody hears it
 // helium-lab file <recording> <folder>                               what there is to know about a sound file, and how it goes with the song
 // helium-lab grow <folder>                                           longer songs: one with sections and a sound file, one with every track there can be
 // helium-lab hear <recording> [<recording> ...]                      what the app would understand, and how soon
@@ -448,6 +449,19 @@ case "mix":
     let file = URL(filePath: arguments[1]), start = ContinuousClock.now
     try await Mixdown.write(played.form, takes: played.takes, audio: played.audio, as: SoundKind(rawValue: file.pathExtension) ?? .wav, to: file)
     print("\(Int(played.form.whole.beats)) beats in \(start.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
+
+case "sounds":
+    let pack = try Soundbook().open(URL(filePath: arguments[1])), folder = URL(filePath: arguments[2])
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func timed(_ sound: OwnSound) async -> (Tryout.Taste, String) {
+        let start = ContinuousClock.now, taste = await Tryout.taste(sound)
+        return (taste, start.duration(to: .now).formatted(.units(allowed: [.milliseconds])))
+    }
+    for sound in pack.sounds {
+        let (taste, first) = await timed(sound), (_, turned) = await timed(sound.next { $0.dials = [.brightness: 0.3, .size: 0.4] })
+        try SoundFile.write((taste.left, taste.right), to: folder.appending(path: "\(sound.name).wav"))
+        print("\(sound.name): ready in \(first), after a dial in \(turned)")
+    }
 
 case "file":
     let folder = URL(filePath: arguments[2]), shelf = Shelf(folder: folder.appending(path: "Audio")), start = ContinuousClock.now
