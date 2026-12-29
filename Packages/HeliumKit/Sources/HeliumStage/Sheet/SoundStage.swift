@@ -60,6 +60,11 @@ struct SoundStage {
         init(_ sketch: SoundSketch) {
             // What is quiet can still be seen, and a hum along the way doesn't make the picture tremble.
             shape = Self.calm(sketch.portrait.shape.map { pow(max($0, 0), 0.62) })
+            // One that goes on for as long as somebody holds it dies away once they let go.
+            for step in 0..<18 {
+                let way = Float(step) / 17
+                shape[shape.count - 1 - step] *= 0.08 + 0.92 * way * way * (3 - 2 * way)
+            }
             // A sound that shimmers has one colour that slowly changes, and not stripes.
             brightness = Self.calm(Self.calm(sketch.portrait.brightness, over: 9), over: 9)
             (size, roughness, distance, seconds) = (sketch.size, sketch.roughness, sketch.distance, max(sketch.portrait.seconds, 0.05))
