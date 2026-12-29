@@ -19,10 +19,10 @@ private struct Visitor {
         stay(seconds: 1)
     }
 
-    mutating func stay(seconds: Double, size: SIMD2<Double> = [1280, 800], _ each: (StageFrame) -> Void = { _ in }) {
-        for _ in 0..<Int((seconds * 60).rounded()) {
-            director.update(input, clock: Moment(beat: beat, isPlaying: true), seconds: 1 / 60, size: size)
-            beat += Song.defaultTempo / 3600
+    mutating func stay(seconds: Double, size: SIMD2<Double> = [1280, 800], rate: Double = 60, _ each: (StageFrame) -> Void = { _ in }) {
+        for _ in 0..<Int((seconds * rate).rounded()) {
+            director.update(input, clock: Moment(beat: beat, isPlaying: true), seconds: 1 / rate, size: size)
+            beat += Song.defaultTempo / 60 / rate
             each(director.frame)
         }
     }
@@ -130,6 +130,21 @@ struct PassageTests {
         #expect(visitor.director.frame.layers.map(\.look) == [.bloom])
     }
 
+    /// A page of the timeline can end while the whole song makes way for the ring, or just as the ring rolls up again.
+    @Test(arguments: [true, false], [15.0, 15.4, 15.9]) func theNeedleStaysOnTheTracks(isSong: Bool, leaves: Double) {
+        let lanes = TimelineLayout(in: CGSize(width: 1280, height: 800), shares: TimelineLayout.shares()).frame
+        var visitor = Visitor(.ring), seen = 0
+        if isSong { visitor.openSong() }
+        visitor.go(to: .timeline, seconds: (leaves - visitor.beat) * 60 / Song.defaultTempo)
+        visitor.input.sheet = nil
+        visitor.go(to: .ring) { frame in
+            guard frame.needle.light > 0.01 else { return }
+            seen += 1
+            #expect(CGFloat(frame.needle.x) > lanes.minX - 1 && CGFloat(frame.needle.x) < lanes.maxX + 1)
+        }
+        #expect(seen > 3)
+    }
+
     /// There are never more than two pictures at a time.
     @Test func aSoundWaitsForWhoeverIsOnTheWay() {
         var visitor = Visitor(.dream), before = 0, since = 0
@@ -170,35 +185,67 @@ struct PassageTests {
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct PassagePictureTests {
     private static let width = 640, height = 400
 
-    /// At both of its ends, the way shows just what there is to see without it. Otherwise something would jump there.
-    @Test(arguments: others) func aWayBeginsAndEndsWithoutAJump(look: Look) throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), renderer = try StageRenderer(device: device)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: Self.width, height: Self.height, mipmapped: false)
-        descriptor.usage = .renderTarget
-        descriptor.storageMode = .shared
-        let texture = try #require(device.makeTexture(descriptor: descriptor))
-        renderer.use(texture)
-        try renderer.prepare(look)
+    /// Draws the pictures of a look, and looks at them.
+    private struct Canvas {
+        let renderer: StageRenderer, texture: any MTLTexture
+
+        init(_ look: Look) throws {
+            let device = try #require(MTLCreateSystemDefaultDevice())
+            renderer = try StageRenderer(device: device)
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: width, height: height, mipmapped: false)
+            descriptor.usage = .renderTarget
+            descriptor.storageMode = .shared
+            texture = try #require(device.makeTexture(descriptor: descriptor))
+            renderer.use(texture)
+            try renderer.prepare(look)
+        }
 
         func draw(_ frame: StageFrame) -> [SIMD4<Float16>] {
             renderer.draw(frame, to: texture)
             renderer.finishDrawing()
-            var pixels = [SIMD4<Float16>](repeating: .zero, count: Self.width * Self.height)
-            pixels.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: Self.width * 8, from: MTLRegionMake2D(0, 0, Self.width, Self.height), mipmapLevel: 0) }
+            var pixels = [SIMD4<Float16>](repeating: .zero, count: width * height)
+            pixels.withUnsafeMutableBytes { texture.getBytes($0.baseAddress!, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
             return pixels
         }
+    }
 
+    /// The tracks lie in the opening of the disc. A ring of cells that is born there begins at its rim.
+    @Test func nothingShinesInTheOpeningOfTheDream() throws {
+        let canvas = try Canvas(.dream), size = SIMD2(Double(Self.width), Double(Self.height))
+        var visitor = Visitor(.dream), brightest: Float16 = 0, pictures = 0
+        visitor.stay(seconds: (13 - visitor.beat) * 60 / Song.defaultTempo, size: size)
+        visitor.input.view = .timeline
+        visitor.stay(seconds: 0.75, size: size, rate: 120) { frame in
+            guard let passage = frame.passage, passage.way > 0.4 else { return }
+            var disc = frame
+            (disc.passage, disc.layers) = (nil, [frame.layers[0]])
+            let pixels = canvas.draw(disc), reach = Self.height / 8
+            for y in -reach...reach {
+                for x in -reach...reach where x * x + y * y < reach * reach {
+                    let light = pixels[(Self.height / 2 + y) * Self.width + Self.width / 2 + x]
+                    brightest = max(brightest, light.x, light.y, light.z)
+                }
+            }
+            pictures += 1
+        }
+        #expect(pictures > 20)
+        #expect(brightest < 0.15, "Something as bright as \(brightest) is in the way of the tracks.")
+    }
+
+    /// At both of its ends, the way shows just what there is to see without it. Otherwise something would jump there.
+    @Test(arguments: others) func aWayBeginsAndEndsWithoutAJump(look: Look) throws {
+        let canvas = try Canvas(look), size = SIMD2(Double(Self.width), Double(Self.height)), layout = TimelineLayout(in: CGSize(width: size.x, height: size.y), shares: TimelineLayout.shares())
         var visitor = Visitor(look)
         visitor.input.view = .timeline
         for end in [0, 1] {
-            visitor.stay(seconds: end == 0 ? 0.1 : 0.8, size: [Double(Self.width), Double(Self.height)])
+            visitor.stay(seconds: end == 0 ? 0.1 : 0.8, size: size)
             var frame = visitor.director.frame
             try #require(frame.passage != nil)
-            frame.passage!.way = Float(end)
-            let way = draw(frame)
+            frame.passage = StagePassage(frame.layers[0], way: Double(end), layout: layout, size: size)
+            let way = canvas.draw(frame)
             frame.passage = nil
             frame.layers = [frame.layers[end]]
-            let still = draw(frame)
+            let still = canvas.draw(frame)
             #expect(still.contains { max($0.x, $0.y, $0.z) > 0.3 })
             let most = zip(way, still).map { max(abs($0.x - $1.x), abs($0.y - $1.y), abs($0.z - $1.z)) }.max()!
             #expect(most < 0.02, "At \(end) the two pictures differ by \(most).")

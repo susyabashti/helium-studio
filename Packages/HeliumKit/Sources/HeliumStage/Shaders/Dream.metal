@@ -74,7 +74,9 @@ static Cell cellAt(float r, float angle, DreamRing ring, float life, float open)
     cell.parted = smoothstep(.1, .7, 2 * off * middle / size);
     cell.edge = joined(edge, twinEdge, neck);
     float reach = size * 1.1 * (1 - smoothstep(.45, .80, life)) * mix(1.0, smoothstep(0.0, .36, life), opened);
-    if (reach > 1e-5) {
+    if (life < .80) {
+        // In an open disc a new one doesn't reach any further at first, but it is round all the same.
+        reach = max(reach, 1e-4);
         // The first cells are one drop to begin with. It opens in the middle, and the ring that is left breaks apart into them. Close to
         // the middle all of them are equally far away, so there it is round.
         cell.edge = mix(middle - r * .9 - size, cell.edge, max(smoothstep(.1, .8, r / max(middle, 1e-3)), smoothstep(.55, .80, life)));
