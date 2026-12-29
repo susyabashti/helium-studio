@@ -316,6 +316,7 @@ private struct MakeSong: View {
         .onHover { isHovered = $0 }
         .animation(.smooth(duration: 0.2), value: isHovered)
         .help("Lays your loop out as a whole song, which you can change as you like")
+        .accessibilityLabel("Make it a song")
     }
 }
 

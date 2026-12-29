@@ -242,7 +242,7 @@ struct BlockTests {
         var form = form(Track(name: "Bass", instrument: .subBass, notes: line), length: 400)
         form.apply(.lay(.bass, [Block(start: 0, length: 80, notes: line, period: 16), Block(start: 200, length: 100, notes: line, period: 16)]))
         form.apply(.add(.lead, Track(name: "Lead", instrument: .bell, notes: [Note(beat: 390, length: 1, pitch: 60)])))
-        #expect(form[1]!.loop.gist() == 0..<64 && form[1]!.loop.gist(for: .lead) == 336..<400 && Song().gist() == 0..<16)
+        #expect(form[1]!.loop.gist() == 0..<32 && form[1]!.loop.gist(for: .lead) == 368..<400 && Song().gist() == 0..<16)
     }
 
     // MARK: - On the disk

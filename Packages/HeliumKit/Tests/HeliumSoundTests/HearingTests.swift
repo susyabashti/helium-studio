@@ -82,6 +82,18 @@ struct HearingTests {
         #expect(await hearing.trim(for: form) == alone)
     }
 
+    /// The chorus has all that the other sections have. Without that, each change in a long song would make Helium play all of it.
+    @Test func onlyWhatCouldBeLoudestIsHeard() async throws {
+        var form = DiscoSession.session.form
+        for change in form.arranged(from: 100) { form.apply(change) }
+        #expect(form.sections.count > 5 && Hearing.candidates(in: form).map(\.tracks.count) == [7])
+        let chorus = try #require(form.sections.first { $0.name == "Chorus" }), verse = try #require(form.sections.first { $0.name == "Verse" })
+        #expect(await hearing.trim(for: form) == min(Hearing.loudness - hearing.listen(to: chorus.loop).loudness, 0))
+        // A verse with something of its own has to be heard as well.
+        form.apply(.lay(.bass, [Block(start: 0, length: verse.loop.length, notes: [Note(beat: 0, length: 16, pitch: 33)], period: 16)]).within(verse.id))
+        #expect(Hearing.candidates(in: form).count == 2)
+    }
+
     /// While it plays, the volume glides. Before the first beat it is there at once.
     @Test func theVolumeNeverJumps() {
         var song = Song()

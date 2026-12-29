@@ -56,11 +56,15 @@ private struct FirstWords: View {
     private static let examples = ["Epic trumpets, like in a film trailer", "One hit that shakes the room", "Glass that sings"]
 
     var body: some View {
-        VStack(spacing: 18) {
-            Text("What should it sound like?").font(.system(size: 26, weight: .semibold))
-            Text("Hold Space and say it in your own words, or start with one of these.").font(.system(size: 14)).foregroundStyle(.secondary)
-            Flow(spacing: 8) { ForEach(Self.examples, id: \.self) { example in Chip(text: "“\(example)”", isOn: false) { say("Make me a sound: \(example)") } } }
-                .frame(maxWidth: 620)
+        // The light of a sound that nobody has made yet goes through between the question and the answers.
+        VStack(spacing: 72) {
+            Text("What should it sound like?").font(.system(size: 26, weight: .semibold)).frame(height: 104, alignment: .bottom)
+            VStack(spacing: 18) {
+                Text("Hold Space and say it in your own words, or start with one of these.").font(.system(size: 14)).foregroundStyle(.secondary)
+                Flow(spacing: 8) { ForEach(Self.examples, id: \.self) { example in Chip(text: "“\(example)”", isOn: false, widest: 320) { say("Make me a sound: \(example)") } } }
+                    .frame(maxWidth: 720)
+            }
+            .frame(height: 104, alignment: .top)
         }
         .multilineTextAlignment(.center)
     }

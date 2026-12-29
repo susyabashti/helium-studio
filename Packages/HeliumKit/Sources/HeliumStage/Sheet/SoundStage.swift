@@ -60,13 +60,14 @@ struct SoundStage {
         init(_ sketch: SoundSketch) {
             // What is quiet can still be seen, and a hum along the way doesn't make the picture tremble.
             shape = Self.calm(sketch.portrait.shape.map { pow(max($0, 0), 0.62) })
-            brightness = Self.calm(Self.calm(sketch.portrait.brightness))
+            // A sound that shimmers has one colour that slowly changes, and not stripes.
+            brightness = Self.calm(Self.calm(sketch.portrait.brightness, over: 9), over: 9)
             (size, roughness, distance, seconds) = (sketch.size, sketch.roughness, sketch.distance, max(sketch.portrait.seconds, 0.05))
         }
 
-        private static func calm(_ values: [Float]) -> [Float] {
+        private static func calm(_ values: [Float], over reach: Int = 2) -> [Float] {
             values.indices.map { index in
-                let near = values[max(index - 2, 0)...min(index + 2, values.count - 1)]
+                let reach = min(reach, index + 1, values.count - index), near = values[max(index - reach, 0)...min(index + reach, values.count - 1)]
                 return near.reduce(0, +) / Float(near.count)
             }
         }

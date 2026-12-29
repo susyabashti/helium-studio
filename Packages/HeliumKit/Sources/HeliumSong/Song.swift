@@ -237,7 +237,7 @@ public enum Change: Hashable, Codable, Sendable {
 
 extension Song {
     /// Nobody has to hear more than this of a section to know what it sounds like. In beats.
-    static let gist = 64.0
+    static let gist = 32.0
 
     /// The bars that tell most about a long section: where most tracks play, and above all this one. All of it, if it isn't long.
     public func gist(for lane: Lane? = nil) -> Range<Double> {

@@ -159,6 +159,7 @@ struct Chip: View {
     var text = ""
     var symbol: String?
     let isOn: Bool
+    var widest: CGFloat = 170
     let action: () -> Void
 
     @State private var isHovered = false
@@ -170,7 +171,7 @@ struct Chip: View {
                 .foregroundStyle(isOn ? .black : isHovered ? .primary : .secondary)
                 .padding(.horizontal, symbol == nil ? 13 : 9)
                 .frame(height: 30)
-                .frame(maxWidth: 170)
+                .frame(maxWidth: widest)
                 .fixedSize(horizontal: text.count < 20, vertical: true)
                 .background(.white.opacity(isOn ? 1 : isHovered ? 0.17 : 0.09), in: .capsule)
                 .contentShape(.capsule)

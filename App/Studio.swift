@@ -362,7 +362,7 @@ final class Studio: Desk {
         guard course.isUnderWay else { return file == nil ? "Play the session" : session.title }
         return form.sections.count > 1 ? course.section.name : session.title
     }
-    var isUsual: Bool { caption == usual }
+    var isUsual: Bool { caption == usual || caption.hasPrefix(Self.howToTalk) }
     /// The caption says something that the person hasn't seen yet.
     var isNews: Bool { caption != section.name && caption != session.title }
 

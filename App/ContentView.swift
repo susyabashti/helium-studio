@@ -265,41 +265,43 @@ struct ContentView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
+            let isNeeded = !hasRoomForPanel && (isRoom || hasPanel)
+            // It is always as wide as all three, or the switch in the middle would move.
             HStack(spacing: 6) {
-                if isSounds {
-                    undo("arrow.uturn.backward", nil, "Undo", shortcut: "⌘Z", isOn: lab.canUndo, action: lab.undo)
-                    undo("arrow.uturn.forward", nil, "Redo", shortcut: "⇧⌘Z", isOn: lab.canRedo, action: lab.redo)
-                } else {
-                    undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
-                    undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+                Group {
+                    if isSounds {
+                        undo("arrow.uturn.backward", nil, "Undo", shortcut: "⌘Z", isOn: lab.canUndo, action: lab.undo)
+                        undo("arrow.uturn.forward", nil, "Redo", shortcut: "⇧⌘Z", isOn: lab.canRedo, action: lab.redo)
+                    } else {
+                        undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
+                        undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+                    }
                 }
+                .opacity(hasPanel ? 1 : 0)
+                .allowsHitTesting(hasPanel)
+                .accessibilityHidden(!hasPanel)
+                .animation(.smooth(duration: 0.3), value: hasPanel)
+                if isNeeded { panelButton.modifier(Rests(isResting: isResting)) }
             }
-            .opacity(hasPanel ? 1 : 0)
-            .allowsHitTesting(hasPanel)
-            .accessibilityHidden(!hasPanel)
-            .animation(.smooth(duration: 0.3), value: hasPanel)
-            .padding(.trailing, hasRoomForPanel ? 11 : 0)
-        }
-        .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .primaryAction) {
-            let isNeeded = !hasRoomForPanel && (isRoom || hasPanel), name: LocalizedStringKey = isRoom ? "Projector" : isSounds ? "Sample packs" : "History"
-            Button { isShowingPanel.toggle() } label: {
-                Image(systemName: isRoom ? "slider.horizontal.3" : isSounds ? "square.grid.2x2" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
-                if isRoom { ProjectorPanel(projector: projector) } else if isSounds { PackPanel(studio: studio, lab: lab) { conversation.type(true) }.frame(width: 300, height: 440) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
-            }
-            .help(name)
-            .accessibilityLabel(name)
-            .opacity(isNeeded ? 1 : 0)
-            .allowsHitTesting(isNeeded)
-            .accessibilityHidden(!isNeeded)
-            .modifier(Rests(isResting: isResting))
+            .frame(width: 3 * 34 + 2 * 6, alignment: .trailing)
             .padding(.trailing, 11)
         }
         .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// Brings what a small window has no room for next to the picture.
+    private var panelButton: some View {
+        let name: LocalizedStringKey = isRoom ? "Projector" : isSounds ? "Sample packs" : "History"
+        return Button { isShowingPanel.toggle() } label: {
+            Image(systemName: isRoom ? "slider.horizontal.3" : isSounds ? "square.grid.2x2" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
+            if isRoom { ProjectorPanel(projector: projector) } else if isSounds { PackPanel(studio: studio, lab: lab) { conversation.type(true) }.frame(width: 300, height: 440) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
+        }
+        .help(name)
+        .accessibilityLabel(name)
     }
 
     private func undo(_ symbol: String, _ what: String?, _ name: String, shortcut: String, isOn: Bool, action: @escaping () -> Void) -> some View {

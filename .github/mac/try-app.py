@@ -63,20 +63,24 @@ def tap(name):
     answer = run("osascript", "-l", "JavaScript", "-e", f"""
         const wanted = {json.dumps(name)}, app = Application("System Events").processes.byName("{NAME}");
         let found = "";
+        const seen = new Set();
         for (const window of app.windows()) for (const part of window.entireContents()) {{
             if (found) break;
             for (const about of ["description", "name", "title"]) {{
                 try {{
-                    if (part[about]() !== wanted) continue;
+                    const text = part[about]();
+                    if (text) seen.add(text);
+                    if (text !== wanted) continue;
                     const [x, y] = part.position(), [width, height] = part.size();
                     found = `${{x + width / 2}} ${{y + height / 2}}`;
                     break;
                 }} catch {{}}
             }}
         }}
-        found""", timeout=120)
-    if not (place := answer.stdout.split()):
-        return problems.append(f"There is no “{name}” to click on. {answer.stderr.strip()}")
+        found || "Only: " + [...seen].slice(0, 80).join(", ")""", timeout=120)
+    place = answer.stdout.split()
+    if not place or place[0] == "Only:":
+        return problems.append(f"There is no “{name}” to click on. {answer.stderr.strip()} {answer.stdout.strip()}")
     click(*map(float, place))
 
 
@@ -189,6 +193,12 @@ class Helium:
             "MB of memory": round(int(shares[-1][1]) / 1024) if shares else None,
             "gaps in the sound": sum("overload" in line for line in lines),
         }
+
+    def explain(self, name):
+        """What this Mac is busy with, and what Helium does all the time."""
+        busy = run("ps", "-Ao", "pcpu,comm", "-r").stdout.splitlines()[:12]
+        run("sample", self.process, "4", "-mayDie", "-file", OUT / f"{name}, time.txt")
+        (OUT / f"{name}, busy.txt").write_text("\n".join(busy))
 
     def quit(self):
         """As with ⌘Q. It has to come to an end by itself."""
@@ -406,6 +416,7 @@ def heavy():
         app.use("playback_set", mode="song")
         time.sleep(3)
         numbers[f"{name}: whole song"] = app.watch(15)
+        app.explain(f"{name}, whole song")
         app.picture(f"{name}, whole song", after=0)
         if title == "Everybody":
             numbers[f"{name}: seconds for an answer to an agent, in a whole song"] = answers(app)
