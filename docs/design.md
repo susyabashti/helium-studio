@@ -40,6 +40,63 @@ The strip above the timeline is all there is to see of the rest. Each section is
 
 A sound file is drawn as a line of light that swells with its loudness, on the ring and in the timeline. Silence between two phrases is a gap in the line, so you can see where the words are.
 
+## Song, History and Sounds
+
+This part is a proposal. It can be tried in `design/song.html`, and the app doesn't have it yet.
+
+Stage, Studio and Projector keep their look, their place and their keys. Two screens come after them, Song on 4 and Sounds on 5, and the history takes the place of the steps beside the timeline. The pill stays the one place to talk to, on every screen.
+
+### Song
+
+The whole song from left to right, one row for each track, in the colours that the tracks have everywhere else.
+
+- **Blocks.** A track plays blocks. A block can begin anywhere and be as long as it needs to be. What it plays has a length of its own, and a longer block plays it again. A recording of sixteen bars is one block.
+- **Parts.** Verse, chorus and the others lie on top, each with a length of its own. Drag a part and everything in it comes along. Drag its edge and it gets longer. A double click opens it in Studio.
+- **By hand.** Drag a block to move it, drag its edge to stretch it, hold Option to copy it, and drop it on another track so that this instrument plays it. What else can be done with a block appears right next to it.
+- **By voice.** Select a block, a part or an empty stretch, and say what should happen there.
+- **From the loop.** As long as there is only a loop, a dotted sketch behind it shows the rest of the song. **Make it a song** builds it, with the instruments coming in one after another as they did while the loop was made.
+
+### History
+
+A click on a step no longer takes it out. It goes back to that moment, and the song plays as it was then.
+
+- **Go on from here** begins a new version. The other one stays as it is. A change made while looking back does the same.
+- **Leave out only this** takes one step out and keeps all the later ones. That is what a click did before.
+- Versions are a row of buttons on top. A click switches to another one at the same place in the song, also while it plays. A thin line shows where two versions part.
+- A part can be taken from another version.
+- Undo and redo are buttons, too, not only keys.
+
+### Sounds
+
+One sound is large. Everything that is done to it is heard at once.
+
+- Say what it should sound like, and three ideas come back. Never more than three.
+- Six dials in everyday words: darker or brighter, smaller or bigger, soft or hard start, clean or rough, short or long, close or far away.
+- The picture is the sound itself. Its height is the loudness, its colour is how bright it sounds, and a big sound has more strands.
+- **Keep it** puts the sound into your own pack at the right. There can be several packs.
+- **Use in the song** gives the sound a track of its own, or puts it in place of the sound that a track has now. The song keeps its own copy, so turning a dial later doesn't change a finished song.
+
+### The reasons
+
+The choices follow the [Laws of UX](https://lawsofux.com) collected by Jon Yablonski. The button **Why it looks like this** shows them in place. It belongs to the preview, not to the app.
+
+| Law | What follows from it |
+| --- | --- |
+| Jakob's Law | The screens people know stay where they are. The new ones come after them. |
+| Occam's Razor | Stage stays one picture and one control. |
+| Zeigarnik Effect | The unfinished song is visible behind the loop. |
+| Tesler's Law | Helium does the first round of arranging, and people only move what they don't like. |
+| Chunking | A song is a handful of parts with names, not eighty bars. |
+| Law of Similarity | One instrument has one colour on every screen. |
+| Fitts's Law | What can be done with a block is right next to it. |
+| Mental Model | Versions work like branches: going back never deletes anything. |
+| Law of Uniform Connectedness | One line joins the steps, and a branch leaves it where two versions part. |
+| Postel's Law | People say it in their own words. Helium turns them into music terms. |
+| Hick's Law | One sound at a time can be changed. |
+| Choice Overload | Three ideas, never a list of hundreds. |
+| Doherty Threshold | A dial is heard in less than 0.4 seconds. |
+| Law of Common Region | Everything inside the panel is yours. |
+
 ## Colour
 
 Each track has the colour of one line in the light that helium gives off. The longest wavelength is on the outside of the ring.
@@ -189,3 +246,15 @@ The six looks beside the Ring are in `design/looks` and leave the preview's file
 | `looks/pixel.js` | Pixel |
 | `looks/dream.js` | Dream |
 | `looks/looks.js` | The switch, and the crossfade between looks |
+
+The preview of Song, History and Sounds is `design/song.html`. It uses the prototype's instruments and its ring as they are.
+
+| File | What it holds |
+| --- | --- |
+| `song/song.js` | Parts, tracks and blocks, and every step as a function from one song to the next |
+| `song/draw.js` | Draws the blocks |
+| `song/sound.js` | Makes a sound from a recipe, and its picture |
+| `song/ring.js` | Lets the ring play a whole song |
+| `song/app.js` | Versions, the clock, dragging, and the sample sentences |
+| `song/lab.js` | The Sounds screen and the packs |
+| `song/why.js` | The laws behind the choices |
