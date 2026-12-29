@@ -28,7 +28,8 @@ public final class StageRenderer {
     private let chip: any Chip
     private let workshop: Workshop
     private let easel: Easel
-    private let last: any MTLRenderPipelineState
+    /// The last step, and the same while a look becomes the timeline.
+    private let last, crossing: any MTLRenderPipelineState
     private var frameNumber: UInt64 = 0
 
     private let ring: RingPainter, sheet: SheetPainter
@@ -57,6 +58,7 @@ public final class StageRenderer {
         workshop = try Workshop(device)
         easel = try Easel(device, chip, workshop)
         last = try workshop.pipeline("screenVertex", "finishFragment", adds: false)
+        crossing = try workshop.pipeline("screenVertex", "crossingFragment", adds: false)
         ring = try RingPainter(workshop, easel)
         sheet = try SheetPainter(workshop)
     }
@@ -151,9 +153,11 @@ public final class StageRenderer {
         if lights.count > 1 { values.layers.1 = lights[1] }
         values.needle.light *= layers.reduce(0) { $0 + ($1.look == .ring ? Float($1.share) : 0) }
 
-        let address = easel.push(values), first = canvases[0], second = canvases[layers.count - 1]
+        // Whoever is on the way needs both pictures.
+        let passage = layers.count > 1 ? frame.passage : nil, address = passage.map { easel.push(StageCrossing(post: values, passage: $0)) } ?? easel.push(values)
+        let first = canvases[0], second = canvases[layers.count - 1]
         easel.fill(
-            picture, with: last, address, first.scene, first.half[0], first.half[min(Self.haze, first.half.count - 1)],
+            picture, with: passage == nil ? last : crossing, address, first.scene, first.half[0], first.half[min(Self.haze, first.half.count - 1)],
             second.scene, second.half[0], second.half[min(Self.haze, second.half.count - 1)]
         )
     }

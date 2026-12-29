@@ -121,6 +121,33 @@ typedef struct {
     StageNeedle needle;
 } StagePost;
 
+// MARK: - From a look to the timeline
+
+/// The looks that become the timeline in a way of their own.
+enum { PassageOrb, PassageAurora, PassageBloom, PassagePixel, PassageCell, PassageDream };
+enum { PassageLaneCount = 24, PassageCellCount = 4 };
+
+/// How far a look has become the timeline, for the last step of a picture. The first picture is the look, and the second the timeline.
+/// Places are points from the top left, and sizes are half of the width and the height.
+typedef struct {
+    int look;
+    float way;                              // 0 is the look, and 1 the timeline
+    float pixel;                            // how large a pixel is, in points
+    simd_float2 size;                       // of the whole picture, all of it
+    simd_float2 middle, reach;              // of the look
+    simd_float2 lanesMiddle, lanesReach;    // of all the lanes together
+    simd_float2 square, corner;             // of the pixels that a look is made of, and where the first one begins
+    simd_float4 cells[PassageCellCount];    // where the cells of a look are, and how large
+    simd_float4 lanes[PassageLaneCount];    // the middle of each lane from the top, its height, and the cell it comes from
+    int laneCount, cellCount;
+} StagePassage;
+
+/// What the last step needs to know while somebody is on the way.
+typedef struct {
+    StagePost post;
+    StagePassage passage;
+} StageCrossing;
+
 #include "HeliumLooks.h"
 #include "HeliumSheet.h"
 

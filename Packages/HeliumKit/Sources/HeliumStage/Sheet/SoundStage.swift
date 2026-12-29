@@ -38,6 +38,7 @@ struct SoundStage {
     private(set) var picture = SheetPicture()
 
     var isSeen: Bool { share.value > 0.002 }
+    var coversAll: Bool { share.value > 0.998 }
 
     private var last: SoundSketch?
     /// What is to be seen, on its way from one sound to another.

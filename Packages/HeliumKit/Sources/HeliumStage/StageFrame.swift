@@ -13,6 +13,9 @@ public struct StageFrame {
     /// The looks that are to be seen, and how much of each. There are two while one gives way to the other.
     var layers = [Layer(look: .ring, share: 1, picture: .ring)]
 
+    /// While a look becomes the timeline, or the other way round, the two of them are not simply added up.
+    var passage: StagePassage?
+
     struct Layer {
         var look: Look
         var share: Double

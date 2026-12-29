@@ -52,6 +52,8 @@ struct LookMoment {
     var motion = 1.0, isCalm = false
     /// 1 when it hangs on a wall, where there are no controls to leave room for.
     var onWall = 0.0
+    /// How far it has become the timeline, and where the lanes are that it becomes. 0 is the look itself.
+    var passage = 0.0, layout: TimelineLayout?
 
     /// Who has the floor.
     var floor: [Bool] { [isTalking, isHumming, isThinking] }

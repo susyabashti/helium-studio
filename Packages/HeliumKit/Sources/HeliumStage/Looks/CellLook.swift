@@ -302,8 +302,8 @@ struct CellLook {
             cell.radius = there.contains(slot) ? Float(mix(radius, ring + thin, open) * pulse) : 0
             cell.angle = Float([1.0, 0, 3, 2][number] * .pi / 2 + angles[slot])
 
-            // Channels run in one after the other, and heal in the same order.
-            let from = smooth(0, 1, (1.32 - left - Double(number) * 0.05) / 0.46), to = smooth(0, 1, (cast.age - 0.44 - Double(number) * 0.05) / 0.38) * smooth(0.45, 1, on)
+            // Channels run in one after the other, and heal in the same order. On the way to the timeline there is no room for them.
+            let healed = smooth(0, 0.42, moment.passage), from = max(smooth(0, 1, (1.32 - left - Double(number) * 0.05) / 0.46), healed), to = smooth(0, 1, (cast.age - 0.44 - Double(number) * 0.05) / 0.38) * smooth(0.45, 1, on)
             (cell.from, cell.to) = (Float(from), Float(max(from, to)))
             cell.lift = Float((0.10 * strikes[slot] + 0.16 * lifts[slot]) * on * motion)
             cell.struck = Float(min(strikes[slot] * max(struck, 0.55) + lifts[slot], 1.6) * on)

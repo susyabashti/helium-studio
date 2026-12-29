@@ -108,10 +108,11 @@ struct DreamLook {
 
         // The disc opens around somebody's words, and it wanders a little at all other times.
         let place = Self.place(in: moment.size, onWall: moment.onWall), free = 1 - listen, wander = 0.13 * free * (0.4 + 0.6 * some) * motion
-        let open = 1.55 * open.move(to: moment.isTalking ? 1 : moment.isThinking ? 0.55 : 0, speed: 3.8, damping: 0.88, in: moment)
+        // On the way to the timeline it opens until it is out of sight, and whoever looks flies through.
+        let open = 1.55 * open.move(to: moment.isTalking ? 1 : moment.isThinking ? 0.55 : 0, speed: 3.8, damping: 0.88, in: moment) + 3.4 * smooth(0, 0.95, moment.passage)
         var drift = SIMD2(wander * sin(time * 0.21) + moment.turn.x * 0.55 * free, wander * cos(time * 0.17 + 1) - moment.turn.y * 0.55 * free)
         drift *= min(1, 0.55 / max(length(drift), 0.001))
-        let radius = place.radius * (1 + 0.012 * kick * motion)
+        let radius = place.radius * (1 + 0.012 * kick * motion) * (1 + 1.7 * pow(moment.passage, 2.2))
         (uniforms.middle, uniforms.radius) = (SIMD2<Float>(place.middle * moment.scale), SIMD2<Float>(moment.scale * radius))
         uniforms.square = SIMD2<Float>(pointwiseMax((moment.scale * max(3, moment.size.y / 178)).rounded(.toNearestOrAwayFromZero), [3, 3]))
         (uniforms.drift, uniforms.age, uniforms.open) = (SIMD2<Float>(drift), Float(age), Float(open))

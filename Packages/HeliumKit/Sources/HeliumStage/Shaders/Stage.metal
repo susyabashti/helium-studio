@@ -10,7 +10,7 @@
 // None of their values is taken at the middle of a pixel. A side that is seen edge-on is far thinner than one, so the middle
 // can lie far beside it, where a brightness can be a thousand times too high. That would be a dot that flashes for one picture.
 
-#include "Shared.h"
+#include "Finish.h"
 
 constant float halfPi = M_PI_2_F;
 constant float3 white = float3(1, .965, .94);
@@ -408,57 +408,18 @@ fragment half4 reflectionFragment(ScreenVertex v [[stage_in]], constant StagePos
     return half4(sharp.sample(smooth, v.uv).rgb * half(post.weights.x) + soften(soft, v.uv, post.texel) * half(post.weights.y), 0);
 }
 
-/// How much of a pixel the needle covers.
-static float cover(StageNeedle needle, float2 pixel) {
-    float along = (pixel.y - needle.top) / (needle.bottom - needle.top);
-    float line = saturate(needle.width * .5 + .5 - abs(pixel.x - needle.x)) * smoothstep(0.0, .02, along) * smoothstep(1.0, .92, along);
-    float head = saturate(needle.width * 3 + .5 - distance(pixel, float2(needle.x, needle.top)));
-    return max(line * .85, head) * needle.light;
-}
-
-/// The light of a whole picture. That of its nearest edge would throw streaks into the room.
-static float3 glow(texture2d<half> haze) {
-    float3 light = 0;
-    for (int i = 0; i < 4; i++) light += float3(haze.sample(smooth, float2(i & 1 ? .7 : .3, i & 2 ? .7 : .3)).rgb) / 4;
-    return light;
-}
-
-/// A dark wall, lit by the picture that hangs on it. `at` is a point of the view, because the wall is straight even if the picture isn't.
-static float3 room(float2 at, constant StagePost &post, float3 light) {
-    float3 paint = mix(float3(.0061, .0050, .0075), float3(.0092, .0075, .0111), saturate(at.y / .8));      // down to the floor
-    float2 away = (at - post.middle) * float2(post.aspect * .9, 1) / post.height;
-    return paint + light * .22 * exp(-dot(away, away) * 1.1);
-}
-
-/// The light of one look: its picture, and the glow around it.
-static float3 light(StageLayer layer, texture2d<half> picture, texture2d<half> bloom, float2 at) {
-    return float3(picture.sample(smooth, at).rgb + bloom.sample(smooth, at).rgb * half(layer.bloom)) * layer.exposure * layer.share;
-}
-
 fragment float4 finishFragment(ScreenVertex v [[stage_in]], constant StagePost &post [[buffer(StageBufferPost)]],
                                texture2d<half> picture [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture2d<half> haze [[texture(2)]],
                                texture2d<half> otherPicture [[texture(3)]], texture2d<half> otherBloom [[texture(4)]], texture2d<half> otherHaze [[texture(5)]]) {
-    // On a wall the picture hangs by its corners, and has no edge.
-    float3 at = post.toPicture * float3(v.uv, 1);
-    bool isInFront = at.z > 1e-3;
-    float2 uv = at.xy / max(at.z, 1e-3), edge = smoothstep(0, post.feather + 1e-5, uv) * smoothstep(0, post.feather + 1e-5, 1 - uv);
     StageLayer first = post.layers[0], second = post.layers[1];
-    float3 c = light(first, picture, bloom, uv);
-    if (second.share > 0) c += light(second, otherPicture, otherBloom, uv);
-    c *= isInFront ? edge.x * edge.y : 0;
+    HungPoint at = hungAt(v.uv, post);
+    float3 c = lightOf(first, picture, bloom, at.uv);
+    if (second.share > 0) c += lightOf(second, otherPicture, otherBloom, at.uv);
+    c *= at.share;
     if (post.room > 0) {
-        float3 around = glow(haze) * first.exposure * first.share;
-        if (second.share > 0) around += glow(otherHaze) * second.exposure * second.share;
-        c += room(v.uv, post, around) * post.room;
+        float3 around = glowOf(haze) * first.exposure * first.share;
+        if (second.share > 0) around += glowOf(otherHaze) * second.exposure * second.share;
+        c += roomAt(v.uv, post, around) * post.room;
     }
-    float peak = max3(c.r, c.g, c.b), bleach = first.bleach * first.share + second.bleach * second.share;
-    c = mix(c, float3(peak), smoothstep(1.4, 10.0, peak) * bleach);     // very hot light goes toward white, as it does on film
-    c = post.headroom * (1 - exp(-c / post.headroom));                  // rolls off at the brightest the display can show
-
-    c = mix(c, white, cover(post.needle, v.position.xy));
-
-    // Dither, so that black rolls off without bands.
-    float grain = noise(v.position.xy + post.seed) + noise(v.position.xy * 1.31 + post.seed * 1.7) - 1;
-    float3 even = sqrt(max(c, 0.0)) + grain / 255 * .6;
-    return float4(sign(even) * even * even, 1);
+    return shown(c, first.bleach * first.share + second.bleach * second.share, v.position.xy, post);
 }

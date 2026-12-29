@@ -88,8 +88,10 @@ struct VoiceSprings {
         var level = 0.0, radius = 0.43, glow = 0.0, comet = 0.0
     }
 
-    mutating func move(to goal: Goal, over seconds: Double, isCalm: Bool) {
-        let isNew = glow.value <= 0.002                                       // nothing is drawn below that
+    /// `isThere` says that nobody has seen it for a while, so that its light is what it should be at once.
+    mutating func move(to goal: Goal, over seconds: Double, isCalm: Bool, isThere: Bool) {
+        if isThere { glow = Spring(goal.glow) }
+        let isNew = isThere || glow.value <= 0.002                                      // nothing is drawn below that
         head = (head + seconds * 0.82).truncatingRemainder(dividingBy: 1)
         level.move(to: goal.level, speed: 24, over: seconds)
         glow.move(to: goal.glow, speed: 5, over: seconds)

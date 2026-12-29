@@ -46,6 +46,10 @@ public struct StageDirector {
 
     /// The looks beside the ring, and whether the ring is to be seen at all.
     private var looks: LookDirector?, drawsRing = true
+    /// On the way between one of them and the timeline.
+    private var passage = Passage()
+    /// What was to be seen below a sound when that came.
+    private var ground: StageInput.View?
     /// The song from start to end, in the place of the flat ring, and the pages that a song of other lengths has for it.
     private var sheet = SheetStage()
     private var sound = SoundStage()
@@ -64,19 +68,20 @@ public struct StageDirector {
         let since = seconds, seconds = min(max(seconds, 0), 0.1)
         time += seconds
         let corners = hang(input, seconds: seconds), motion = input.isCalm ? 0 : motion.value, aspect = Double(corners.size(on: CGSize(width: size.x, height: size.y)).aspect)
-        let look = input.view == .timeline ? .ring : input.look
-        var looks = looks ?? LookDirector(look)
-        looks.move(to: look, over: seconds)
-        (drawsRing, heard) = (looks.shows(.ring), looks.showsOnlyRing ? nil : [])
+        var looks = looks ?? LookDirector(input.view == .timeline ? .ring : input.look)
+        let isThere = travel(&input, &looks, over: seconds)
+        drawsRing = looks.shows(.ring) || passage.isUnderWay
+        heard = looks.showsOnlyRing ? nil : []
 
         var moment = clock
+        let straight = passage.isUnderWay ? passage.way : !isThere ? pose.value.flat : input.view == .timeline ? 1 : 0
         if input.isIdle {
             // Only the ring turns by itself. In the timeline, notes that move are notes that play.
             moment = Moment(beat: idleBeat, isPlaying: input.view == .ring)
-            idleBeat += seconds * moment.beatsPerSecond * (1 - pose.value.flat)
+            idleBeat += seconds * moment.beatsPerSecond * (1 - straight)
         } else if moment.beat < 0 {
             // While the song counts in, the needle of the timeline waits at the start.
-            moment.beat = min(moment.beat * (1 - pose.value.flat), -1e-4)
+            moment.beat = min(moment.beat * (1 - straight), -1e-4)
         }
         if let last, last.input.take != input.take { (fading, lines, coming) = ((last.input, lines, last.moment, needle, 0), lines.withoutPeople, [:]) }
 
@@ -88,9 +93,14 @@ public struct StageDirector {
         }
         headroom.move(to: Double(input.headroom), speed: 3, over: seconds)     // the display changes its mind in jumps
 
-        aim(input, seconds: seconds, motion: motion, size: size, aspect: aspect)
+        aim(input, seconds: seconds, motion: motion, size: size, aspect: aspect, isThere: isThere)
         unroll(input, at: moment, in: whole.arrangement, seconds: seconds, size: size)
-        sheet.update(whole, at: moment, live: live.value, timeline: timeline, isFlat: timeline.flat > 0.985, time: time, seconds: seconds, size: size)
+        var wanted = whole
+        wanted.view = input.view
+        sheet.update(
+            wanted, at: moment, live: live.value, timeline: timeline, isFlat: timeline.flat > 0.985 && !passage.isUnderWay,
+            isHeld: ground != nil || passage.isUnderWay && sheet.coversAll, isThere: isThere, time: time, seconds: seconds, size: size
+        )
         if sheet.coversAll { drawsRing = false }
         if sheet.share.value > 0.5 { point(at: sheet.needle, size: size) }
         let sliding = input.isCalm || last == nil ? nil : seconds, scenery = scenery(at: moment, needle: needle)
@@ -120,7 +130,7 @@ public struct StageDirector {
         let old = fading.map { exp(-4 * ($0.seconds + seconds)) } ?? 0
         for track in tracks { add(track, at: moment, in: scenery, thump: thump, fade: 1 - old) }
         addSinging(tracks, at: moment, in: scenery, thump: thump)
-        addVoice(input, tracks, seconds: seconds)
+        addVoice(input, tracks, seconds: seconds, isThere: isThere)
         let heard = heard
         self.heard = nil                                                          // the looks let go of an old song in their own way
         fadeOut(old, seconds: seconds)
@@ -134,13 +144,23 @@ public struct StageDirector {
         let hasJumped = last.map { $0.input.take != input.take || abs(moment.beat - $0.moment.beat - (moment.isPlaying ? since * moment.beatsPerSecond : 0)) > 0.5 } ?? false
         let seen = heard.map { hear(tracks, $0, input, at: moment, seconds: seconds, motion: motion, size: size, aspect: aspect) }
         frame.layers = looks.layers(at: seen, hasJumped: hasJumped)
-        if sheet.isSeen, input.view == .timeline || timeline.flat > 0.9 {
+        frame.passage = nil
+        if passage.isUnderWay, var look = frame.layers.first {
+            // The look and the timeline lie on top of each other, and the last step of the renderer takes from each what is to be seen of it.
+            let way = passage.way, isPlain = input.isCalm, share = isPlain ? smooth(0, 1, way) : 1
+            look.share *= isPlain ? 1 - share : 1
+            frame.layers = [look, StageFrame.Layer(look: .ring, share: share, picture: sheet.coversAll ? .sheet(sheet.picture) : .ring)]
+            if !isPlain {
+                frame.passage = StagePassage(look, way: way, layout: timeline.layout, size: size)
+                frame.needle.light *= Float(smooth(0.80, 1, way))
+            }
+        } else if sheet.isSeen, input.view == .timeline || timeline.flat > 0.9 {
             let share = sheet.coversAll ? 1 : min(max(sheet.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sheet.picture))
             frame.layers = share == 1 ? [layer] : [StageFrame.Layer(look: .ring, share: 1 - share, picture: .ring), layer]
         }
-        sound.update(input.sound, isCalm: input.isCalm, now: ProcessInfo.processInfo.systemUptime, time: time, seconds: seconds, size: size, scale: size.y / Double(timeline.layout.size.height))
+        sound.update(passage.isUnderWay ? nil : input.sound, isCalm: input.isCalm, now: ProcessInfo.processInfo.systemUptime, time: time, seconds: seconds, size: size, scale: size.y / Double(timeline.layout.size.height))
         if sound.isSeen {
-            let share = sound.share.value > 0.998 ? 1 : min(max(sound.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sound.picture))
+            let share = sound.coversAll ? 1 : min(max(sound.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sound.picture))
             var old = frame.layers.last ?? layer
             old.share = 1 - share
             frame.layers = share == 1 ? [layer] : [old, layer]
@@ -148,6 +168,52 @@ public struct StageDirector {
         }
         self.looks = looks
         last = (input, moment)
+    }
+
+    // MARK: - From one view to the other
+
+    /// Finds the way from what there is to what somebody wants to see. Answers whether everything has to be in its place at once, because
+    /// nobody sees it move.
+    private mutating func travel(_ input: inout StageInput, _ looks: inout LookDirector, over seconds: Double) -> Bool {
+        let isStraight = input.view == .timeline
+        if sound.coversAll || last == nil && isStraight && input.look != .ring {
+            (passage, ground) = (Passage(), nil)
+            looks.show(isStraight ? .ring : input.look)
+            return true
+        }
+        if passage.isUnderWay {
+            // A sound waits until there is one picture that it can take the place of. That takes no longer than it has to.
+            let isWaitedFor = input.sound != nil, goesOn = isWaitedFor ? passage.goesToTimeline : isStraight
+            if goesOn != isStraight { input.view = goesOn ? .timeline : .ring }
+            guard passage.move(toTimeline: goesOn, over: isWaitedFor ? seconds * 2.5 : seconds, isCalm: input.isCalm) else { return false }
+            passage = Passage()
+            if goesOn { looks.show(.ring) }
+            return !goesOn
+        }
+        // While a sound comes or goes, what lies below it holds still.
+        if let last, input.sound != nil || sound.isSeen {
+            let held = ground ?? last.input.view
+            (ground, input.view) = (held, held)
+            looks.move(to: held == .timeline ? .ring : input.look, over: seconds)
+            return false
+        }
+        ground = nil
+        if isStraight, let look = looks.only, look != .ring {
+            passage = Passage(look, fromTimeline: false)
+            return true
+        }
+        if !isStraight, input.look != .ring, looks.showsOnlyRing, timeline.flat > 0.985 {
+            // If the song is about to open or to close, that comes first.
+            guard !sheet.isSeen || sheet.coversAll else { return false }
+            passage = Passage(input.look, fromTimeline: true)
+            looks.show(input.look)
+            return true
+        }
+        // A look that is still giving way to another one has to be gone before anybody can leave that.
+        let isWaiting = isStraight && !looks.shows(.ring)
+        looks.move(to: isWaiting ? looks.goal : isStraight ? .ring : input.look, over: seconds, inHaste: isWaiting)
+        if isWaiting { input.view = .ring }
+        return false
     }
 
     /// Everything that a look beside the ring needs to know.
@@ -170,6 +236,7 @@ public struct StageDirector {
         let place = input.press.place, isOnPicture = (0...1).contains(place.x) && (0...1).contains(place.y)
         if isOnPicture, let last, input.press.count != last.input.press.count { look.press = place * look.size }
         (look.motion, look.isCalm, look.onWall) = (motion, input.isCalm, wall.value)
+        if passage.isUnderWay, !input.isCalm { (look.passage, look.layout) = (passage.way, timeline.layout) }
         return look
     }
 
@@ -177,7 +244,7 @@ public struct StageDirector {
     private static func light(of mix: Mix) -> Double { min(max(pow(10, mix.level / 40), 0.2), 1.2) }
 
     /// What is left of a muted track. In the timeline its notes can still be read.
-    private var dark: Double { 0.07 + 0.13 * pose.value.flat }
+    private var dark: Double { 0.07 + 0.13 * (passage.isUnderWay ? passage.way : pose.value.flat) }
 
     /// How much of a track the looks beside the ring show. What is muted leaves them, instead of staying there dimly.
     private func share(of lane: Lane) -> Double { max(dim[lane.rawValue] - dark, 0) / (1 - dark) }
@@ -206,23 +273,24 @@ public struct StageDirector {
     // MARK: - Camera and floor
 
     /// `aspect` is how wide the picture is for its height. On a wall that is not the shape of the view.
-    private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>, aspect: Double) {
+    private mutating func aim(_ input: StageInput, seconds: Double, motion: Double, size: SIMD2<Double>, aspect: Double, isThere: Bool) {
         if let last { turned += input.drag - last.input.drag }
         if input.isDragging { rest = 1.4 } else { rest -= seconds }
-        if rest < 0 || input.view == .timeline || sheet.isSeen { turned = .zero }
+        let isStraight = input.view == .timeline || passage.isUnderWay || sheet.isSeen && !isThere
+        if rest < 0 || isStraight { turned = .zero }
         var goal = switch input.attention { case .voice: Pose.standing; case .hum: Pose.humming; case .music, .agent: Pose.lying }
         // Before the ring rolls up again, the sheet makes way for it.
-        if input.view == .timeline || sheet.isSeen { goal = .timeline }
+        if isStraight { goal = .timeline }
         turned.y = min(max(turned.y, min(1 - goal.pitch, 0)), 86 - goal.pitch)
         goal.pitch += turned.y
         goal.yaw += turned.x
         let turning = rest > 0 ? 9 : 3.4
-        pose.move(to: goal, turning: turning, over: input.isCalm ? nil : seconds)
+        pose.move(to: goal, turning: turning, over: input.isCalm || isThere ? nil : seconds)
         hand.across.move(to: turned.x, speed: turning, over: seconds)
         hand.up.move(to: turned.y, speed: turning, over: seconds)
 
         let now = pose.value, sway = motion * (1 - now.flat) * .pi / 180, points = CGSize(width: size.x / input.scale, height: size.y / input.scale)
-        timeline.move(to: input.open, lanes: input.lanes, flat: now.flat, in: points, over: input.isCalm || now.flat == 0 ? nil : seconds)
+        timeline.move(to: input.open, lanes: input.lanes, flat: now.flat, in: points, over: input.isCalm || now.flat == 0 || isThere && timeline.flat == 0 ? nil : seconds)
         var camera = now.camera
         camera.hang(by: wall.value)
         camera.pitch += sin(time * 0.16 + 1) * 1.1 * sway
@@ -249,7 +317,7 @@ public struct StageDirector {
         let first = song.place(at: now).map { now - $0.beat } ?? 0
         if input.view == .ring, flat < 0.0005 {
             page = nil
-        } else if input.view == .timeline, flat > 0.998 {
+        } else if input.view == .timeline || passage.isUnderWay, flat > 0.998 {
             page = first + ((now - first) / Song.beats + 1e-9).rounded(.down) * Song.beats + half
         } else if page == nil || last?.input.take != input.take {
             page = first + ((now - first - half) / Song.beats).rounded() * Song.beats + half
@@ -637,7 +705,7 @@ public struct StageDirector {
 
     /// The voice: a circle of white light that moves as you speak, or a comet on its way round while an agent works. An
     /// empty song has nothing else to show, so there it waits for you.
-    private mutating func addVoice(_ input: StageInput, _ tracks: [TrackState], seconds: Double) {
+    private mutating func addVoice(_ input: StageInput, _ tracks: [TrackState], seconds: Double, isThere: Bool) {
         var goal = VoiceSprings.Goal(level: min(max(input.voice(), 0), 1))
         let isEmpty = tracks.isEmpty && singing == nil, middle = isEmpty ? 0.705 : min(nest.innermost(of: tracks.map(\.lane)) - 0.065, 0.43)
         switch input.attention {
@@ -646,11 +714,11 @@ public struct StageDirector {
         case .agent(let lane): (goal.radius, goal.glow, goal.comet) = (lane.map(edge) ?? middle, 1, 1)
         }
         // The timeline has no middle for a circle to be in. Only the light on a track goes along with it.
-        if input.view == .timeline, goal.comet == 0 || input.attention == .agent(nil) { goal.glow = 0 }
+        if input.view == .timeline || passage.isUnderWay, goal.comet == 0 || input.attention == .agent(nil) { goal.glow = 0 }
         if case .agent(let lane?) = input.attention { workedOn = lane } else if goal.glow == 0, timeline.flat > 0.001, timeline.flat < 0.999, let workedOn {
             voice.stay(at: edge(of: workedOn))                                // it goes out on its track, wherever that moves meanwhile
         }
-        voice.move(to: goal, over: seconds, isCalm: input.isCalm)
+        voice.move(to: goal, over: seconds, isCalm: input.isCalm, isThere: isThere)
         guard drawsRing, voice.glow.value > 0.002 else { return }
 
         let count = Int(StagePathLength), row = frame.path.count / count, comet = voice.comet.value, level = voice.level.value

@@ -154,6 +154,18 @@ class Helium:
         for shot in shots:
             shot.unlink(missing_ok=True)
 
+    def way(self, name, view, count=6):
+        """A few small pictures, one right after the other, while one view becomes another."""
+        shots = [self.home / f"way {number}.png" for number in range(count)]
+        self.use("stage_set", view=view)
+        for shot in shots:
+            run("screencapture", "-x", "-m", shot)
+        (OUT / "on the way").mkdir(exist_ok=True)
+        for number, shot in enumerate(shots):
+            run("sips", "-Z", "900", "-s", "format", "jpeg", "-s", "formatOptions", "78", shot, "--out", OUT / "on the way" / f"{name}, {number + 1}.jpg")
+            shot.unlink(missing_ok=True)
+        time.sleep(1)
+
     def lines(self, since=0):
         self.log.flush()
         return pathlib.Path(self.log.name).read_text(errors="replace").splitlines()[since:]
@@ -211,6 +223,8 @@ def tour():
     for look in ["ring", "orb", "aurora", "bloom", "cell", "pixel", "dream"]:
         app.use("stage_set", view="stage", look=look)
         app.picture(f"stage, {look}", after=3)
+        app.way(f"{look} to studio", "studio")
+        app.way(f"{look} from studio", "stage")
     app.use("stage_set", look="ring", view="studio")
     app.picture("studio", after=3)
     app.use("stage_set", view="studio", track="Bass")
@@ -240,6 +254,11 @@ def tour():
     time.sleep(1)
     app.use("session_new", title="Something new", bpm=100)
     app.picture("empty song", after=3)
+    app.use("stage_set", look="orb")
+    time.sleep(2)
+    app.way("empty song, orb to studio", "studio")
+    app.way("empty song, orb from studio", "stage")
+    app.use("stage_set", look="ring")
     app.use("stage_set", view="sounds")
     app.picture("sounds, empty", after=3)
     app.use("stage_set", view="song")

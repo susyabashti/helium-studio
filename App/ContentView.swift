@@ -170,22 +170,28 @@ struct ContentView: View {
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
 
-    /// It appears once the ring has unrolled, and makes way before it rolls up again.
+    /// How long the lanes need until they lie in their place, in seconds. The ring has to unroll first. The other looks become the
+    /// timeline sooner, and what gives way to a sound isn't seen to move at all.
+    private var unrolling: Double { studio.look == .ring ? 1.15 : studio.cameFrom == .sounds ? 0.35 : 0.85 }
+    /// The same for the whole song. The ring has to unroll first, and then opens up into it. Another look becomes the whole song at once.
+    private var opening: Double { studio.cameFrom == .studio ? 0.75 : studio.look == .ring ? 1.7 : unrolling }
+
+    /// It appears once the lanes are there, and makes way before they leave again.
     private var timeline: some View {
         TimelineOverlay(studio: studio, editor: editor, sight: songs.sight, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : studio.cameFrom == .song ? 0.6 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : studio.cameFrom == .song ? 0.6 : unrolling) : .smooth(duration: 0.2), value: isTimeline)
     }
 
-    /// The same for the whole song. The ring has to unroll first, and then opens up into it.
+    /// What there is to do with the whole song.
     private var song: some View {
         SongView(studio: studio, songs: songs, editor: editor, plugIns: plugIns, isBusy: conversation.isListening || conversation.isWorking || conversation.singalong.isOn)
             .opacity(isSong ? 1 : 0)
             .allowsHitTesting(isSong)
             .accessibilityHidden(!isSong)
-            .animation(isSong ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : studio.cameFrom == .studio ? 0.75 : 1.7) : .smooth(duration: 0.2), value: isSong)
+            .animation(isSong ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : opening) : .smooth(duration: 0.2), value: isSong)
     }
 
     /// The ring makes way for the sound that somebody works on.
@@ -223,7 +229,7 @@ struct ContentView: View {
                 .opacity(hasLanes ? 1 : 0)
                 .allowsHitTesting(hasLanes)
                 .accessibilityHidden(!hasLanes)
-                .animation(hasLanes ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: hasLanes)
+                .animation(hasLanes ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : unrolling) : .smooth(duration: 0.2), value: hasLanes)
         }
     }
 
