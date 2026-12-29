@@ -212,7 +212,11 @@ final class AudioFileTests {
         let inside = folder.appending(path: "Dusty Drums/Kicks"), zip = folder.appending(path: "Dusty_Drums.zip")
         try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
         _ = try write(Array(knocks(tempo: 100, beats: 1)), "Dusty Drums/Kicks/Deep 1.wav")
-        _ = try write((0..<44_100).map { Float(sin(2 * .pi * 220 * Double($0) / 44_100) * exp(-Double($0) / 22_050)) * 0.6 }, "Dusty Drums/Glass A3.wav")
+        let ring = (0..<44_100).map { index -> Float in
+            let second = Double(index) / 44_100
+            return Float(0.6 * sin(2 * Double.pi * 220 * second) * exp(-2 * second))
+        }
+        _ = try write(ring, "Dusty Drums/Glass A3.wav")
         try Data("Free for everybody".utf8).write(to: folder.appending(path: "Dusty Drums/License.txt"))
         let ditto = try Process.run(URL(filePath: "/usr/bin/ditto"), arguments: ["-c", "-k", "--keepParent", folder.appending(path: "Dusty Drums").path, zip.path])
         ditto.waitUntilExit()
