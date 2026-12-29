@@ -31,8 +31,14 @@ public struct Course: Sendable {
     /// The beat the present turn began on.
     private var since: Double { start + form.beats(of: turn).lowerBound }
 
-    /// The beat on which a round began. The count-in belongs to the first one.
-    private static func round(at beat: Double) -> Double { max((beat / Song.beats).rounded(.down), 0) * Song.beats }
+    /// How many beats the section that plays takes for one round.
+    private var length: Double { section.loop.length }
+
+    /// The beat on which a round of the section that plays began. The count-in belongs to the first one.
+    private func round(at beat: Double) -> Double { since + max(((beat - since) / length).rounded(.down), beat < 0 ? 0 : -.infinity) * length }
+
+    /// Where a round of another length would have begun, if just as much of it were over.
+    private func round(at beat: Double, of other: Double) -> Double { beat - (beat - round(at: beat)).truncatingRemainder(dividingBy: other) }
 
     /// The place in the order that the song has reached, if it is played to its end.
     private func turn(at beat: Double) -> Int { form.turn(at: max(beat, arrival, 0) - start) }
@@ -81,17 +87,22 @@ public struct Course: Sendable {
         }
     }
 
-    /// Keeps up with the music.
-    public mutating func follow(to beat: Double) {
-        guard isUnderWay else { return }
+    /// Keeps up with the music. Answers whether there is more of it now than there was.
+    @discardableResult
+    public mutating func follow(to beat: Double) -> Bool {
+        guard isUnderWay else { return false }
         if let ending {
             if let stretch = arrangement.stretch(at: beat), let place = form.order.firstIndex(where: { $0.section == stretch.section }) {
-                (turn, start) = (place, Self.round(at: stretch.from) - form.beats(of: place).lowerBound)
+                (turn, start) = (place, stretch.from - form.beats(of: place).lowerBound)
             }
             if beat >= ending { self.ending = nil }
         } else if !isLooping {
             turn = turn(at: beat)
+        } else if beat > arrangement.horizon - 4 * Song.beats {
+            layOut(at: beat)
+            return true
         }
+        return false
     }
 
     /// The song has been played to its end.
@@ -109,8 +120,9 @@ public struct Course: Sendable {
             begin(at: other, isWritten: beat == nil)
             return 0
         }
-        (turn, ending, arrival) = (clamped(other), nil, beat ?? 0)
-        start = Self.round(at: arrival) - form.beats(of: turn).lowerBound
+        let other = clamped(other), begin = isUnderWay ? round(at: beat ?? 0, of: form.section(in: other).loop.length) : 0
+        (turn, ending, arrival) = (other, nil, beat ?? 0)
+        start = begin - form.beats(of: turn).lowerBound
         layOut(at: arrival)
         return nil
     }
@@ -119,10 +131,10 @@ public struct Course: Sendable {
     /// it is now, as if the round had begun like that. Nobody goes back to hear once more what they have just changed.
     public mutating func jump(to beat: Double, at now: Double) -> Double {
         follow(to: now)
-        let round = Self.round(at: now), beats = form.beats(of: turn)
+        let round = round(at: now), beats = form.beats(of: turn)
         if isUnderWay, !isTelling {
             // The present turn plays in this round, whether it is still on its way or the song has just come to its end.
-            let first = isLooping ? since : max(since, round + Song.beats - (beats.upperBound - beats.lowerBound))
+            let first = isLooping ? since : max(since, round + length - (beats.upperBound - beats.lowerBound))
             start = min(first, round) - beats.lowerBound
             // In the very first round, the needle would write all of the notes once more.
             if round == 0 { arrangement = Arrangement(always: section.loop) }
@@ -138,7 +150,7 @@ public struct Course: Sendable {
         follow(to: beat)
         if !isLooping {
             // The round that plays now is one of those that the turn has in the song.
-            let turns = form.beats(of: turn), round = Self.round(at: max(beat, arrival)), passed = (round - since).truncatingRemainder(dividingBy: turns.upperBound - turns.lowerBound)
+            let turns = form.beats(of: turn), round = round(at: max(beat, arrival)), passed = (round - since).truncatingRemainder(dividingBy: turns.upperBound - turns.lowerBound)
             start = round - max(passed, 0) - turns.lowerBound
         }
         (self.isLooping, ending) = (isLooping, nil)
@@ -154,7 +166,7 @@ public struct Course: Sendable {
         let last = min(isEdit ? beat : beat - 0.001, arrangement.end - 0.001)
         if isUnderWay, !isLooping { turn = turn(at: last) }
         let before = form, began = since, old = self.section.id, heard = arrangement.stretch(at: last)?.section
-        let round = isLooping || last >= start + form.beats ? began : Self.round(at: last)
+        let round = isLooping || last >= start + form.beats ? began : round(at: last), passed = beat - self.round(at: beat)
         form = new
         if new.isLoop { isLooping = true }
         let place = new.turn(like: turn, of: before, isLooping: isLooping)
@@ -165,10 +177,11 @@ public struct Course: Sendable {
         if !isLooping, place == new.order.count {
             (start, arrival) = (began - new.beats, beat)                      // nothing comes after what was taken out
         } else if self.section.id != old {
-            (start, arrival) = (Self.round(at: beat) - beats.lowerBound, beat)
+            // Just as much of it is over as was of the one before.
+            (start, arrival) = (beat - passed.truncatingRemainder(dividingBy: length) - beats.lowerBound, beat)
         } else {
             // The round that plays is one of those that the turn has in the song.
-            let begin = max(began, round + Song.beats - (beats.upperBound - beats.lowerBound))
+            let begin = max(began, round + length - (beats.upperBound - beats.lowerBound))
             if begin > began { arrival = max(arrival, begin) }
             start = begin - beats.lowerBound
         }
@@ -182,7 +195,7 @@ public struct Course: Sendable {
     public mutating func change(_ lane: Lane, in new: SongForm, at beat: Double) {
         guard isTelling else { return change(to: new, at: beat, isEdit: true) }
         form = new
-        arrangement.change(lane, to: section.loop.tracks[lane], at: beat, isEdit: true)
+        arrangement.change(lane, to: section.loop.tracks[lane], in: section.loop, at: beat, isEdit: true, since: since)
     }
 }
 
@@ -191,6 +204,8 @@ extension SongForm {
     /// took its place, or the end. Whoever stays with a section doesn't mind which of its turns it is, as long as there is one.
     func turn(like turn: Int, of other: SongForm, isLooping: Bool) -> Int {
         guard other.order.indices.contains(turn) else { return 0 }
+        // Every place has become a section of its own, and is where it was.
+        if isUnrolled, !other.isUnrolled, order.count == other.order.count { return turn }
         var rest = other.order
         let section = rest.remove(at: turn).section, times = other.order.prefix(turn).count { $0.section == section }
         let places = !isLooping && order == rest ? [] : order.indices.filter { order[$0].section == section }

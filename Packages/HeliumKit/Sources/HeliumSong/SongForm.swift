@@ -46,7 +46,8 @@ public struct SongForm: Hashable, Sendable {
     public var whole: SongForm {
         guard isLoop else { return self }
         var form = self
-        form.order[0].times = Int(sections[0].loop.tracks.values.filter(\.isPlaying).compactMap(\.clip).reduce(1) { max($0, ($1.period(at: tempo) / Song.beats).rounded(.up)) })
+        let loop = sections[0].loop, clips = loop.tracks.values.filter { $0.isPlaying && $0.blocks.isEmpty }.compactMap(\.clip)
+        form.order[0].times = Int(clips.reduce(1) { max($0, ($1.period(at: tempo, in: loop.length) / loop.length).rounded(.up)) })
         return form
     }
 
@@ -57,12 +58,14 @@ public struct SongForm: Hashable, Sendable {
 
     /// Where a turn begins and ends, in beats from the start of the song.
     public func beats(of turn: Int) -> Range<Double> {
-        let start = order.prefix(turn).reduce(0) { $0 + Double($1.times) } * Song.beats
-        return start..<start + (order.indices.contains(turn) ? Double(order[turn].times) * Song.beats : 0)
+        let start = order.prefix(turn).reduce(0) { $0 + length(of: $1) }
+        return start..<start + (order.indices.contains(turn) ? length(of: order[turn]) : 0)
     }
 
+    private func length(of turn: Turn) -> Double { Double(turn.times) * (self[turn.section] ?? sections[0]).loop.length }
+
     /// How long the song is.
-    public var beats: Double { order.reduce(0) { $0 + Double($1.times) } * Song.beats }
+    public var beats: Double { order.reduce(0) { $0 + length(of: $1) } }
     public var seconds: Double { beats * 60 / tempo }
 
     /// The next time a section comes, from a turn on, or else the first time.
@@ -71,7 +74,7 @@ public struct SongForm: Hashable, Sendable {
     }
 
     /// The sound files that are played in it.
-    public var audio: Set<Audio.ID> { Set(sections.flatMap { $0.loop.tracks.values.compactMap { $0.clip?.audio } }) }
+    public var audio: Set<Audio.ID> { Set(sections.flatMap { $0.loop.tracks.values.flatMap { ($0.blocks.compactMap(\.clip) + [$0.clip].compactMap(\.self)).map(\.audio) } }) }
 
     /// The one section that somebody can mean by a name, however they write it. Nil if there is none, or more than one.
     public func section(called name: String) -> Section? {
@@ -86,9 +89,10 @@ public struct SongForm: Hashable, Sendable {
 
     /// The clips that began earlier in the song and are still running when a turn begins, and how many beats of each are over by
     /// then. One that runs on is like a tape next to the song: while its track rests, nobody hears it, but it doesn't stop. The
-    /// same clip again later in the song is still the same, until it is over. Then it begins again.
+    /// same clip again later in the song is still the same, until it is over. Then it begins again. One that somebody has laid out
+    /// only plays where its blocks are.
     func running(into turn: Int) -> [Lane: (clip: Clip, passed: Double)] {
-        let lanes = Set(sections.flatMap { section in section.loop.tracks.filter { $1.clip?.runsOn == true }.keys })
+        let lanes = Set(sections.flatMap { section in section.loop.tracks.filter { $1.clip?.runsOn == true && $1.blocks.isEmpty }.keys })
         guard !lanes.isEmpty, order.indices.contains(turn) else { return [:] }
         var running: [Lane: (clip: Clip, start: Double)] = [:], start = 0.0
         for (index, place) in order.prefix(turn + 1).enumerated() {
@@ -96,10 +100,10 @@ public struct SongForm: Hashable, Sendable {
             for lane in lanes {
                 if let old = running[lane], start - old.start >= old.clip.beat + old.clip.length(at: tempo) { running[lane] = nil }
                 guard let track = tracks[lane], track.hasContent || track.isResting else { continue }
-                if let old = running[lane], track.isResting || track.clip == old.clip { continue }
-                running[lane] = track.clip.flatMap { $0.runsOn && !track.isResting ? ($0, start) : nil }
+                if let old = running[lane], track.isResting || track.clip == old.clip && track.blocks.isEmpty { continue }
+                running[lane] = track.clip.flatMap { $0.runsOn && !track.isResting && track.blocks.isEmpty ? ($0, start) : nil }
             }
-            if index < turn { start += Double(place.times) * Song.beats }
+            if index < turn { start += length(of: place) }
         }
         return running.compactMapValues { $0.start < start ? ($0.clip, start - $0.start) : nil }
     }
@@ -129,6 +133,8 @@ public struct SongForm: Hashable, Sendable {
             setOrder(order)
         case .order(let turns):
             setOrder(turns)
+        case .unroll(let next):
+            unroll(from: next)
         default:
             apply(change, in: Self.first)
         }
@@ -147,6 +153,36 @@ public struct SongForm: Hashable, Sendable {
         }
     }
 
+    /// Every place in the order gets a section of its own, which is as long as all the rounds it had there. It sounds the same as before.
+    private mutating func unroll(from next: Section.ID) {
+        guard !isUnrolled else { return }
+        var next = next, unrolled: [Section] = []
+        for turn in order.indices {
+            var section = section(in: turn), laid: [Lane: [Block]] = [:]
+            let old = section.loop.length, times = order[turn].times, length = old * Double(times), running = running(into: turn)
+            for (lane, track) in section.loop.tracks {
+                if !track.blocks.isEmpty {
+                    laid[lane] = (0..<times).flatMap { round in track.blocks.map { $0.moved(by: Double(round) * old) } }.joined
+                } else if var clip = running[lane]?.clip ?? track.clip, !track.isResting {
+                    // A file that began earlier in the song is cut into the parts that belong to each section.
+                    if !clip.runsOn { clip.every = clip.period(at: tempo, in: old) }
+                    laid[lane] = Track.block(for: clip, passed: running[lane]?.passed ?? 0, in: length, at: tempo).map { [$0] } ?? []
+                }
+            }
+            section.loop.fit(length)
+            for (lane, blocks) in laid { section.loop.lay(lane, blocks) }
+            if unrolled.contains(where: { $0.id == section.id }) {
+                section = Section(id: next, name: freeName(like: section.name, besides: unrolled), loop: section.loop)
+                next += 1
+            }
+            unrolled.append(section)
+        }
+        (sections, order) = (unrolled, unrolled.map { Turn($0.id) })
+    }
+
+    /// Every section is there once, in the order in which they are played.
+    public var isUnrolled: Bool { Set(order.map(\.section)).count == order.count && order.allSatisfy { $0.times == 1 } }
+
     /// Sections that are gone are left out, and those that were forgotten come last.
     private mutating func setOrder(_ turns: [Turn]) {
         let known = turns.filter { self[$0.section] != nil }.map { Turn($0.section, times: min(max($0.times, Self.times.lowerBound), Self.times.upperBound)) }
@@ -161,9 +197,13 @@ extension SongForm {
     public static let names = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Bridge", "Break", "Drop", "Outro"]
 
     /// The same name with a number, if there is a section called that already.
-    public func freeName(like name: String) -> String {
-        let taken = Set(sections.map { $0.name.lowercased() })
-        return ([name] + (2...99).map { "\(name) \($0)" }).first { !taken.contains($0.lowercased()) } ?? name
+    public func freeName(like name: String) -> String { freeName(like: name, besides: []) }
+
+    private func freeName(like name: String, besides others: [Section]) -> String {
+        let taken = Set((sections + others).map { $0.name.lowercased() }), words = name.split(separator: " ")
+        // After “Chorus 2” comes “Chorus 3”.
+        let base = words.count > 1 && Int(words.last!) != nil ? words.dropLast().joined(separator: " ") : name
+        return ([name] + (2...999).map { "\(base) \($0)" }).first { !taken.contains($0.lowercased()) } ?? name
     }
 
     /// One more section, right after a turn or else at the end. It starts as a copy of `model`, or with nothing to play. The
@@ -201,8 +241,14 @@ extension SongForm {
 
     /// Gives a track the same to play as in another section. Nil if it has nothing there.
     public func copying(_ lane: Lane, from other: Section.ID, to id: Section.ID) -> Change? {
-        guard let track = self[other]?.loop.tracks[lane], track.hasContent else { return nil }
-        let change: Change = if let vocal = track.vocal { .vocal(lane, vocal) } else if let clip = track.clip { .clip(lane, clip) } else { .write(lane, track.notes, from: 0, to: Song.beats) }
+        guard let source = self[other]?.loop, let goal = self[id]?.loop, let track = source.tracks[lane], track.hasContent else { return nil }
+        guard track.blocks.isEmpty, source.length == goal.length || !track.instrument.playsNotes else {
+            var fitted = track
+            fitted.lay(track.blocks(in: source.length, at: tempo), in: source.length)
+            fitted.fit(from: source.length, to: goal.length, at: tempo)
+            return Change.lay(lane, fitted.blocks(in: goal.length, at: tempo)).within(id)
+        }
+        let change: Change = if let vocal = track.vocal { .vocal(lane, vocal) } else if let clip = track.clip { .clip(lane, clip) } else { .write(lane, track.notes, from: 0, to: goal.length) }
         return change.within(id)
     }
 

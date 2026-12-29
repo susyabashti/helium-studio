@@ -88,6 +88,8 @@ public struct Track: Hashable, Codable, Sendable {
     public var sound: OwnSound?
     /// It is left out for now, but keeps what it has to play.
     public var isResting = false
+    /// Where in its section it plays, if somebody has laid it out. Its `notes` are all that is heard of them.
+    public private(set) var blocks: [Block] = []
 
     public init(name: String, instrument: Instrument, notes: [Note] = []) {
         self.name = name
@@ -116,7 +118,7 @@ public struct Track: Hashable, Codable, Sendable {
     /// What people call the thing that plays it.
     public var instrumentName: String { sound?.name ?? instrument.name }
 
-    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal, clip, sound, isResting }
+    private enum CodingKeys: CodingKey { case name, instrument, notes, timbre, mix, effects, plugIns, vocal, clip, sound, isResting, blocks }
 
     /// Songs from before there were plug-ins say nothing about them, and the same goes for what came later.
     public init(from decoder: any Decoder) throws {
@@ -132,6 +134,7 @@ public struct Track: Hashable, Codable, Sendable {
         clip = try values.decodeIfPresent(Clip.self, forKey: .clip)
         sound = try values.decodeIfPresent(OwnSound.self, forKey: .sound)
         isResting = try values.decodeIfPresent(Bool.self, forKey: .isResting) ?? false
+        blocks = try values.decodeIfPresent([Block].self, forKey: .blocks) ?? []
     }
 
     /// And songs without them still say nothing.
@@ -148,6 +151,7 @@ public struct Track: Hashable, Codable, Sendable {
         try values.encodeIfPresent(clip, forKey: .clip)
         try values.encodeIfPresent(sound, forKey: .sound)
         if isResting { try values.encode(isResting, forKey: .isResting) }
+        if !blocks.isEmpty { try values.encode(blocks, forKey: .blocks) }
     }
 
     /// It has something to play, even if it rests.
@@ -158,7 +162,7 @@ public struct Track: Hashable, Codable, Sendable {
     /// The same track with nothing to play.
     public var silent: Track {
         var track = self
-        (track.notes, track.vocal, track.clip, track.isResting) = ([], nil, nil, false)
+        (track.notes, track.vocal, track.clip, track.isResting, track.blocks) = ([], nil, nil, false, [])
         return track
     }
 
@@ -170,9 +174,110 @@ public struct Track: Hashable, Codable, Sendable {
         return track
     }
 
+    /// A voice or sound files that somebody has laid out. Each of its blocks begins somewhere else, so they don't simply go round.
+    var needsReels: Bool { !isResting && blocks.contains { $0.vocal != nil || $0.clip != nil } }
+
     /// How much of an effect is heard, from 0 to 1.
     public func amount(of effect: Effect) -> Double {
         effects[effect] ?? instrument.effects[effect] ?? 0
+    }
+}
+
+// MARK: - The blocks of a track
+
+extension Track {
+    /// Where it plays in a section of so many beats. A track that nobody has laid out fills its section.
+    public func blocks(in length: Double, at tempo: Double) -> [Block] {
+        guard blocks.isEmpty else { return blocks }
+        if let vocal { return [Block(start: 0, length: length, vocal)] }
+        if let clip { return Self.block(for: clip, passed: 0, in: length, at: tempo).map { [$0] } ?? [] }
+        return notes.isEmpty ? [] : [Block(start: 0, length: length, notes: notes, period: length)]
+    }
+
+    /// What a section has of a clip that began so many beats earlier.
+    static func block(for clip: Clip, passed: Double, in length: Double, at tempo: Double) -> Block? {
+        var clip = clip
+        let wait = clip.beat - passed, sound = clip.length(at: tempo)
+        // One that runs on is there once. Any other one goes round, with its section or in less than that.
+        clip.every = clip.runsOn ? nil : clip.period(at: tempo, in: length)
+        if let every = clip.every, every >= length - 0.001 { clip.every = nil }
+        (clip.beat, clip.runsOn) = (0, false)
+        let start = max(wait, 0), offset = max(-wait, 0), end = clip.every == nil ? min(length, start + sound - offset) : length
+        return end - start > 0.001 ? Block(start: start, length: end - start, clip, offset: offset) : nil
+    }
+
+    /// Lays it out anew in a section of so many beats.
+    mutating func lay(_ blocks: [Block], in length: Double) {
+        let blocks = blocks.filter { $0.length > 0.001 && $0.start < length - 0.001 }.sorted { $0.start < $1.start }.compactMap { $0.cut(from: 0, to: length) }
+        (notes, vocal, clip) = (blocks.flatMap(\.played), blocks.lazy.compactMap(\.vocal).first, blocks.lazy.compactMap(\.clip).first)
+        if let only = blocks.first, blocks.count == 1, only.clip == nil, only.start == 0, only.length == length, only.offset == 0, only.vocal != nil || only.period == length {
+            self.blocks = []                                                  // as if nobody had laid it out
+        } else {
+            self.blocks = blocks
+        }
+    }
+
+    /// Puts notes in the place of those that start between two beats.
+    mutating func write(_ new: [Note], from: Double, to: Double, in length: Double) {
+        notes.removeAll { $0.beat >= from && $0.beat < to }
+        notes += new
+        guard !blocks.isEmpty else { return }
+        if from <= 0, to >= length || new.isEmpty && notes.isEmpty { return blocks = [] }
+        let bar = Song.beatsPerBar
+        for index in blocks.indices where blocks[index].start < to && blocks[index].end > from { blocks[index] = blocks[index].holding(notes) }
+        // What is written where there was nothing gets a block of its own, as many bars long as it needs.
+        for note in new.sorted(by: { $0.beat < $1.beat }) where !blocks.contains(where: { $0.start <= note.beat + 0.001 && $0.end > note.beat + 0.001 }) {
+            let place = (note.beat / bar + 0.0001).rounded(.down) * bar, start = max(blocks.lazy.map(\.end).filter { $0 <= note.beat + 0.001 }.max() ?? 0, place)
+            let end = min(blocks.lazy.map(\.start).filter { $0 > note.beat }.min() ?? length, place + bar, length)
+            blocks.append(Block(start: start, length: end - start).holding(notes))
+            blocks.sort { $0.start < $1.start }
+        }
+        var joined: [Block] = []
+        for block in blocks {
+            if let last = joined.last, abs(last.end - block.start) < 0.001, last.vocal == nil, last.clip == nil, block.length <= bar, last.start >= from - 0.001, block.end <= to + 0.001 {
+                joined[joined.count - 1] = Block(start: last.start, length: block.end - last.start).holding(notes)
+            } else {
+                joined.append(block)
+            }
+        }
+        blocks = joined
+    }
+
+    /// Its section gets longer or shorter. What plays at the end of it goes on, or stops earlier.
+    mutating func fit(from old: Double, to new: Double, at tempo: Double) {
+        guard hasContent, !blocks.isEmpty || vocal == nil && clip == nil else { return }       // a voice or a file simply plays on
+        let last = min(old, new)
+        lay(blocks(in: old, at: tempo).map { block in
+            guard block.end > last - 0.001, block.start < new else { return block }
+            var end = new
+            if let clip = block.clip, clip.every == nil { end = min(new, max(block.start + clip.length(at: tempo) - block.offset, block.start)) }
+            return block.stretched(from: block.start, to: end)
+        }, in: new)
+    }
+
+    /// Another voice, or another recording, in the place of the one it has. One that is laid out stays where it is.
+    mutating func sing(_ vocal: Vocal, in length: Double) {
+        guard !blocks.isEmpty else { return self.vocal = vocal }
+        let old = self.vocal
+        lay(blocks.map { block in
+            guard block.vocal == old else { return block }
+            var block = block
+            block.vocal = vocal
+            return block
+        }, in: length)
+    }
+
+    /// The same for a part of a sound file.
+    mutating func play(_ clip: Clip, in length: Double) {
+        guard !blocks.isEmpty, let old = self.clip, old.audio == clip.audio else { return (self.clip, blocks) = (clip, []) }
+        lay(blocks.map { block in
+            guard let own = block.clip, own.audio == clip.audio else { return block }
+            var block = block
+            block.clip = own == old ? clip : own.counted(at: clip.tempo)
+            block.clip?.shift = clip.shift
+            block.period = block.clip?.every ?? 0
+            return block
+        }, in: length)
     }
 }
 

@@ -158,7 +158,7 @@ struct HeliumEngine {
             extras[size_t(p.lane)] = &score->extras[k]; now[size_t(p.lane)] = &p; places[size_t(p.lane)] = early; behind[size_t(p.lane)] = p.ahead;
             // Both ends give way by the same tiny bit, so a note right between two blocks is played once and not twice.
             for (int32_t i = 0; i < p.noteCount; ++i) {
-                const auto &n = p.notes[i]; const double b = std::ceil((early - n.beat) / HELIUM_LOOP_BEATS - 1e-12) * HELIUM_LOOP_BEATS + n.beat;
+                const auto &n = p.notes[i]; const double first = p.origin + n.beat, b = std::ceil((early - first) / p.period - 1e-12) * p.period + first;
                 if (b < until - 1.6e-11 && b >= std::max(p.from, begin) - 1e-9 && b < p.to - 1e-9) strike(p, score->extras[k].bank.get(), n, std::clamp(int((b - early) / perFrame), 0, frames - 1), p.ahead);
             }
         }
@@ -291,7 +291,7 @@ void helium_engine_set_song(HeliumEngine *engine, const HeliumPart *parts, int32
     engine->sweep();
     auto score = std::make_unique<Score>();
     score->parts.assign(parts, parts + partCount); score->paces.assign(paces, paces + paceCount);
-    size_t count = 0; for (const auto &p : score->parts) count += size_t(p.noteCount);
+    size_t count = 0; for (auto &p : score->parts) { count += size_t(p.noteCount); if (!(p.period > 0)) p.period = HELIUM_LOOP_BEATS; }
     score->notes.reserve(count);                 // so the notes stay where they are while the parts point at them
     std::unordered_map<const HeliumNote *, const HeliumNote *> known;                     // parts that share their notes go on sharing them
     for (auto &p : score->parts) if (p.noteCount > 0) {

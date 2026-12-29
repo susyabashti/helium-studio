@@ -49,12 +49,12 @@ public struct Chord: Hashable, Codable, Sendable {
         })
     }()
 
-    /// Holds each chord until the next, all the way round the loop.
-    public static func notes(_ chords: [Chord]) -> [Note] {
+    /// Holds each chord until the next, all the way round a loop of so many beats.
+    public static func notes(_ chords: [Chord], for beats: Double = Song.beats) -> [Note] {
         guard !chords.isEmpty, chords.allSatisfy({ $0.beats > 0 }) else { return [] }
         var notes: [Note] = [], beat = 0.0, index = 0
-        while beat < Song.beats {
-            let chord = chords[index % chords.count], pitches = chord.pitches ?? [], length = min(chord.beats, Song.beats - beat)
+        while beat < beats {
+            let chord = chords[index % chords.count], pitches = chord.pitches ?? [], length = min(chord.beats, beats - beat)
             for (row, pitch) in pitches.enumerated() {
                 notes.append(Note(
                     beat: beat, length: max(length - 0.3, length / 2), pitch: pitch, velocity: 0.8,

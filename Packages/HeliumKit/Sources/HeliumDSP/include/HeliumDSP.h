@@ -15,6 +15,7 @@ extern "C" {
 
 // A lane is one track. They have the numbers of `Lane` in HeliumSong.
 #define HELIUM_LANE_COUNT 24
+// The usual loop. A part that says nothing about its period goes round like this.
 #define HELIUM_LOOP_BEATS 16
 
 typedef enum {
@@ -84,7 +85,7 @@ typedef struct HeliumInsert HeliumInsert;
 typedef void (*HeliumInsertRender)(void *context, float *left, float *right, int32_t frames, double beat, double beatsPerSecond, bool isPlaying);
 typedef void (*HeliumInsertRelease)(void *context);
 
-// Notes that repeat every loop between two moments of the song.
+// Notes that come again and again between two moments of the song.
 typedef struct {
     int32_t lane;
     HeliumPatch patch;
@@ -95,6 +96,8 @@ typedef struct {
     float effects[HELIUM_EFFECT_COUNT];
     double from;                               // in beats since the song started, included
     double to;                                 // not included
+    double origin;                             // the notes are counted from this beat on
+    double period;                             // and after so many beats they come again
     const HeliumNote *notes;
     int32_t noteCount;
     const HeliumSound *sound;                  // plays along with the notes, or null

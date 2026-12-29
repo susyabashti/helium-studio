@@ -52,18 +52,20 @@ public struct Session: Hashable, Codable, Sendable {
     public var tidy: Session {
         var session = self
         let changes = steps.flatMap(\.changes).map(\.plain)
-        let takes = Set(changes.compactMap { change -> Take.ID? in
+        let takes = Set(changes.flatMap { change -> [Take.ID] in
             switch change {
-            case .add(_, let track): track.vocal?.take
-            case .vocal(_, let vocal): vocal.take
-            default: nil
+            case .add(_, let track): (track.blocks.map(\.vocal) + [track.vocal]).compactMap(\.?.take)
+            case .vocal(_, let vocal): [vocal.take]
+            case .lay(_, let blocks): blocks.compactMap(\.vocal?.take)
+            default: []
             }
         })
-        let files = Set(changes.compactMap { change -> Audio.ID? in
+        let files = Set(changes.flatMap { change -> [Audio.ID] in
             switch change {
-            case .add(_, let track): track.clip?.audio
-            case .clip(_, let clip): clip.audio
-            default: nil
+            case .add(_, let track): (track.blocks.map(\.clip) + [track.clip]).compactMap(\.?.audio)
+            case .clip(_, let clip): [clip.audio]
+            case .lay(_, let blocks): blocks.compactMap(\.clip?.audio)
+            default: []
             }
         })
         session.takes.removeAll { !takes.contains($0.id) }

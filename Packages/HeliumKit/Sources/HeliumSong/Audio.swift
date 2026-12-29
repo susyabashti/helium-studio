@@ -231,9 +231,9 @@ public struct Clip: Hashable, Codable, Sendable {
     /// How many beats it plays for, once.
     public func length(at songTempo: Double) -> Double { max(to - from, 0) * (tempo ?? songTempo) / 60 }
 
-    /// After how many beats it starts again. One that is a hair too long for the loop still belongs in it.
-    public func period(at songTempo: Double) -> Double {
-        every ?? max(((beat + length(at: songTempo) - 0.1) / Song.beats).rounded(.up), 1) * Song.beats
+    /// After how many beats it starts again, in a loop of so many beats. One that is a hair too long for the loop still belongs in it.
+    public func period(at songTempo: Double, in loop: Double = Song.beats) -> Double {
+        every ?? max(((beat + length(at: songTempo) - 0.1) / loop).rounded(.up), 1) * loop
     }
 
     /// The same sound, whenever and however often it plays.
