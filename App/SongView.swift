@@ -257,7 +257,7 @@ private struct SongTime: View {
     let studio: Studio
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: !studio.isPlaying || studio.view != .song)) { _ in
+        TimelineView(.animation(minimumInterval: 0.25, paused: !studio.isPlaying || studio.view != .song)) { _ in
             let tempo = studio.form.tempo
             Text("\(Text(time(studio.place / tempo * 60)).fontWeight(.semibold).foregroundStyle(.primary)) / \(time(studio.form.beats / tempo * 60))")
                 .foregroundStyle(.secondary)

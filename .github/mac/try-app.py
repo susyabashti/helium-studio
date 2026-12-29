@@ -45,7 +45,8 @@ def press(key, *modifiers):
 
 
 def click(x, y, to=None):
-    """Clicks on a place of the display, or drags from there to another one."""
+    """Clicks on a place of the display, or drags from there to another one. The window is always at the same place of this display, so
+    the places can be read off a picture: what is at 1000, 500 there is at 756, 378 here if the picture is 2000 wide."""
     ways = [(5, x, y), (1, x, y)]
     if to:
         ways += [(6, x + (to[0] - x) * step / 12, y + (to[1] - y) * step / 12) for step in range(1, 13)]
@@ -58,30 +59,21 @@ def click(x, y, to=None):
         problems.append(f"The pointer doesn't work: {answer.stderr.strip()}")
 
 
-def tap(name):
-    """Clicks on what has this name for people who can't see it."""
+def names():
+    """What the buttons are called for people who can't see them."""
     answer = run("osascript", "-l", "JavaScript", "-e", f"""
-        const wanted = {json.dumps(name)}, app = Application("System Events").processes.byName("{NAME}");
-        let found = "";
-        const seen = new Set();
+        const app = Application("System Events").processes.byName("{NAME}"), lines = [];
         for (const window of app.windows()) for (const part of window.entireContents()) {{
-            if (found) break;
-            for (const about of ["description", "name", "title"]) {{
-                try {{
-                    const text = part[about]();
-                    if (text) seen.add(text);
-                    if (text !== wanted) continue;
-                    const [x, y] = part.position(), [width, height] = part.size();
-                    found = `${{x + width / 2}} ${{y + height / 2}}`;
-                    break;
-                }} catch {{}}
-            }}
+            try {{
+                if (part.role() !== "AXButton" || lines.length > 40) continue;
+                const about = ["AXDescription", "AXTitle", "AXHelp", "AXValue", "AXIdentifier"].map(name => {{
+                    try {{ return name + "=" + part.attributes.byName(name).value(); }} catch {{ return ""; }}
+                }});
+                lines.push(about.filter(text => text).join(", "));
+            }} catch {{}}
         }}
-        found || "Only: " + [...seen].slice(0, 80).join(", ")""", timeout=120)
-    place = answer.stdout.split()
-    if not place or place[0] == "Only:":
-        return problems.append(f"There is no “{name}” to click on. {answer.stderr.strip()} {answer.stdout.strip()}")
-    click(*map(float, place))
+        lines.join("\\n")""", timeout=180)
+    (OUT / "names of the buttons.txt").write_text(answer.stdout + answer.stderr)
 
 
 def duration(file):
@@ -271,12 +263,29 @@ def song():
     app.use("playback_set", action="play")
     app.use("stage_set", view="song")
     app.picture("song, only a loop", after=4)
-    tap("Make it a song")
+    names()
+    click(724, 514)                                                           # "Make it a song"
     app.wait("It goes Intro, Verse, Chorus")
     app.picture("song, made of the loop", after=4)
-    tap("Verse, 16 bars, 2 of 8")
+    click(478, 175)                                                           # the first verse, over its blocks
     app.picture("song, a part is chosen", after=1)
     press(53)                                                                 # Esc
+    click(580, 515)                                                           # the piano in the first chorus
+    app.picture("song, a block is chosen", after=1)
+    press(53)
+    before = app.steps()
+    click(973, 743, to=(768, 743))                                            # the drums of the outro go into the break
+    app.picture("song, a block was moved", after=1.5)
+    if not app.steps() - before:
+        problems.append("song: dragging a block did nothing.")
+    press("z", "command")
+    time.sleep(1)
+    if app.steps() != before:
+        problems.append(f"song: one undo left something of the drag behind: {app.steps() - before}.")
+    click(1234, 487)                                                          # something that was said long before
+    app.picture("song, looking back", after=2)
+    press("z", "command")
+    app.picture("song, back again", after=2)
     app.use("version_set", name="With less")
     app.use("blocks_set", track="Drums", section="Verse", action="remove", to=16)
     app.use("blocks_set", track="Lead", section="Chorus", to_section="Verse 2", at=16, to=16)
@@ -369,6 +378,16 @@ def sounds():
     print(timed("a pack is taken in", "pack_add", file=f"{folder}.zip", credit="Made by the test"))
 
     app.picture("sounds, their packs", after=3)
+    click(872, 652)                                                           # "Keep It"
+    app.picture("sounds, kept", after=1)
+    click(1146, 291)                                                          # the horns, in the pack
+    time.sleep(1.5)
+    press("g")
+    app.picture("sounds, while one is heard", after=0.3)
+    click(287, 720, to=(370, 720))                                            # brighter
+    app.picture("sounds, a dial was turned", after=2)
+    press("z", "command")
+    app.picture("sounds, turned back", after=2)
 
     app.use("track_remove", track="Drums")
     app.use("track_add", name="Beat", instrument="Dusty drums kit", notes=[{"pitches": ["kick"], "beats": [0, 4, 8, 12]}, {"pitches": ["snare"], "beats": [2, 6, 10, 14]}])
