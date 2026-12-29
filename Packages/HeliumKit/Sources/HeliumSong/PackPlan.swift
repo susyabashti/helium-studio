@@ -14,8 +14,19 @@ public struct PackPlan {
         public init(path: String, file: Audio, part: Snippet) { (self.path, self.file, self.part) = (path, file, part) }
     }
 
-    /// As many files as one pack can have.
-    public static let most = 600
+    /// An instrument in the pack that says itself which key plays which file.
+    public struct Instrument: Sendable {
+        public var path: String
+        public var map: SampleMap
+        public var isKit: Bool
+
+        public init(path: String, map: SampleMap, isKit: Bool? = nil) { (self.path, self.map, self.isKit) = (path, map, isKit ?? map.isKit) }
+
+        var name: String { path.split(separator: "/").last.map { $0.replacing(/\.[sS][fF][zZ]$/, with: "").replacing("_", with: " ").trimmingCharacters(in: .whitespaces) } ?? path }
+    }
+
+    /// As many files as one pack can have, and as many instruments.
+    public static let most = 600, mostInstruments = 300
     /// Anything longer is a piece of music and not a sound.
     static let longest = 20.0
 
@@ -34,6 +45,52 @@ public struct PackPlan {
             })
             kit.files = Drum.allCases.compactMap { hits[$0]?.files.first }
             sounds.insert(kit, at: 0)
+        }
+        return Pack(name: name, sounds)
+    }
+
+    /// A pack of instruments. `files` has what they need, by where it is in the pack.
+    public static func pack(named name: String, _ instruments: [Instrument], _ files: [String: Audio], rate: (Audio) -> Double) -> Pack {
+        var names: Set<String> = [], sounds: [OwnSound] = []
+        for instrument in instruments {
+            let title = instrument.name, folder = instrument.path.split(separator: "/").dropLast().last.map(String.init)
+            var sound = OwnSound(name: free(title.isEmpty ? "Sound" : title, &names), about: folder ?? (instrument.isKit ? "Drums" : "Plays notes"), kind: .notes, Design([]))
+            func snippet(_ region: SampleMap.Region) -> Snippet? {
+                guard let file = files[region.path] else { return nil }
+                let rate = rate(file), start = min(Double(region.offset) / rate, max(file.seconds - 0.05, 0)), end = min(file.seconds, start + Snippet.longest)
+                guard end > start else { return nil }
+                var part = Snippet(file: file.fileName, from: start, to: end)
+                if let loop = region.loop, Double(loop.lowerBound) / rate >= start, Double(loop.upperBound) / rate <= end { part.loop = .between(Double(loop.lowerBound) / rate, Double(loop.upperBound) / rate) }
+                return part
+            }
+            if instrument.isKit {
+                var hits: [Drum: Snippet] = [:]
+                for region in instrument.map.regions {
+                    // Its name is more to be trusted than the key it is on.
+                    guard let drum = drum(in: region.path) ?? region.keys.lazy.compactMap(SampleMap.drum).first, hits[drum] == nil, var part = snippet(region) else { continue }
+                    part.loop = nil
+                    hits[drum] = part
+                }
+                guard !hits.isEmpty else { continue }
+                sound.kind = .kit
+                sound.hits = Drum.allCases.compactMap { drum in hits[drum].map { OwnSound.Hit(name: drum.name.prefix(1).uppercased() + drum.name.dropFirst(), drum: drum, Design([.init(.files([$0]))])) } }
+            } else {
+                var parts = instrument.map.regions.compactMap { region -> Snippet? in
+                    guard var part = snippet(region) else { return nil }
+                    (part.note, part.top) = (min(max(region.note, 0), 127), region.keys.upperBound)
+                    return part
+                }
+                // Helium plays every third note once, so it can't use more than that.
+                while parts.count > 48 { parts = parts.enumerated().filter { $0.offset % 2 == 1 || $0.offset == parts.count - 1 }.map(\.element) }
+                guard !parts.isEmpty else { continue }
+                let notes = parts.compactMap(\.note).sorted()
+                sound.home = min(max(Int(notes[notes.count / 2].rounded()), 12), 108)
+                sound.hits = [OwnSound.Hit(name: sound.name, Design([.init(.files(parts))]))]
+            }
+            let needed = sound.fileNames
+            var seen: Set<Audio.ID> = []
+            sound.files = instrument.map.regions.compactMap { files[$0.path] }.filter { needed.contains($0.fileName) && seen.insert($0.id).inserted }
+            sounds.append(sound)
         }
         return Pack(name: name, sounds)
     }

@@ -97,14 +97,14 @@ struct CuttingTests {
         #expect(PackFolder.isOne(folder) && PackFolder.isOne(URL(filePath: "/a/Night.ZIP")) && !PackFolder.isOne(outside))
 
         let shelf = Self.shelf
-        let (pack, left) = try await PackFolder.read(folder, named: "Desert", shelf: shelf) { place in
+        let (pack, left) = try await PackFolder.read(folder, named: "Desert", with: PackFolder.Reader(shelf: shelf) { place in
             let data = try Data(contentsOf: place)
             guard data.starts(with: Data("RIFF".utf8)) else { throw CocoaError(.fileReadCorruptFile) }
             let digit = place.lastPathComponent.hasPrefix("Kick") ? "1a" : place.lastPathComponent.hasPrefix("Snare") ? "2b" : "3c"
             let file = Audio(id: String(repeating: digit, count: 32), name: place.deletingPathExtension().lastPathComponent, kind: "wav", seconds: 30_000 / 44_100)
             try shelf.keep(data, as: file)
             return file
-        }
+        } rate: { _ in 44_100 })
         #expect(left == 1 && pack.sounds.map(\.name) == ["Desert kit", "Kick 1", "Snare 1", "Horn"], "\(pack.sounds.map(\.name)), \(left)")
         let horn = try #require(pack.sounds.last)
         #expect(horn.kind == .notes && horn.home == 55 && horn.hits[0].design.snippets[0].note.map { abs($0 - 55) < 0.08 } == true)
@@ -114,6 +114,30 @@ struct CuttingTests {
         // It can go to another Mac with everything that is in it.
         let packed = shelf.packed(pack)
         #expect(packed.sounds[0].files.allSatisfy { $0.file?.isEmpty == false } && packed.sounds[1].files[0].file == nil && packed.sounds[3].files[0].file != nil)
+    }
+
+    @Test func instrumentsInAFolderSayWhatTheyPlay() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appending(path: "Samples"), withIntermediateDirectories: true)
+        for (name, note) in [("Horn C3", 48.0), ("Horn C4", 60), ("Unused", 70)] {
+            let wave = reed(hertz(note), from: 0, to: 1)
+            try Recording(samples: (0..<40_000).map { Int16(max(-1, min(wave(Double($0) / 44_100), 1)) * 32_000) }, rate: 44_100).file.write(to: folder.appending(path: "Samples/\(name).wav"))
+        }
+        let map = "<global> loop_mode=loop_continuous <region> sample=..\\Samples\\Horn C3.wav hikey=54 pitch_keycenter=c3 loop_start=11025 loop_end=33075 <region> sample=../Samples/Horn C4.wav lokey=55 pitch_keycenter=60 <region> sample=../../../../etc/passwd key=127"
+        try FileManager.default.createDirectory(at: folder.appending(path: "Maps"), withIntermediateDirectories: true)
+        try Data(map.utf8).write(to: folder.appending(path: "Maps/Valley_Horn.sfz"))
+        let shelf = Self.shelf
+        let (pack, left) = try await PackFolder.read(folder, named: "Horns", with: PackFolder.Reader(shelf: shelf) { place in
+            #expect(place.path.contains("/Samples/Horn C"), "Only what an instrument plays is taken in")
+            let file = Audio(id: String(repeating: place.path.contains("C3") ? "3c" : "4c", count: 32), name: place.lastPathComponent, kind: "wav", seconds: 40_000 / 44_100)
+            try shelf.keep(Data(contentsOf: place), as: file)
+            return file
+        } rate: { _ in 44_100 })
+        let horn = try #require(pack.sounds.first), parts = horn.hits[0].design.snippets
+        #expect(pack.sounds.count == 1 && left == 0 && horn.name == "Valley Horn" && horn.about == "Maps" && horn.files.count == 2 && horn.home == 60)
+        #expect(parts.map(\.note) == [48, 60] && parts.map(\.top) == [54, 127] && parts[0].loop == .between(0.25, 0.75), "\(parts)")
+        #expect(await Tryout.taste(horn).portraits.first?.isHeld == true)
     }
 
     /// Several files, each for the keys around it.

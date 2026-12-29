@@ -59,8 +59,8 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
         guard problem == nil, let answer else { return }
         guard status == 200 else { return problem = AudioFile.Problem("The server answered \(status) for \(link.absoluteString).") }
         let start = (try? FileHandle(forReadingFrom: place).read(upToCount: 512)) ?? Data()
-        guard isPack ? start.starts(with: [0x50, 0x4B, 0x03, 0x04]) : Audio.kind(of: start) != nil else {
-            guard !isPack else { return problem = AudioFile.Problem("\(link.absoluteString) is not a zip file. Look for the link to the file itself.") }
+        guard isPack ? PackFolder.isOne(start) : Audio.kind(of: start) != nil else {
+            guard !isPack else { return problem = AudioFile.Problem("\(link.absoluteString) has no pack of samples in it. Look for the link to the file itself.") }
             let kind = downloadTask.response?.mimeType ?? "", isPage = String(decoding: start, as: UTF8.self).lowercased().contains("<html") || kind == "text/html"
             let text = isPage || kind.hasPrefix("text/") || kind.hasSuffix("json") || kind.hasSuffix("xml") ? (try? FileHandle(forReadingFrom: place).read(upToCount: Self.longestPage)) ?? Data() : Data()
             let links = Audio.links(in: String(decoding: text, as: UTF8.self), at: downloadTask.response?.url ?? link).map(\.absoluteString)
