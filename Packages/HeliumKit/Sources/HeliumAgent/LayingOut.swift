@@ -27,7 +27,7 @@ extension Tools {
         if action == "remove" {
             guard try arguments.text("to_section") == nil, try arguments.text("to_track") == nil, try arguments.number("at", in: 0...song.length) == nil else { throw Refusal("at, to_section and to_track are for copy and move.") }
             let left = without(blocks, from, to)
-            let step = add("\(track.name) out from beat \(from.plain) to \(to.plain)", [Change.lay(lane, left).within(section.id)], in: [section])
+            let step = add("Took out \(track.name), \(bars(from, to, of: section, in: form))", [Change.lay(lane, left).within(section.id)], in: [section])
             return "Step \(step.id): took out \(what). \(left.isEmpty ? "It plays nothing there now." : "It plays \(stretches(of: left)) now.") \(desk.whenHeard(in: [desk.form[section.id] ?? section]))"
         }
 
@@ -43,10 +43,17 @@ extension Tools {
         guard new.reduce(0, { $0 + $1.notes.count }) <= NoteList.most(in: goal.loop.length) else { throw Refusal("\(other.name) would have too many notes there.") }
         var changes = [Change.lay(player, new).within(goal.id)]
         if action == "move", !isSame { changes.insert(Change.lay(lane, without(blocks, from, to)).within(section.id), at: 0) }
-        let step = add("\(other.name) \(action == "move" ? "moved" : "again") at beat \(at.plain)", changes, in: [goal])
+        let step = add("\(action == "move" ? "Moved" : "Copied") \(track.name) to \(bars(at, at, of: goal, in: form))\(player == lane ? "" : " for \(other.name)")", changes, in: [goal])
         let cut = at + Double(times) * length > goal.loop.length + 0.001 ? " It stops at the end of the section, on beat \(goal.loop.length.plain)." : ""
         return "Step \(step.id): \(action == "move" ? "moved" : "copied") \(what), to beat \(at.plain)\(goal.id == section.id ? "" : " of “\(goal.name)”")\(player == lane ? "" : ", for \(other.name) to play")\(times == 1 ? "" : ", \(times) times in a row").\(cut)"
             + " \(other.name) plays \(stretches(of: new))\(place(goal, form)) now. \(desk.whenHeard(in: [desk.form[goal.id] ?? goal]))"
+    }
+
+    /// The way people count, from the start of the song on.
+    private static func bars(_ from: Double, _ to: Double, of section: SongForm.Section, in form: SongForm) -> String {
+        let start = Sheet(form).parts.first { $0.section == section.id }?.start ?? 0
+        let first = Int(((start + from) / Song.beatsPerBar + 0.001).rounded(.down)) + 1, last = Int(((start + to) / Song.beatsPerBar - 0.001).rounded(.up))
+        return last > first ? "bars \(first) to \(last)" : "bar \(first)"
     }
 
     private static func place(_ section: SongForm.Section, _ form: SongForm) -> String { form.sections.count == 1 ? "" : " in “\(section.name)”" }

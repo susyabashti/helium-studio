@@ -227,7 +227,7 @@ private struct Entry: View {
         let last = steps.last!, isNow = heard > count && heard <= count + steps.count, isOn = steps.contains(where: \.isOn)
         let isLater = heard <= count || steps.allSatisfy { studio.waiting.contains($0.id) }
         VStack(alignment: .leading, spacing: 0) {
-            Row(title: steps[0].said, details: steps.map { ($0.did, $0.isOn || !isOn) }, isNow: isNow, isOn: isOn) {
+            Row(title: steps[0].said, details: details(all: chosen == last.id), isNow: isNow, isOn: isOn) {
                 let isHere = chosen == last.id && isNow
                 studio.lookBack(at: last.id)
                 chosen = isHere && studio.back == nil ? nil : last.id
@@ -255,6 +255,14 @@ private struct Entry: View {
         }
     }
 
+    /// What came of it, each thing once. If there is a lot of it, a click shows the rest.
+    private func details(all: Bool) -> [(text: String, isOn: Bool)] {
+        let isOn = steps.contains(where: \.isOn)
+        var details: [(text: String, isOn: Bool)] = []
+        for step in steps where !details.contains(where: { $0.text == step.did && $0.isOn == (step.isOn || !isOn) }) { details.append((step.did, step.isOn || !isOn)) }
+        return all || details.count < 5 ? details : Array(details.prefix(3)) + [(text: "and \(details.count - 3) more", isOn: true)]
+    }
+
     private struct Row: View {
         let title: String?
         let details: [(text: String, isOn: Bool)]
@@ -269,7 +277,7 @@ private struct Entry: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if let title { Text(title).font(.system(size: 14, weight: .medium)) }
                     ForEach(details.indices, id: \.self) { index in
-                        Text(details[index].text).font(.system(size: 13)).foregroundStyle(title == nil && details.count == 1 ? .primary : .secondary).opacity(details[index].isOn ? 1 : 0.5)
+                        Text(details[index].text).font(.system(size: 13)).foregroundStyle(title == nil && index == 0 ? .primary : .secondary).opacity(details[index].isOn ? 1 : 0.5)
                     }
                     if !isOn { Text("Left out").font(.system(size: 13, weight: .medium)) }
                 }

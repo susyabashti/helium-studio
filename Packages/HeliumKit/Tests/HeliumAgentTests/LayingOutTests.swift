@@ -87,6 +87,9 @@ struct LayingOutTests {
         _ = succeed("track_add", #"{"name":"Horns","instrument":"brass","section":"Chorus","notes":[{"beats":[0],"pitches":["A4"]}]}"#)
         #expect(succeed("blocks_set", #"{"track":"bass","section":"Verse","to_track":"horns","at":0}"#).contains("for Horns to play"))
         #expect(track("Horns", in: "Verse")?.notes == bass)
+        // The history counts in bars, from the start of the song on.
+        let told = desk.session.steps.map(\.did).filter { $0.contains("Bass ") || $0.contains("Bass,") }
+        #expect(told.suffix(4) == ["Copied Bass to bar 5", "Took out Bass, bars 5 to 6", "Moved Bass to bar 10", "Copied Bass to bar 1 for Horns"], "\(told)")
     }
 
     @Test func aSongOutOfALoop() {

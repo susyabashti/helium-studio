@@ -242,9 +242,9 @@ private struct About: View {
         let packs = studio.bench.sounds.packs, here = studio.bench.sounds.pack(of: sound.id)
         return Menu {
             if packs.count > 1 {
-                Section("Move it to") { ForEach(packs.filter { $0.id != here?.id }) { pack in Button(pack.name) { studio.bench.sounds.keep(sound.id, in: pack.id) } } }
+                Section("Move it to") { ForEach(packs.filter { $0.id != here?.id }) { pack in Button(pack.name) { lab.tidy { $0.keep(sound.id, in: pack.id) } } } }
             }
-            Button("Remove from “\(here?.name ?? "")”", role: .destructive) { lab.remove(sound) }
+            Button("Remove from “\(here?.name ?? "")”", role: .destructive) { lab.tidy { $0.remove(sound.id) } }
         } label: {
             Text("In “\(here?.name ?? "")”").lineLimit(1)
         }
@@ -411,9 +411,9 @@ struct PackPanel: View {
             .padding(.trailing, 6)
             Flow(spacing: 6) {
                 ForEach(sounds.packs) { pack in
-                    NameChip(name: pack.name, isOn: pack.id == lab.openPack?.id && search.isEmpty, about: "Open it", choose: { (lab.pack, search) = (pack.id, "") }, rename: { studio.bench.sounds.renamePack(pack.id, $0) }) {
+                    NameChip(name: pack.name, isOn: pack.id == lab.openPack?.id && search.isEmpty, about: "Open it", choose: { (lab.pack, search) = (pack.id, "") }, rename: { name in lab.tidy { $0.renamePack(pack.id, name) } }) {
                         Button("Give It to Somebody…") { export(pack) }.disabled(pack.sounds.isEmpty)
-                        Button("Remove “\(pack.name)”", role: .destructive) { studio.bench.sounds.removePack(pack.id) }
+                        Button("Remove “\(pack.name)”", role: .destructive) { lab.tidy { $0.removePack(pack.id) } }
                     }
                 }
                 Chip(symbol: "plus", isOn: false, action: lab.addPack).help("New pack").accessibilityLabel("New pack")
@@ -501,8 +501,8 @@ private struct Pad: View {
         .onHover { isHovered = $0 }
         .help(sound.about)
         .contextMenu {
-            if packs.count > 1 { Menu("Move to") { ForEach(packs.filter { $0.id != here?.id }) { pack in Button(pack.name) { studio.bench.sounds.keep(sound.id, in: pack.id) } } } }
-            Button("Remove “\(sound.name)”", role: .destructive) { lab.remove(sound) }
+            if packs.count > 1 { Menu("Move to") { ForEach(packs.filter { $0.id != here?.id }) { pack in Button(pack.name) { lab.tidy { $0.keep(sound.id, in: pack.id) } } } } }
+            Button("Remove “\(sound.name)”", role: .destructive) { lab.tidy { $0.remove(sound.id) } }
         }
         .accessibilityLabel(sound.name + (isPlaying ? ", the song plays it" : ""))
         .accessibilityAddTraits(isChosen ? .isSelected : [])

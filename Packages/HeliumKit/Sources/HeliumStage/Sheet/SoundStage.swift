@@ -49,7 +49,8 @@ struct SoundStage {
 
     private static let moments = Portrait.moments
     /// The strands have as many colours as this.
-    private static let shades = 36
+    /// So many that nobody sees where one ends.
+    private static let shades = 144
 
     private struct Form {
         var shape = [Float](repeating: 0, count: Portrait.moments), brightness = [Float](repeating: 0.4, count: Portrait.moments)

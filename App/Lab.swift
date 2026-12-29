@@ -170,10 +170,46 @@ final class Lab {
         return parent
     }
 
-    var canUndo: Bool { before != nil }
-    var canRedo: Bool { !undone.isEmpty }
+    /// What somebody has done to the packs by hand, and what they have taken back of it. The last of it is at the end.
+    private var tidied: [Tidying] = []
+    private var untidied: [Tidying] = []
+
+    private struct Tidying {
+        /// The sounds before and after, with the pack that was open and the one that was large before.
+        var before, after: Sounds
+        var pack: Pack.ID?
+        var chosen: OwnSound.ID?
+    }
+
+    /// Changes the packs so that it can be undone.
+    func tidy(_ change: (inout Sounds) -> Void) {
+        letGo()
+        var after = bench.sounds
+        change(&after)
+        guard after != bench.sounds else { return }
+        tidied = (tidied + [Tidying(before: bench.sounds, after: after, pack: pack, chosen: chosen)]).suffix(20)
+        untidied = []
+        bench.sounds = after
+        catchUp()
+    }
+
+    /// The last thing that happened to the packs. If something else has changed them since, there is no way back past that.
+    private var lastTidying: Tidying? { tidied.last.flatMap { isAsNow($0.after) ? $0 : nil } }
+    private var nextTidying: Tidying? { untidied.last.flatMap { isAsNow($0.before) ? $0 : nil } }
+    private func isAsNow(_ sounds: Sounds) -> Bool { sounds.packs == bench.sounds.packs && sounds.ideas == bench.sounds.ideas }
+
+    var canUndo: Bool { lastTidying != nil || before != nil }
+    var canRedo: Bool { nextTidying != nil || !undone.isEmpty }
 
     func undo() {
+        if let last = lastTidying {
+            untidied.append(tidied.removeLast())
+            bench.sounds = last.before
+            ideas.formUnion(last.before.ideas.map(\.id))
+            pack = last.pack
+            if last.chosen != chosen { look(at: last.chosen) }
+            return catchUp()
+        }
         guard let sound, let before else { return }
         put(before, in: sound.id)
         undone.append(sound)
@@ -181,6 +217,11 @@ final class Lab {
     }
 
     func redo() {
+        if let next = nextTidying {
+            tidied.append(untidied.removeLast())
+            bench.sounds = next.after
+            return catchUp()
+        }
         guard let sound, let next = undone.popLast() else { return }
         put(next, in: sound.id)
         hear()
@@ -196,7 +237,7 @@ final class Lab {
     func keep() {
         guard let sound else { return }
         letGo()
-        bench.sounds.keep(chosen ?? sound.id, in: openPack?.id)
+        tidy { [chosen, openPack] in $0.keep(chosen ?? sound.id, in: openPack?.id) }
         pack = bench.sounds.pack(of: chosen ?? sound.id)?.id
         if let name = openPack?.name { studio.tell("\(sound.name) is in “\(name)”") }
     }
@@ -205,15 +246,13 @@ final class Lab {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var sound, !name.isEmpty, name != sound.name else { return }
         sound.name = name
-        bench.sounds.replace(sound.id, with: sound)
+        tidy { $0.replace(sound.id, with: sound) }
     }
 
-    func remove(_ sound: OwnSound) {
-        bench.sounds.remove(sound.id)
-        catchUp()
+    func addPack() {
+        tidy { sounds in _ = sounds.addPack("Pack \(sounds.packs.count + 1)") }
+        pack = bench.sounds.packs.last?.id
     }
-
-    func addPack() { pack = bench.sounds.addPack("Pack \(bench.sounds.packs.count + 1)") }
 
     /// Those of the open pack, or the ones that somebody looks for in all of them.
     func pads(matching search: String) -> [OwnSound] {

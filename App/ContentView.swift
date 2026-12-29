@@ -242,6 +242,8 @@ struct ContentView: View {
 
     /// The lane somebody hums or sings on grows in the timeline too.
     private var open: StageInput.OpenTrack? {
+        // In the whole song every track is as high as the others.
+        guard !isSong else { return nil }
         if conversation.singalong.isOn, let singer = studio.stage.singer { return .init(lane: singer.lane) }
         return editor.shown.map { .init(lane: $0, rows: editor.rows) }
     }

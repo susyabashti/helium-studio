@@ -50,7 +50,7 @@ struct SongView: View {
                     }
                 }
 
-                if songs.idea != nil, !isBusy {
+                if songs.idea != nil, !isBusy, studio.back == nil {
                     MakeSong { songs.makeSong() }
                         .position(x: layout.frame.minX + layout.frame.width * 0.525, y: layout.frame.midY)
                         .transition(.scale(scale: 0.94).combined(with: .opacity))

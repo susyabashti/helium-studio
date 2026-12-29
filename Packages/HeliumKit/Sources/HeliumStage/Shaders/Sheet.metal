@@ -191,6 +191,8 @@ fragment half4 sheetNoteFragment(SheetVertex v [[stage_in]],
     float spin = mix(1.0, .60 + .40 * sin(beat * 11.9 - u.time * 13.2) + .16 * sin(beat * 2.6 + u.time * 2.3), turning);
     float flash = note.flash * exp(-hit * 7.5) * u.live + lane.glow * .8;
     float cool = note.cool * (exp(-age * 2.6) + .34 * exp(-age * .62)) * u.live * v.burn, hot = note.hot * exp(-age * 5.5) * u.live * v.burn + flash * 1.1;
-    float3 c = lane.color * (cool * spin + u.rest * (1 + soon(beat, u) * 3) + flash) * (.24 + .76 * pow(face, 1.3)) + white * hot * pow(face, 2.8) * spin;
+    // What spreads its light goes on for a moment, or there would be an edge where the needle is.
+    float close = note.kind == SheetNoteBand && age < 200 ? exp(-age * 3.2) * u.live : soon(beat, u);
+    float3 c = lane.color * (cool * spin + u.rest * (1 + close * 3) + flash) * (.24 + .76 * pow(face, 1.3)) + white * hot * pow(face, 2.8) * spin;
     return half4(half3(c * sides * v.light * lane.light * cover * inside(v.point.x, u)), 0);
 }

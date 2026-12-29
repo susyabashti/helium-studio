@@ -61,18 +61,8 @@ def click(x, y, to=None):
 
 def names():
     """What the buttons are called for people who can't see them."""
-    answer = run("osascript", "-l", "JavaScript", "-e", f"""
-        const app = Application("System Events").processes.byName("{NAME}"), lines = [];
-        for (const window of app.windows()) for (const part of window.entireContents()) {{
-            try {{
-                if (part.role() !== "AXButton" || lines.length > 40) continue;
-                const about = ["AXDescription", "AXTitle", "AXHelp", "AXValue", "AXIdentifier"].map(name => {{
-                    try {{ return name + "=" + part.attributes.byName(name).value(); }} catch {{ return ""; }}
-                }});
-                lines.push(about.filter(text => text).join(", "));
-            }} catch {{}}
-        }}
-        lines.join("\\n")""", timeout=180)
+    found = run("pgrep", "-x", NAME).stdout.split() or ["0"]
+    answer = run("swift", HERE / "names.swift", found[-1], timeout=300)
     (OUT / "names of the buttons.txt").write_text(answer.stdout + answer.stderr)
 
 
@@ -263,7 +253,6 @@ def song():
     app.use("playback_set", action="play")
     app.use("stage_set", view="song")
     app.picture("song, only a loop", after=4)
-    names()
     click(724, 514)                                                           # "Make it a song"
     app.wait("It goes Intro, Verse, Chorus")
     app.picture("song, made of the loop", after=4)
@@ -306,6 +295,7 @@ def song():
     app.use("stage_set", view="song")
     app.picture("song, back in the first version", after=3)
     numbers["the whole song"] = app.watch(8)
+    names()
     app.quit()
 
 
@@ -388,6 +378,10 @@ def sounds():
     app.picture("sounds, a dial was turned", after=2)
     press("z", "command")
     app.picture("sounds, turned back", after=2)
+    press("z", "command")                                                     # and once more: not in the pack after all
+    app.picture("sounds, not kept after all", after=1)
+    press("z", "command", "shift")
+    time.sleep(1)
 
     app.use("track_remove", track="Drums")
     app.use("track_add", name="Beat", instrument="Dusty drums kit", notes=[{"pitches": ["kick"], "beats": [0, 4, 8, 12]}, {"pitches": ["snare"], "beats": [2, 6, 10, 14]}])

@@ -77,6 +77,7 @@ One sound is large. Everything that is done to it is heard at once.
 - The picture is the sound itself. Its height is the loudness, its colour is how bright it sounds, and a big sound has more strands. The strands glow like the notes do.
 - **Keep it** puts the sound into your own pack at the right. There can be several packs.
 - **Use in the song** gives the sound a track of its own, or puts it in place of the sound that a track has now. The song keeps its own copy, so turning a dial later doesn't change a finished song.
+- Undo covers this screen, too: a dial, a sound that was kept, moved or removed, and a pack that is gone.
 
 ### The reasons
 
