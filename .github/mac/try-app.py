@@ -384,7 +384,7 @@ def sounds():
 # MARK: - What it takes
 
 def heavy():
-    """24 tracks at once, and a song with sections and a sound file."""
+    """24 tracks at once, for one loop and for a whole song, and a song with sections and a sound file."""
     made = WORK / "songs"
     assert not (grown := run(LAB, "grow", made)).returncode, grown.stderr
     for title, name in [("Everybody", "24 tracks"), ("Sections", "sections and a sound file")]:
@@ -399,13 +399,27 @@ def heavy():
         time.sleep(3)
         numbers[f"{name}: timeline"] = app.watch(15)
         app.picture(f"{name}, timeline", after=0)
-        waits = []
-        for level in [-3, -6, -9, -4, -7, -10, -5, -8]:
-            start = time.time()
-            app.use("mix_set", track="Bass", level=level)
-            waits.append(time.time() - start)
-        numbers[f"{name}: seconds for an answer to an agent"] = {"usual": round(statistics.median(waits), 2), "longest": round(max(waits), 2)}
+        numbers[f"{name}: seconds for an answer to an agent"] = answers(app)
+        if title == "Everybody":
+            app.use("song_arrange")
+        app.use("stage_set", view="song")
+        app.use("playback_set", mode="song")
+        time.sleep(3)
+        numbers[f"{name}: whole song"] = app.watch(15)
+        app.picture(f"{name}, whole song", after=0)
+        if title == "Everybody":
+            numbers[f"{name}: seconds for an answer to an agent, in a whole song"] = answers(app)
         app.quit()
+
+
+def answers(app):
+    """How long an agent waits after it changed something."""
+    waits = []
+    for level in [-3, -6, -9, -4, -7, -10, -5, -8]:
+        start = time.time()
+        app.use("mix_set", track="Bass", level=level)
+        waits.append(time.time() - start)
+    return {"usual": round(statistics.median(waits), 2), "longest": round(max(waits), 2)}
 
 
 def crashes(since):
