@@ -39,7 +39,7 @@ public final class StageView: NSView {
     /// `clock` answers where the song is at a moment in the near future. It is called from the drawing thread.
     public init(hand: StageHand = StageHand(), clock: @escaping @Sendable (Double) -> Moment) throws {
         self.hand = hand
-        guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal }
         metal = CAMetalLayer()
         metal.device = device
         metal.pixelFormat = StageRenderer.pixelFormat
@@ -163,7 +163,7 @@ private final class StageLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         self.hand = hand
         self.clock = clock
         super.init()
-        renderer.use(layer.residencySet)
+        renderer.use(layer)
     }
 
     func start() {

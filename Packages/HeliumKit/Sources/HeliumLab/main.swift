@@ -67,7 +67,7 @@ struct Rehearsal {
     let size: SIMD2<Double>
 
     init(width: Int, height: Int, look: Look = chosenLook) throws {
-        guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal4 }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw StageError.needsMetal }
         renderer = try StageRenderer(device: device)
         try renderer.prepare(look)
         input.look = look
@@ -81,10 +81,7 @@ struct Rehearsal {
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor) else { throw StageError.missing("a picture") }
         self.texture = texture
-        let set = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-        set.addAllocation(texture)
-        set.commit()
-        renderer.use(set)
+        renderer.use(texture)
     }
 
     mutating func advance(to beat: Double) {
