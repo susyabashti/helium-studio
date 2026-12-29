@@ -70,6 +70,12 @@ final class Studio: Desk {
     }
 
     func showProjector() { view = .projector }
+    func showSong() { view = .song }
+    func showSounds() { view = .sounds }
+
+    /// What is chosen on the screen that they see.
+    var pointing: String? { points[view]?() }
+    @ObservationIgnored var points: [View: () -> String?] = [:]
 
     /// How the song is drawn, in the window and on the wall. Remembered between launches.
     private(set) var look = Studio.settings.string(forKey: "look").flatMap(Look.init(rawValue:)) ?? .ring {
@@ -776,25 +782,33 @@ final class Studio: Desk {
     }
 
     /// Starts another version that is the same up to where they are. The one that was open stays as it is.
-    func startVersion() {
-        guard room == nil else { return }
+    @discardableResult
+    func startVersion(named name: String? = nil, after step: Step.ID? = nil) -> Bool {
+        guard room == nil else { return false }
         release()
-        let old = versionName, count = back
+        let old = versionName, count = step.flatMap { id in session.steps.firstIndex { $0.id == id } }.map { $0 + 1 } ?? back
         remember("Another version", isVisit: true)
-        session.branch(after: count ?? session.steps.count)
+        session.branch(named: name, after: count ?? session.steps.count)
         back = nil
         save()
         hear("“\(versionName)” \(count == nil ? "begins here" : "goes on from here"). “\(old)” stays as it is")
+        return true
     }
 
-    func openVersion(_ id: Version.ID) {
-        guard room == nil, id != session.version else { return lookBack(at: nil) }
+    @discardableResult
+    func openVersion(_ id: Version.ID) -> Bool {
+        guard room == nil else { return false }
+        guard id != session.version else {
+            lookBack(at: nil)
+            return true
+        }
         release()
         remember("Another version", isVisit: true)
         session.open(id)
         back = nil
         save()
         hear(versionName)
+        return true
     }
 
     func renameVersion(_ id: Version.ID, to name: String) {

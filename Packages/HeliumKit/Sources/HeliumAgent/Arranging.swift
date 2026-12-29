@@ -11,6 +11,7 @@ extension Tools {
         let isEmpty = like.map { ["none", "nothing", "empty"].contains(Arguments.simple($0)) } == true && form.section(called: like!) == nil
         let model = isEmpty ? nil : try like.map { try find(section: $0, in: form) } ?? form.section(in: desk.turn)
         let last = try arguments.text("after").map { try find(section: $0, in: form) }, times = try times(arguments.number("times", in: 1...Double(SongForm.times.upperBound)) ?? 1)
+        let length = try length(arguments)
         guard form.order.count < SongForm.longest else { throw Refusal("The song has \(form.order.count) parts already, and more than that don't fit.") }
 
         let id = desk.session.nextSection, name = form.freeName(like: wanted)
@@ -21,9 +22,11 @@ extension Tools {
             order[turn].times = times
             changes.append(.order(order))
         }
+        if let length { changes.append(Change.length(length).within(id)) }
         let step = desk.add(did: try arguments.text("caption") ?? "Added “\(name)”", changes), after = desk.form
         var text = "Step \(step.id): added “\(name)”"
         text += model.map { ", which starts as a copy of “\(after[$0.id]?.name ?? $0.name)”." } ?? ". It has all of the tracks, and nothing for them to play yet."
+        if let section = after[id], length != nil || section.loop.length != Song.beats { text += " It is \(bars(section.loop.length)) long, beats 0 to \(section.loop.length.plain)." }
         if name != wanted { text += " There is a “\(wanted)” already. To play that one again, use order_set." }
         if let old = form.sections.first, let now = after[old.id]?.name, now != old.name { text += " The loop you had is called “\(now)” now." }
         return "\(text) The song goes \(order(of: after)). \(desk.whenHeard(in: after[id].map { [$0] } ?? []))"
@@ -31,7 +34,7 @@ extension Tools {
 
     @MainActor
     static func sectionSet(_ arguments: Arguments, _ desk: any Desk) throws -> String {
-        let form = desk.form, section = try find(section: arguments.require("section", arguments.text("section")), in: form), song = section.loop
+        let form = desk.form, section = try arguments.text("section").map { try find(section: $0, in: form) } ?? form.section(in: desk.turn), song = section.loop
         if try arguments.flag("remove") == true {
             guard form.sections.count > 1 else { throw Refusal("“\(section.name)” is all there is. Take out tracks with track_remove, or start a new song with session_new.") }
             let step = desk.add(did: try arguments.text("caption") ?? "Without “\(section.name)”", [.removeSection(section.id)])
@@ -46,6 +49,18 @@ extension Tools {
             if let other = form.sections.first(where: { $0.id != section.id && Arguments.simple($0.name) == Arguments.simple(name) }) { throw Refusal("There is a section called \(other.name) already.") }
             changes.append(.renameSection(section.id, name))
             did.append("“\(section.name)” is called “\(name)” now")
+        }
+        if let length = try length(arguments), length != song.length {
+            changes.append(Change.length(length).within(section.id))
+            did.append("“\(section.name)” is \(bars(length)) long now, beats 0 to \(length.plain)")
+        }
+        if let name = try arguments.text("from_version") {
+            let version = try find(version: name, in: desk.session)
+            guard version.id != desk.session.version else { throw Refusal("“\(version.name)” is the version that is open.") }
+            guard try arguments.text("like") == nil, play == nil, rest.isEmpty, did.isEmpty else { throw Refusal("from_version brings the whole section back, so pass nothing else with it.") }
+            guard let taken = form.taking(section.id, from: desk.session.form(of: version.id)) else { throw Refusal("“\(section.name)” is the same in “\(version.name)”, or it isn't there.") }
+            changes += taken
+            did.append("“\(section.name)” is the one from “\(version.name)” now")
         }
         if let like = try arguments.text("like") {
             let other = try find(section: like, in: form)
@@ -66,10 +81,18 @@ extension Tools {
             changes += rest.map { Change.rest($0, true).within(section.id) }
             did.append("\(names(rest)) \(rest.count == 1 ? "rests" : "rest")")
         }
-        guard !did.isEmpty else { throw Refusal("Say what to change: name, rest, play, like or remove.") }
-        let what = did.joined(separator: ", and "), now = (try arguments.text("name")) ?? section.name, place = form.sections.count == 1 || did.count == 1 && now != section.name ? "" : " in “\(now)”"
+        guard !did.isEmpty else { throw Refusal("Say what to change: bars, name, rest, play, like, from_version or remove.") }
+        // Some of it says the name already.
+        let what = did.joined(separator: ", and "), now = (try arguments.text("name")) ?? section.name, place = form.sections.count == 1 || did.count == 1 && did[0].hasPrefix("“\(section.name)”") ? "" : " in “\(now)”"
         let step = desk.add(did: try arguments.text("caption") ?? "\(what)\(place)".capitalizedStart, changes)
         return "Step \(step.id): \(what)\(place). \(desk.whenHeard(in: desk.form[section.id].map { [$0] } ?? []))"
+    }
+
+    private static func length(_ arguments: Arguments) throws -> Double? {
+        let most = Song.lengths.upperBound / Song.beatsPerBar
+        guard let bars = try arguments.number("bars", in: 1...most) else { return nil }
+        guard bars == bars.rounded() else { throw Refusal("bars should be a whole number from 1 to \(most.plain).") }
+        return bars * Song.beatsPerBar
     }
 
     // MARK: - The order
@@ -125,15 +148,18 @@ extension Tools {
     /// How a song is put together, and where it is.
     @MainActor
     static func shape(of form: SongForm, _ desk: any Desk) -> String {
-        guard !form.isLoop else { return "A loop of 4 bars, beats 0 to 16." }
+        let length = form.sections[0].loop.length
+        guard !form.isLoop else { return "A loop of \(bars(length)), beats 0 to \(length.plain)." }
         let here = "“\(form.section(in: desk.turn).name)”"
-        return "It goes \(order(of: form)), which takes \(time(form.seconds)). Each of them is a loop of 4 bars, beats 0 to 16. "
+        return "It goes \(order(of: form)), which takes \(time(form.seconds)). \(form.sections.allSatisfy { $0.loop.length == length } ? "Each of them is a loop of \(bars(length)), beats 0 to \(length.plain)." : "They are not equally long.") "
             + (desk.isLooping ? "\(here) goes round and round now." : desk.moment.isPlaying ? "The whole song plays, and it is in \(here) now." : "The whole song plays when it goes on.")
     }
 
     static func order(of form: SongForm) -> String {
         form.order.map { turn in (form[turn.section]?.name ?? "") + (turn.times == 1 ? "" : " ×\(turn.times)") }.joined(separator: ", ")
     }
+
+    static func bars(_ beats: Double) -> String { "\((beats / Song.beatsPerBar).plain) \(beats == Song.beatsPerBar ? "bar" : "bars")" }
 
     /// Minutes and seconds.
     static func time(_ seconds: Double) -> String {

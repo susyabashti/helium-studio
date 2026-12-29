@@ -29,7 +29,7 @@ extension Tools {
                 guard let (track, place) = changed(by: step, desk) else { return ToolAnswer("The melody is gone already.", isError: true) }
                 return ToolAnswer("""
                     Step \(step.id): the person hummed \(count(track.notes)), and \(track.name), \(track.instrumentName), plays them now\(place). There is nothing left to do unless they asked for another instrument or feel.
-                    notes: [\(NoteList.write(track.notes, for: track.instrument))]
+                    notes: [\(NoteList.write(track.notes, for: track.instrument, in: .infinity))]
                     """)
             case "vocals_record":
                 try goThere(arguments, desk)
@@ -73,6 +73,9 @@ extension Tools {
             case "section_set": return ToolAnswer(try sectionSet(arguments, desk))
             case "order_set": return ToolAnswer(try orderSet(arguments, desk))
             case "playback_set": return ToolAnswer(try playbackSet(arguments, desk))
+            case "song_arrange": return ToolAnswer(try songArrange(arguments, desk))
+            case "blocks_set": return ToolAnswer(try blocksSet(arguments, desk))
+            case "version_set": return ToolAnswer(try versionSet(arguments, desk))
             case "stage_set": return ToolAnswer(try stageSet(arguments, desk))
             case "undo": return ToolAnswer(try undo(arguments, desk))
             case "hum_get": return ToolAnswer(try humGet(arguments, desk))
@@ -96,6 +99,8 @@ extension Tools {
         let detail = try arguments.text("detail") ?? "summary", wantsNotes = detail == "notes" || only != nil
 
         var lines = ["“\(session.title)”, \(form.tempo.plain) BPM, \(moment.isPlaying ? "playing" : "paused"). \(shape(of: form, desk))"]
+        if let back = desk.back, only == nil { lines.append("The person looks back at the song as it was after step \(session.steps.prefix(back).last?.id ?? 0), and that is what you read here. If you change something now, it goes on from there as a new version.") }
+        if only == nil, let versions = versions(of: session) { lines.append(versions) }
         if form.sections.count > 1, only == nil { lines += ["Sections:"] + form.sections.map { "- \($0.name): \(contents(of: $0, form))" } }
         for section in scope.sections {
             let song = section.loop, place = form.sections.count > 1 ? " in “\(section.name)”" : ""
@@ -104,11 +109,12 @@ extension Tools {
             for lane in Lane.allCases {
                 guard let track = song.tracks[lane], only == nil || only == lane else { continue }
                 lines.append("- \(track.name): \(describe(track, on: lane, in: section, desk).joined(separator: "; "))")
-                if wantsNotes, track.instrument.playsNotes, track.hasContent { lines.append("  notes: [\(NoteList.write(track.notes, for: track.instrument))]") }
+                if wantsNotes, track.instrument.playsNotes, track.hasContent { lines += written(track, in: song) }
                 if wantsNotes, let clip = track.clip, let file = session.audio.first(where: { $0.id == clip.audio }) { lines.append("  \(describe(file))") }
             }
         }
         if !desk.missing.isEmpty { lines.append(String(missing(desk).dropFirst())) }
+        if only == nil, let pointing = desk.pointing { lines.append("The person has chosen \(pointing) on the screen. That is what they mean by “this”, “it” or “here”.") }
         if only == nil, let reference = desk.reference { lines.append(mention(of: reference)) }
         if only == nil, !session.steps.isEmpty {
             // In a long session these would be most of what an agent has to read each time, and it is hardly ever about an old one.
@@ -134,6 +140,7 @@ extension Tools {
         if track.instrument.hasPitch, let low = track.notes.map(\.pitch).min(), let high = track.notes.map(\.pitch).max() {
             parts.append("\(Pitch.name(low)) to \(Pitch.name(high))")
         }
+        if !track.blocks.isEmpty, !track.isResting, track.hasContent { parts.append("plays \(stretches(of: track.blocks))") }
         if track.isResting { parts.append("rests here") } else if !track.hasContent, !isLoop { parts.append("has nothing to play here") }
         if track.mix.level != 0 { parts.append("\(track.mix.level.plain) dB") }
         if track.mix.pan != 0 { parts.append("pan \(track.mix.pan.plain)") }
@@ -152,9 +159,9 @@ extension Tools {
 
     /// The chords of a section, and who plays in it.
     private static func contents(of section: SongForm.Section, _ form: SongForm) -> String {
-        let tracks = section.loop.tracks, turn = form.turn(of: section.id) ?? 0, heard = form.lanes(in: turn)
+        let isUsual = form.sections.allSatisfy { $0.loop.length == Song.beats }, tracks = section.loop.tracks, turn = form.turn(of: section.id) ?? 0, heard = form.lanes(in: turn)
         let players = Lane.allCases.filter(heard.contains).compactMap { tracks[$0]?.name }, resting = Lane.allCases.compactMap { tracks[$0] }.filter { $0.isResting && $0.hasContent }.map(\.name)
-        return [chords(of: section.loop), players.isEmpty ? "nothing plays yet" : join(players) + (players.count == 1 ? " plays" : " play"), resting.isEmpty ? "" : join(resting) + (resting.count == 1 ? " rests" : " rest")]
+        return [isUsual ? "" : "\(bars(section.loop.length)), beats 0 to \(section.loop.length.plain)", chords(of: section.loop), players.isEmpty ? "nothing plays yet" : join(players) + (players.count == 1 ? " plays" : " play"), resting.isEmpty ? "" : join(resting) + (resting.count == 1 ? " rests" : " rest")]
             .filter { !$0.isEmpty }.joined(separator: "; ")
     }
 
@@ -189,7 +196,7 @@ extension Tools {
         guard let lane = sound.map(song.freeLane) ?? song.freeLane(for: instrument) else {
             throw Refusal("All \(Lane.count) tracks are in use: \(list(song)). Take one out with track_remove first, or change one with track_update and notes_write.")
         }
-        let notes = try NoteList.read(arguments.list("notes") ?? [], for: instrument, repeatEvery: repeatEvery(arguments))
+        let notes = try NoteList.read(arguments.list("notes") ?? [], for: instrument, repeatEvery: repeatEvery(arguments, in: scope), in: scope.length)
         guard !notes.isEmpty else { throw Refusal("notes is missing. A track without notes can't be heard.") }
 
         if let sound { try check(notes, on: sound) }
@@ -198,10 +205,10 @@ extension Tools {
         track.mix.level = try arguments.number("level", in: levels) ?? 0
         track.mix.pan = try arguments.number("pan", in: -1...1) ?? 0
         track.effects = try arguments.amounts("effects", Effect.self)
-        let changes = scope.sections.enumerated().map { index, section in (index == 0 ? Change.add(lane, track) : .write(lane, notes, from: 0, to: Song.beats)).within(section.id) }
+        let changes = scope.sections.enumerated().map { index, section in (index == 0 ? Change.add(lane, track) : .write(lane, notes, from: 0, to: section.loop.length)).within(section.id) }
         let step = desk.add(did: try arguments.text("caption") ?? "Added \(name)", changes)
         let effects = effects(of: track), elsewhere = scope.sections.count < scope.form.sections.count ? " It has nothing to play in the other sections yet." : ""
-        return "Step \(step.id): added \(name), \(track.instrumentName), \(count(notes))\(scope.place)\(effects.isEmpty ? "" : ", with \(effects)").\(elsewhere) \(desk.whenHeard(in: scope.sections))"
+        return "Step \(step.id): added \(name), \(track.instrumentName), \(count(notes))\(scope.place)\(effects.isEmpty ? "" : ", with \(effects)").\(elsewhere)\(rest(after: notes, in: scope)) \(desk.whenHeard(in: scope.sections))"
     }
 
     @MainActor
@@ -274,9 +281,10 @@ extension Tools {
         }
         guard !chords.isEmpty else { throw Refusal("chords is missing.") }
         let total = chords.reduce(0) { $0 + $1.beats }
-        guard total <= Song.beats else { throw Refusal("These chords last \(total.plain) beats, and \(scope.form.isLoop ? "the loop" : "a section") has 16. Make them shorter, or use fewer.") }
+        let shortest = scope.sections.map(\.loop.length).min()!
+        guard total <= shortest else { throw Refusal("These chords last \(total.plain) beats, and \(scope.form.isLoop ? "the loop" : "the section") has \(shortest.plain). Make it longer first, with section_set and bars \((total / Song.beatsPerBar).rounded(.up).plain), or use fewer chords.") }
 
-        let notes = Chord.notes(chords), names = chords.map(\.name).joined(separator: ", ")
+        let names = chords.map(\.name).joined(separator: ", ")
         var changes = scope.each(.chords(chords)), player: Lane
         if let wanted = try arguments.text("track") {
             player = try find(wanted, in: song)
@@ -290,7 +298,7 @@ extension Tools {
             changes.append(Change.add(free, Track(name: "Chords", instrument: .polySynth)).within(scope.sections[0].id))
         }
         if let track = song.tracks[player], !track.instrument.hasPitch { throw Refusal("\(track.name) can't play chords.") }
-        changes += scope.each(.write(player, notes, from: 0, to: Song.beats))
+        changes += scope.sections.map { Change.write(player, Chord.notes(chords, for: $0.loop.length), from: 0, to: $0.loop.length).within($0.id) }
 
         let step = desk.add(did: try arguments.text("caption") ?? names, changes)
         let others = Lane.allCases.filter { $0 != player }.compactMap { song.tracks[$0] }.filter { $0.instrument.hasPitch && $0.isPlaying }
@@ -308,29 +316,38 @@ extension Tools {
         let scope = try scope(arguments, desk), lane = try track(arguments, desk).0, track = scope.song.tracks[lane]!
         guard track.instrument != .audio else { throw Refusal("\(track.name) plays a sound file and has no notes. Change it with audio_set, or add another track with track_add.") }
         guard track.instrument.playsNotes else { throw Refusal("\(track.name) is a recorded voice and has no notes. To give the melody to an instrument, ask the person to hum it with hum_get.") }
-        let notes = try NoteList.read(arguments.list("notes") ?? [], for: track.instrument, repeatEvery: repeatEvery(arguments))
-        let from = try arguments.number("from", in: 0...Song.beats) ?? 0, to = try arguments.number("to", in: 0...Song.beats) ?? Song.beats
+        let length = scope.length, every = try repeatEvery(arguments, in: scope), from = try arguments.number("from", in: 0...length) ?? 0, to = try arguments.number("to", in: 0...length) ?? length
+        var notes = try NoteList.read(arguments.list("notes") ?? [], for: track.instrument, repeatEvery: every, in: length)
+        // What repeats goes round in the whole section, and this is the part of it that they want.
+        if every != nil, from < to { notes.removeAll { $0.beat < from || $0.beat >= to } }
         let change: Change, did: String
         switch try arguments.text("mode") ?? "replace" {
         case "add":
             guard !notes.isEmpty else { throw Refusal("There are no notes to add.") }
-            guard scope.sections.allSatisfy({ ($0.loop.tracks[lane]?.notes.count ?? 0) + notes.count <= 512 }) else { throw Refusal("\(track.name) would have more than 512 notes.") }
+            guard scope.sections.allSatisfy({ ($0.loop.tracks[lane]?.notes.count ?? 0) + notes.count <= NoteList.most(in: length) }) else { throw Refusal("\(track.name) would have more than \(NoteList.most(in: length)) notes.") }
             change = .write(lane, notes, from: 0, to: 0)
             did = "added \(count(notes)) to \(track.name)"
         case "replace":
             guard from < to else { throw Refusal("from should be less than to.") }
             guard notes.allSatisfy({ $0.beat >= from && $0.beat < to }) else { throw Refusal("Some notes start outside beats \(from.plain) to \(to.plain), which is the part you are replacing.") }
-            if notes.isEmpty, from == 0, to == Song.beats { throw Refusal("notes is missing. To silence a track, use mix_set with mute, or track_remove. To leave it out of one section, use section_set with rest.") }
+            if notes.isEmpty, from == 0, to == length { throw Refusal("notes is missing. To silence a track, use mix_set with mute, or track_remove. To leave it out of one section, use section_set with rest.") }
             change = .write(lane, notes, from: from, to: to)
-            did = "\(track.name) has \(count(notes, "new note"))" + (to - from < Song.beats ? " from beat \(from.plain) to \(to.plain)" : "")
+            did = "\(track.name) has \(count(notes, "new note"))" + (to - from < length ? " from beat \(from.plain) to \(to.plain)" : "")
         default: throw Refusal("mode should be replace or add.")
         }
         let step = desk.add(did: try arguments.text("caption") ?? "New notes for \(track.name)", scope.each(change))
-        return "Step \(step.id): \(did)\(scope.place). \(desk.whenHeard(in: scope.sections))"
+        let isWhole = try arguments.text("mode") != "add" && from == 0 && to == length, left = isWhole ? rest(after: notes, in: scope) : ""
+        return "Step \(step.id): \(did)\(scope.place).\(left) \(desk.whenHeard(in: scope.sections))"
     }
 
-    private static func repeatEvery(_ arguments: Arguments) throws -> Double? {
-        try arguments.number("repeat_every", in: 0.25...Song.beats)
+    private static func repeatEvery(_ arguments: Arguments, in scope: Scope) throws -> Double? {
+        try arguments.number("repeat_every", in: 0.25...scope.length)
+    }
+
+    /// Whoever writes four bars for a long section may not have noticed how long it is.
+    private static func rest(after notes: [Note], in scope: Scope) -> String {
+        guard let last = notes.map(\.beat).max(), case let end = ((last / Song.beatsPerBar).rounded(.down) + 1) * Song.beatsPerBar, end <= scope.length / 2 else { return "" }
+        return " It is silent from beat \(end.plain) to the end of the section, on beat \(scope.length.plain). If it should go on, pass repeat_every \(end.plain)."
     }
 
     // MARK: - Sound
@@ -391,7 +408,9 @@ extension Tools {
         guard let line = session.takes.first(where: { $0.id == vocal.take })?.line else { return "" }
         let tones = line.tones(in: session.song.harmony).filter { $0.beats.upperBound - $0.beats.lowerBound > 0.15 }
         guard !tones.isEmpty else { return "" }
-        return ", sung " + tones.prefix(24).map { "\(Pitch.name($0.pitch)) at \((((($0.beats.lowerBound + line.start).truncatingRemainder(dividingBy: Song.beats)) * 4).rounded() / 4).plain)" }.joined(separator: ", ")
+        // Where it begins in its section, if that isn't the start of it.
+        let start = session.form.sections.lazy.flatMap { $0.loop.tracks.values.flatMap(\.blocks) }.first { $0.vocal == vocal }.map { $0.start - $0.offset } ?? 0
+        return ", sung " + tones.prefix(24).map { "\(Pitch.name($0.pitch)) at \((((($0.beats.lowerBound + line.start).truncatingRemainder(dividingBy: Song.beats) + start) * 4).rounded() / 4).plain)" }.joined(separator: ", ")
     }
 
     @MainActor
@@ -539,7 +558,7 @@ extension Tools {
         let open = try arguments.text("track").map { try find($0, in: desk.session.song) }, view = try arguments.text("view") ?? open.map { _ in "studio" }
         let brightness = try arguments.number("brightness", in: 0.4...1.8), motion = try arguments.number("motion", in: 0...1.5), project = try arguments.flag("project")
         let look = try look(arguments, after: desk.look)
-        guard [nil, "stage", "studio", "projector"].contains(view) else { throw Refusal("view should be stage, studio or projector.") }
+        guard [nil, "stage", "studio", "projector", "song", "sounds"].contains(view) else { throw Refusal("view should be stage, studio, projector, song or sounds.") }
         guard open == nil || view == "studio" else { throw Refusal("A track opens in the studio, so leave out view or set it to studio.") }
         guard view != nil || look != nil || project != nil || brightness != nil || motion != nil else { throw Refusal("Say what to change: view, track, look, project, brightness or motion.") }
 
@@ -565,6 +584,12 @@ extension Tools {
         case "projector":
             desk.showProjector()
             done.append("They see where to fit the picture to their wall.")
+        case "song":
+            desk.showSong()
+            done.append("They see the whole song now, from its start to its end.")
+        case "sounds":
+            desk.showSounds()
+            done.append("They see the sounds you make together, and their packs.")
         default: break
         }
         if brightness != nil || motion != nil {
@@ -617,6 +642,8 @@ extension Tools {
         let form: SongForm
         let sections: [SongForm.Section]
 
+        /// Where the longest of them is over.
+        var length: Double { sections.map(\.loop.length).max() ?? Song.beats }
         /// What plays in the first of them.
         var song: Song { sections[0].loop }
         /// The same change in each of them.

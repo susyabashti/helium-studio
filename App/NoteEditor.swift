@@ -34,8 +34,18 @@ final class NoteEditor {
     init(in studio: Studio) {
         self.studio = studio
         studio.open = { [weak self] in self?.open($0) }
+        studio.points[.studio] = { [weak self] in self?.pointing }
         // For trying things out: opens a track as soon as the app starts.
         if let name = UserDefaults.standard.string(forKey: "trackOnLaunch") { open(Lane.allCases.first { "\($0)" == name }) }
+    }
+
+    /// What it is about, for whoever is asked to change something there.
+    private var pointing: String? {
+        guard let lane = shown, let track = studio.song.tracks[lane] else { return nil }
+        let place = studio.form.sections.count == 1 ? "" : " in “\(studio.section.name)”", chosen = selection.compactMap { notes.indices.contains($0) ? notes[$0].beat : nil }
+        guard let first = chosen.min(), let last = chosen.max() else { return "the track \(track.name)\(place)" }
+        let beat = { (beat: Double) in beat.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
+        return "\(chosen.count) notes of the track \(track.name)\(place), between beat \(beat(first)) and \(beat(last))"
     }
 
     // MARK: - Opening

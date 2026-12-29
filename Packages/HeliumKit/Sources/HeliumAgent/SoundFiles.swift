@@ -20,6 +20,7 @@ extension Tools {
         if let given { (file.name, file.source) = (given.file.name, given.file.source) }
         if let name = try arguments.text("name") { file.name = name }
         try correct(&file, arguments)
+        try checkStart(arguments, in: scope(arguments, desk).sections)
         let tempo = desk.form.tempo(with: file)
         var clip = Clip(file, at: tempo), note = ""
         if try self.tempo(arguments) == 0 { clip = clip.counted(at: nil) }
@@ -60,6 +61,7 @@ extension Tools {
         guard let usual = (before + form.sections.map { $0.loop.tracks[lane]?.clip }).lazy.compactMap(\.self).first, let old = session.audio.first(where: { $0.id == usual.audio }) else { throw Refusal("The sound file of \(track.name) is gone.") }
 
         let tempo = try tempo(arguments), set = try settings(arguments)
+        try checkStart(arguments, in: sections)
         var file = old, fitting: Double?
         try correct(&file, arguments)
         if try arguments.flag("fit_key") == true {
@@ -99,6 +101,12 @@ extension Tools {
         guard form.sections.contains(where: { $0.loop.tracks.values.contains(where: \.isPlaying) }) else { throw Refusal("There is nothing to hear in the song yet.") }
         let file = try await desk.export(as: kind)
         return "The song is in \(file.path). It is \(time(whole.seconds)) long\(whole.isLoop ? ", one time round the loop, and can go round without a gap" : "")." + (silenced.isEmpty ? "" : " \(join(silenced)) \(silenced.count == 1 ? "is" : "are") not in it, because the person has silenced \(silenced.count == 1 ? "it" : "them") by hand.") + missing(desk)
+    }
+
+    /// Nothing begins after its section is over.
+    private static func checkStart(_ arguments: Arguments, in sections: [SongForm.Section]) throws {
+        guard let at = try arguments.number("at", in: 0...Song.lengths.upperBound), let section = sections.first(where: { $0.loop.length <= at }) else { return }
+        throw Refusal("“\(section.name)” is over on beat \(section.loop.length.plain). Say an earlier beat in at, or make it longer first, with section_set and bars.")
     }
 
     // MARK: - What they send
@@ -143,7 +151,7 @@ extension Tools {
 
     /// What to do to a clip, with everything that can be wrong about it checked already. Only how long the file is is not known yet.
     private static func settings(_ arguments: Arguments) throws -> (inout Clip, Audio) throws -> Void {
-        let from = try arguments.number("from", in: 0...3600), to = try arguments.number("to", in: 0...3600), at = try arguments.number("at", in: 0...Song.beats - 0.25), shift = try arguments.number("shift", in: Clip.shifts)
+        let from = try arguments.number("from", in: 0...3600), to = try arguments.number("to", in: 0...3600), at = try arguments.number("at", in: 0...Song.lengths.upperBound), shift = try arguments.number("shift", in: Clip.shifts)
         let every = try arguments.number("repeat_every", in: 1...4096), runsOn = try arguments.flag("runs_on")
         if let from, let to, from >= to { throw Refusal("from should be less than to.") }
         return { clip, file in

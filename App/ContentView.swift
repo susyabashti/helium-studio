@@ -447,6 +447,12 @@ private struct Pill: View {
                     .padding(.trailing, isBusy ? 4 : 16)
             }
 
+            if studio.back != nil, !conversation.isTyping, !isBusy {
+                Button { studio.lookBack(at: nil) } label: { Text("Back to the latest").font(.system(size: 13, weight: .medium)).padding(.horizontal, 12).frame(height: 32).background(.white.opacity(0.14), in: .capsule).contentShape(.capsule) }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 6)
+            }
+
             if isBusy {
                 Button { conversation.isWorking ? conversation.stopWorking() : studio.stopErrands() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)) }
                     .help("Never mind")

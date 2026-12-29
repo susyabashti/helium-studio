@@ -98,7 +98,7 @@ private struct Versions: View {
                     if !isOpen { Button("Remove “\(version.name)”", role: .destructive) { studio.removeVersion(version.id) } }
                 }
             }
-            Chip(symbol: "plus", isOn: false, action: studio.startVersion)
+            Chip(symbol: "plus", isOn: false, action: { studio.startVersion() })
                 .help("New version from here. This one stays as it is")
                 .accessibilityLabel("New version from here")
         }

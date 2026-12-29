@@ -13,6 +13,7 @@ final class Lab {
     init(in studio: Studio) {
         self.studio = studio
         catchUp()
+        studio.points[.sounds] = { [weak self] in self?.pointing }
     }
 
     /// Where the large one is drawn, in the window.
@@ -285,5 +286,5 @@ final class Lab {
     // MARK: - For the agent
 
     /// What is large right now, for whoever is asked to change something about it.
-    var pointing: String? { sound.map { "the sound “\($0.name)” on the Sounds screen" } }
+    var pointing: String? { sound.map { "the sound “\($0.name)”" } }
 }

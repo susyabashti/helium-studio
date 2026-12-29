@@ -20,6 +20,7 @@ final class SongEditor {
         look(at: studio.form)
         sight.catchUp(with: known, idea: idea)
         studio.onBeat = { [weak self] in self?.sight.follow() }
+        studio.points[.song] = { [weak self] in self?.pointing }
         studio.reveal = { [weak self] beat in
             self?.catchUp()
             self?.sight.reveal(beat)
@@ -129,7 +130,7 @@ final class SongEditor {
     /// Where that is, both in the whole song and in its section.
     private func describe(_ beats: Range<Double>) -> String {
         let turn = known.part(at: beats.lowerBound), part = known.parts[turn]
-        return "\(Self.bars(beats)) of the song (section \(form.section(in: turn).id) “\(part.name)”, beats \(Self.count(beats.lowerBound - part.start)) to \(Self.count(beats.upperBound - part.start)))"
+        return "\(Self.bars(beats)) of the song (beats \(Self.count(beats.lowerBound - part.start)) to \(Self.count(beats.upperBound - part.start)) of “\(part.name)”)"
     }
 
     /// Bars are counted from 1.

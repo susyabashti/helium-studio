@@ -6,13 +6,18 @@ import HeliumSong
 enum NoteList {
     private static let tambourineLength = 0.07
 
-    static func read(_ entries: [JSON], for instrument: Instrument, repeatEvery: Double?) throws -> [Note] {
+    /// How many notes a track can have in so many beats.
+    static func most(in length: Double) -> Int { max(512, Int(length) * 32) }
+
+    /// `length` is where the section is over. Only what repeats fills it.
+    static func read(_ entries: [JSON], for instrument: Instrument, repeatEvery: Double?, in length: Double = Song.beats) throws -> [Note] {
+        let end = length
         var notes: [Note] = []
         for (index, entry) in entries.enumerated() {
             let place = "Entry \(index + 1) of notes"
             guard case .object = entry else { throw Refusal("\(place) should be an object such as {\"beats\":[0,2],\"pitches\":[\"D2\"],\"length\":0.5}.") }
-            let length = try entry["length"].map { try number($0, 0, 0.01...Song.beats, "\(place): length") }
-            let ownRepeat = try entry["repeat_every"].map { try number($0, 0, 0.25...Song.beats, "\(place): repeat_every") }
+            let length = try entry["length"].map { try number($0, 0, 0.01...end, "\(place): length") }
+            let ownRepeat = try entry["repeat_every"].map { try number($0, 0, 0.25...end, "\(place): repeat_every") }
             let velocity = try velocity(entry["velocity"], "\(place): velocity") ?? 0.8
             let velocities = try (entry["velocities"]?.list ?? []).map { try Self.velocity($0, "\(place): each of velocities") }
             let accent = { (index: Int) in velocities.isEmpty ? nil : velocities[index % velocities.count] }
@@ -20,7 +25,7 @@ enum NoteList {
             var hits: [Hit] = []
             if let line = entry["line"] {
                 guard entry["beats"] == nil, entry["pitches"] == nil else { throw Refusal("\(place) has a line, and beats or pitches as well. Make two entries of it.") }
-                hits = try read(line, in: entry, accent: accent, for: instrument, place: place)
+                hits = try read(line, in: entry, until: end, accent: accent, for: instrument, place: place)
             } else if let beats = entry["beats"] ?? entry["beat"] {
                 let pitches = try pitches(entry["pitches"] ?? entry["pitch"], for: instrument, place: place)
                 hits = try (beats.list ?? [beats]).enumerated().map { index, beat in
@@ -31,14 +36,14 @@ enum NoteList {
                 throw Refusal("\(place) has no beats, and no line.")
             }
 
-            let repeatEvery = ownRepeat ?? repeatEvery, limit = repeatEvery ?? Song.beats
+            let repeatEvery = ownRepeat ?? repeatEvery, limit = repeatEvery ?? end
             for hit in hits {
                 guard hit.beat >= 0, hit.beat < limit else {
                     throw Refusal("\(place) has a note on beat \(hit.beat.plain). " + (repeatEvery == nil
-                        ? "The loop runs from beat 0 up to, but not including, 16."
+                        ? "The section runs from beat 0 up to, but not including, \(end.plain). To write more, make it longer first, with section_set and bars."
                         : "With repeat_every \(limit.plain), beats run from 0 up to, but not including, \(limit.plain)."))
                 }
-                for start in stride(from: hit.beat, to: Song.beats, by: limit) {
+                for start in stride(from: hit.beat, to: end, by: limit) {
                     notes += hit.pitches.map { pitch, drum in
                         Note(
                             beat: start, length: drum?.length ?? (instrument.isPercussion ? tambourineLength : length ?? hit.length),
@@ -51,7 +56,7 @@ enum NoteList {
         // The same note twice at the same moment is only louder, never intended.
         var seen = Set<[Double]>()
         notes = notes.filter { seen.insert([$0.beat, Double($0.pitch)]).inserted }.sorted { ($0.beat, $0.pitch) < ($1.beat, $1.pitch) }
-        guard notes.count <= 512 else { throw Refusal("That is \(notes.count) notes. A track holds up to 512.") }
+        guard notes.count <= most(in: end) else { throw Refusal("That is \(notes.count) notes. A track holds up to \(most(in: end)) in this section.") }
         return notes
     }
 
@@ -62,8 +67,8 @@ enum NoteList {
     }
 
     /// One pitch for each step of a grid. "." is a rest, and "-" holds the note before it.
-    private static func read(_ line: JSON, in entry: JSON, accent: (Int) -> Double?, for instrument: Instrument, place: String) throws -> [Hit] {
-        let grid = try number(entry["grid"], 0.25, 0.05...4, "\(place): grid"), from = try number(entry["from"], 0, 0...Song.beats, "\(place): from")
+    private static func read(_ line: JSON, in entry: JSON, until end: Double, accent: (Int) -> Double?, for instrument: Instrument, place: String) throws -> [Hit] {
+        let grid = try number(entry["grid"], 0.25, 0.05...4, "\(place): grid"), from = try number(entry["from"], 0, 0...end, "\(place): from")
         guard let line = line.list else { throw Refusal("\(place): line should be a list, such as [\"D4\",\"-\",\".\",\"F4\"].") }
         var hits: [Hit] = [], isSounding = false
         for (index, step) in line.enumerated() {
@@ -130,8 +135,8 @@ enum NoteList {
     }
 
     /// A short list that gives these notes back.
-    static func write(_ notes: [Note], for instrument: Instrument) -> String {
-        if let line = line(notes, for: instrument) { return line }
+    static func write(_ notes: [Note], for instrument: Instrument, in length: Double = Song.beats) -> String {
+        if let line = line(notes, for: instrument, in: length) { return line }
         struct Hit: Hashable { var beat, length, velocity: Double }
         struct Shape: Hashable { var pitches: [String]; var length, velocity: Double }
         var chords: [Hit: [Int]] = [:]
@@ -153,10 +158,10 @@ enum NoteList {
     }
 
     /// A single voice reads best as a line. There is none if notes overlap, or don't sit on a grid.
-    private static func line(_ notes: [Note], for instrument: Instrument) -> String? {
+    private static func line(_ notes: [Note], for instrument: Instrument, in length: Double) -> String? {
         guard !instrument.isKit, !instrument.isPercussion, notes.count > 1 else { return nil }
         let fits = { (time: Double, grid: Double) in abs(time / grid - (time / grid).rounded()) < 0.001 }
-        guard notes.allSatisfy({ $0.beat + $0.length <= Song.beats }) else { return nil }
+        guard notes.allSatisfy({ $0.beat + $0.length <= length }) else { return nil }
         guard let grid = [1, 0.5, 0.25, 0.125].first(where: { grid in notes.allSatisfy { fits($0.beat, grid) && fits($0.length, grid) } }) else { return nil }
 
         var steps: [String] = [], velocities: [Double] = []

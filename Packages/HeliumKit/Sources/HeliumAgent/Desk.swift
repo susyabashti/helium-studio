@@ -76,12 +76,25 @@ public protocol Desk: AnyObject, Sendable {
     func go(to turn: Int)
     /// Stays with the section that plays, or goes on from here to the end of the song.
     func setLooping(_ isLooping: Bool)
+    /// The person looks back at how the song was after so many steps. A change there starts another version. Nil if they don't.
+    var back: Int? { get }
+    /// Starts another version of the song, from how it is now or from how it was after a step. Answers false if that can't be done now.
+    func startVersion(named name: String?, after step: Step.ID?) -> Bool
+    /// Goes to another version of the song.
+    func openVersion(_ id: Version.ID) -> Bool
+    func renameVersion(_ id: Version.ID, to name: String)
+    /// What the person has chosen on the screen. It is what they mean by “this”. Nil if that is nothing.
+    var pointing: String? { get }
     /// Shows the ring.
     func showStage()
     /// Shows the timeline, with one track open to see its notes, or none.
     func showStudio(opening lane: Lane?)
     /// Shows the picture on a wall, where the person can fit it to the real one.
     func showProjector()
+    /// Shows the whole song from its start to its end, with every track in it.
+    func showSong()
+    /// Shows the sounds that they have made with an agent.
+    func showSounds()
     /// How the song is drawn.
     var look: Look { get }
     /// Draws it another way, in the window and on the wall, where the person can see it.
