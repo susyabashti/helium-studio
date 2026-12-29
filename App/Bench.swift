@@ -1,3 +1,4 @@
+import Foundation
 import HeliumAgent
 import HeliumSong
 import HeliumSound
@@ -30,6 +31,30 @@ final class Bench {
     init(_ engine: SoundEngine) {
         self.engine = engine
         sounds = book.open()
+    }
+
+    // MARK: - Packs
+
+    /// Takes in a folder, a zip file or a pack from another Mac.
+    func add(_ place: URL, named name: String? = nil, credit: String? = nil, source: String? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> (pack: Pack, left: Int) {
+        let (opened, left) = try await PackFolder.open(place, named: name, progress: progress)
+        var pack = opened
+        // Somebody may drop the same one again.
+        func names(_ pack: Pack) -> Set<String> { pack.sounds.reduce(into: []) { $0.formUnion($1.fileNames) } }
+        if let known = sounds.packs.first(where: { $0.id == pack.id || $0.name == pack.name && !names(pack).isEmpty && names($0).isSuperset(of: names(pack)) }) { return (known, left) }
+        for sound in pack.sounds.indices {
+            for file in pack.sounds[sound].files.indices {
+                if let credit { pack.sounds[sound].files[file].credit = credit }
+                if let source { pack.sounds[sound].files[file].source = source }
+            }
+        }
+        sounds.add(pack)
+        return (sounds.packs.last { $0.id == pack.id } ?? pack, left)
+    }
+
+    /// Writes a pack to a file for another Mac, with all of its sound files.
+    func export(_ pack: Pack, to file: URL) async throws {
+        try await Task.detached { try Soundbook().write(Shelf().packed(pack), to: file) }.value
     }
 
     // MARK: - Trying

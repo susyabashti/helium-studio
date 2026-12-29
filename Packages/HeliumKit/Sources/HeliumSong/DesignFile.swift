@@ -63,11 +63,7 @@ extension Design.Layer: Codable {
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
-        let name = try? values.decode(String.self, forKey: Key("source"))
-        guard let name, let source = Design.Source.all.first(where: { $0.name == name.lowercased() }) else {
-            throw DesignMistake("\(name.map { "There is no source called \($0)." } ?? "Each layer needs a source.") Choose from: \(Design.Source.all.map(\.name).joined(separator: ", ")).")
-        }
-        self.init(source)
+        try self.init(Self.source(in: values))
         for key in values.allKeys where !Self.others.contains(key.stringValue) {
             guard let knob = Design.Knob(rawValue: key.stringValue) else { throw Design.unknown(key.stringValue, in: "A layer", Self.others + Design.Knob.allCases.map(\.rawValue)) }
             self.values[knob] = try Motion.read(values, key, knob.range, moves: knob.moves, isFrequency: knob.isFrequency)
@@ -100,9 +96,27 @@ extension Design.Layer: Codable {
         }
     }
 
+    /// A name, or one or more parts of sound files.
+    private static func source(in values: KeyedDecodingContainer<Key>) throws -> Design.Source {
+        let key = Key("source")
+        if let name = try? values.decode(String.self, forKey: key) {
+            if let source = Design.Source.all.first(where: { $0.name == name.lowercased() }) { return source }
+            throw DesignMistake("There is no source called \(name). Choose from: \(Design.Source.all.map(\.name).joined(separator: ", ")). Or give a sound file, such as {\"file\":\"https://…\"}.")
+        }
+        if (try? values.nestedContainer(keyedBy: Key.self, forKey: key)) != nil { return try .files([values.decode(Snippet.self, forKey: key)]) }
+        guard (try? values.nestedUnkeyedContainer(forKey: key)) != nil else { throw DesignMistake("Each layer needs a source. Choose from: \(Design.Source.all.map(\.name).joined(separator: ", ")).") }
+        let list = try values.decode([Snippet].self, forKey: key)
+        guard (1...Snippet.most).contains(list.count) else { throw DesignMistake("A layer can have 1 to \(Snippet.most) sound files.") }
+        return .files(list)
+    }
+
     public func encode(to encoder: any Encoder) throws {
         var values = encoder.container(keyedBy: Key.self)
-        try values.encode(source.name, forKey: Key("source"))
+        if case .files(let snippets) = source {
+            if snippets.count == 1 { try values.encode(snippets[0], forKey: Key("source")) } else { try values.encode(snippets, forKey: Key("source")) }
+        } else {
+            try values.encode(source.name, forKey: Key("source"))
+        }
         for (knob, motion) in self.values { try values.encode(motion, forKey: Key(knob.rawValue)) }
         try values.encodeIfPresent(filter?.rawValue, forKey: Key("filter"))
         if !harmonics.isEmpty { try values.encode(harmonics, forKey: Key("harmonics")) }

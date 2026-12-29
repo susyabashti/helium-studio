@@ -15,10 +15,12 @@ extension Tools {
             switch call.tool {
             case "audio_add": return await listening(ToolAnswer(try await audioAdd(arguments, desk)), to: call, since: before, on: desk)
             case "sound_make": return try await soundMake(arguments, desk)
+            case "pack_add": return ToolAnswer(try await packAdd(arguments, desk))
             case "sounds_get": return try await soundsGet(arguments, desk)
             case "sound_set": return try await soundSet(arguments, desk)
             case "audio_set": return await listening(ToolAnswer(try await audioSet(arguments, desk)), to: call, since: before, on: desk)
             case "session_export": return ToolAnswer(try await sessionExport(arguments, desk))
+            case "plugins_find": return ToolAnswer(try await plugInsFind(arguments, desk))
             case "plugin_set": return ToolAnswer(try await plugInSet(arguments, desk))
             case "hum_get":
                 guard try arguments.flag("listen") == true else { return run(call, on: desk) }
@@ -76,7 +78,6 @@ extension Tools {
             case "hum_get": return ToolAnswer(try humGet(arguments, desk))
             case "reference_get": return try referenceGet(arguments, desk)
             case "vocals_set": return ToolAnswer(try vocalsSet(arguments, desk))
-            case "plugins_find": return ToolAnswer(try plugInsFind(arguments, desk))
             default: throw Refusal("There is no tool called \(call.tool). The tools are: \(all.map(\.name).joined(separator: ", ")).")
             }
         } catch let refusal as Refusal {
@@ -429,12 +430,23 @@ extension Tools {
     // MARK: - Plug-ins
 
     @MainActor
-    private static func plugInsFind(_ arguments: Arguments, _ desk: any Desk) throws -> String {
+    private static func plugInsFind(_ arguments: Arguments, _ desk: any Desk) async throws -> String {
         let words = try arguments.text("search")?.split(separator: " ").map { Arguments.simple(String($0)) } ?? []
-        let found = desk.plugIns.filter { model in words.allSatisfy { Arguments.simple(model.maker + model.name).contains($0) } }
-        guard !found.isEmpty else { throw Refusal(words.isEmpty ? "There are no plug-ins on this Mac." : "No plug-in on this Mac matches that. Leave out search to see all of them.") }
-        let makers = Dictionary(grouping: found, by: \.maker).sorted { ($0.key == "Apple" ? 1 : 0, $0.key.lowercased()) < ($1.key == "Apple" ? 1 : 0, $1.key.lowercased()) }
-        return "\(found.count) of the \(desk.plugIns.count) effects on this Mac. Put one on a track with plugin_set.\n" + makers.map { "\($0.key): \($0.value.map(\.name).joined(separator: ", "))" }.joined(separator: "\n")
+        func isMeant(_ model: PlugIn.Model) -> Bool { words.allSatisfy { Arguments.simple(model.maker + model.name).contains($0) } }
+        func list(_ models: [PlugIn.Model]) -> String {
+            let makers = Dictionary(grouping: models, by: \.maker).sorted { ($0.key == "Apple" ? 1 : 0, $0.key.lowercased()) < ($1.key == "Apple" ? 1 : 0, $1.key.lowercased()) }
+            return makers.map { "\($0.key): \($0.value.map(\.name).joined(separator: ", "))" }.joined(separator: "\n")
+        }
+        let found = desk.plugIns.filter(isMeant), instruments = desk.instruments.filter(isMeant)
+        guard !found.isEmpty || !instruments.isEmpty else { throw Refusal(words.isEmpty ? "There are no plug-ins on this Mac." : "No plug-in on this Mac matches that. Leave out search to see all of them.") }
+        var parts = found.isEmpty ? [] : ["\(found.count) of the \(desk.plugIns.count) effects on this Mac. Put one on a track with plugin_set.\n" + list(found)]
+        if !instruments.isEmpty {
+            parts.append("\(instruments.count) of the \(desk.instruments.count) instruments on this Mac. Use one as a source in sound_make.\n" + list(instruments))
+            if instruments.count == 1, !words.isEmpty, let presets = try? await desk.presets(of: instruments[0]), !presets.isEmpty {
+                parts.append("Presets of \(instruments[0].name): " + presets.prefix(200).joined(separator: ", ") + (presets.count > 200 ? " and \(presets.count - 200) more" : ""))
+            }
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     @MainActor
@@ -505,7 +517,7 @@ extension Tools {
     }
 
     /// The one name that somebody can mean. An exact one wins.
-    private static func match(_ name: String, _ names: [String]) -> Int? {
+    static func match(_ name: String, _ names: [String]) -> Int? {
         let wanted = Arguments.simple(name), names = names.map(Arguments.simple)
         if let exact = names.firstIndex(of: wanted) { return exact }
         let close = names.indices.filter { !wanted.isEmpty && names[$0].contains(wanted) }

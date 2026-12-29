@@ -206,5 +206,29 @@ final class AudioFileTests {
         _ = AudioFile.unpack(wrong, shelf: other)
         #expect(!other.has(fake))
     }
+
+    @Test func aZipFileIsAPack() async throws {
+        let inside = folder.appending(path: "Dusty Drums/Kicks"), zip = folder.appending(path: "Dusty_Drums.zip")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        _ = try write(Array(knocks(tempo: 100, beats: 1)), "Dusty Drums/Kicks/Deep 1.wav")
+        _ = try write((0..<44_100).map { Float(sin(2 * .pi * 220 * Double($0) / 44_100) * exp(-Double($0) / 22_050)) * 0.6 }, "Dusty Drums/Glass A3.wav")
+        try Data("Free for everybody".utf8).write(to: folder.appending(path: "Dusty Drums/License.txt"))
+        let ditto = try Process.run(URL(filePath: "/usr/bin/ditto"), arguments: ["-c", "-k", "--keepParent", folder.appending(path: "Dusty Drums").path, zip.path])
+        ditto.waitUntilExit()
+        let (pack, left) = try await PackFolder.open(zip, shelf: shelf)
+        #expect(pack.name == "Dusty Drums" && pack.sounds.map(\.name) == ["Glass A3", "Deep 1"] && left == 0, "\(pack.sounds.map(\.name)), \(left)")
+        let glass = try #require(pack.sounds.first)
+        #expect(glass.kind == .notes && glass.home == 57 && glass.hits[0].design.snippets[0].note.map { abs($0 - 57) < 0.1 } == true && pack.sounds.last?.kind == .hit)
+
+        // A pack from another Mac brings its files along.
+        let file = folder.appending(path: "Dusty.\(Soundbook.kind)"), other = Shelf(folder: folder.appending(path: "Elsewhere"))
+        try Soundbook().write(shelf.packed(pack), to: file)
+        let opened = try await PackFolder.open(file, shelf: other).pack
+        #expect(opened.id == pack.id && opened.sounds.map(\.files) == pack.sounds.map(\.files) && opened.sounds.allSatisfy { $0.files.allSatisfy(other.has) })
+
+        let text = folder.appending(path: "Text.zip")
+        try Data("PK no zip file at all".utf8).write(to: text)
+        await #expect(throws: AudioFile.Problem.self) { try await PackFolder.open(text, shelf: other) }
+    }
 }
 #endif

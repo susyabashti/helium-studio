@@ -46,6 +46,9 @@ public struct Audio: Identifiable, Codable, Sendable {
         self.credit = credit
     }
 
+    /// What it is called on the shelf.
+    public var fileName: String { "\(id).\(kind)" }
+
     /// How loud it is at a moment, from 0 to 1.
     public func loudness(at second: Double) -> Double {
         let place = second * Self.loudnessRate, index = Int(place.rounded(.down))

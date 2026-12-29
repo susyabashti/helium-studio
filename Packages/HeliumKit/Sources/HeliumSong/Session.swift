@@ -78,8 +78,9 @@ public struct Session: Hashable, Codable, Sendable {
             default: []
             }
         })
+        let names = changes.compactMap(\.ownSound).reduce(into: Set<String>()) { $0.formUnion($1.fileNames) }
         session.takes.removeAll { !takes.contains($0.id) }
-        session.audio.removeAll { !files.contains($0.id) }
+        session.audio.removeAll { !files.contains($0.id) && !names.contains($0.fileName) }
         return session
     }
 
@@ -117,7 +118,13 @@ public struct Session: Hashable, Codable, Sendable {
     public mutating func add(said: String? = nil, did: String, _ changes: [Change], with first: Step.ID? = nil, after highest: Step.ID = 0) -> Step {
         let step = Step(id: max(allSteps.map(\.id).max() ?? 0, highest) + 1, said: said, did: did, changes: changes, first: first)
         steps.append(step)
+        keepFiles(of: changes)
         return step
+    }
+
+    /// A sound that somebody made can need files, and brings along what there is to know about them.
+    private mutating func keepFiles(of changes: [Change]) {
+        for file in changes.compactMap(\.ownSound).flatMap(\.files) where !audio.contains(where: { $0.id == file.id }) { keep(file) }
     }
 
     /// Goes on with the last step instead of adding another one. The change takes the place of one like it.
@@ -126,6 +133,7 @@ public struct Session: Hashable, Codable, Sendable {
         steps[last].did = did
         steps[last].changes.removeAll { $0.isLike(change) }
         steps[last].changes.append(change)
+        keepFiles(of: [change])
     }
 
     /// Puts right what somebody said, in the steps after a certain one that these words have led to.

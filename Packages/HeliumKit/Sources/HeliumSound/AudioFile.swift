@@ -25,8 +25,9 @@ public enum AudioFile {
 
     // MARK: - What it is about
 
-    /// Finds out what there is to know about a file, and puts a copy of it on the shelf. For a whole song this takes a few seconds.
-    public static func learn(_ original: URL, name: String? = nil, source: String? = nil, shelf: Shelf = Shelf()) async throws -> Audio {
+    /// Finds out what there is to know about a file, and puts a copy of it on the shelf. For a whole song this takes a few seconds. Of something
+    /// that isn't music, such as a single hit, nobody needs to know the beat and the key.
+    public static func learn(_ original: URL, name: String? = nil, source: String? = nil, isMusic: Bool = true, shelf: Shelf = Shelf()) async throws -> Audio {
         let name = name ?? original.deletingPathExtension().lastPathComponent
         let learning = Task.detached(priority: .userInitiated) {
             let sound = try unboxed(original, name: name)
@@ -37,7 +38,7 @@ public enum AudioFile {
             let isNew = !shelf.has(file)
             try shelf.keep(copyOf: sound, as: file)
             do {
-                try await study(&file, at: place)
+                try await study(&file, at: place, isMusic: isMusic)
             } catch {
                 if isNew { try? FileManager.default.removeItem(at: place) }
                 throw error
@@ -89,7 +90,23 @@ public enum AudioFile {
         return session
     }
 
-    private static func study(_ file: inout Audio, at place: URL) async throws {
+    /// The same for a pack that somebody else has made.
+    static func unpack(_ pack: Pack, shelf: Shelf = Shelf()) -> Pack {
+        var pack = pack
+        for index in pack.sounds.indices {
+            pack.sounds[index].files = pack.sounds[index].files.map { file in
+                guard let sound = file.file else { return file }
+                var hash = SHA256(), plain = file
+                hash.update(data: sound)
+                if name(of: hash) == file.id, !shelf.has(file) { try? shelf.keep(sound, as: file) }
+                plain.file = nil
+                return plain
+            }
+        }
+        return pack
+    }
+
+    private static func study(_ file: inout Audio, at place: URL, isMusic: Bool) async throws {
         guard let sound = try? AVAudioFile(forReading: place), sound.length > 0 else { throw Problem.unreadable(file.name) }
         let rate = sound.processingFormat.sampleRate
         file.seconds = Double(sound.length) / rate
@@ -98,6 +115,7 @@ public enum AudioFile {
         guard meter.loudness.contains(where: { $0 > 0 }) else { throw Problem("There is nothing to hear in “\(file.name)”.") }
         (file.loudness, file.gain) = (meter.loudness, meter.gain)
         try Task.checkCancellation()
+        guard isMusic else { return }
 
         // What the file says about itself is trusted more than what a computer hears in it.
         let said = await tags(place), heard = await listen(to: sides, rate: rate), tempo = Audio.tempo(in: file.name) ?? said.tempo

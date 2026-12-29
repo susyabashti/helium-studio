@@ -1,3 +1,4 @@
+import Foundation
 import HeliumSong
 
 /// Has the sounds ready that somebody made, away from the main thread, and keeps what the song needs of them.
@@ -6,7 +7,7 @@ final class Pantry {
     /// More of a sound is ready to be heard.
     var onReady: () -> Void = {}
 
-    private let bakery = Bakery()
+    private let bakery = Bakery(), shelf = Shelf()
     /// The notes of each sound, and what the engine plays them from. The one that was used last is at the end.
     private var baked: [(key: Batch.Key, tones: [Int: Tone], bank: Tones)] = []
     private var baking: [Batch: Task<Void, Never>] = [:]
@@ -24,11 +25,17 @@ final class Pantry {
             latest[sound.id] = batch.key
             return bank
         }
+        // Without its files a sound can't be made. It is asked for again once they are back.
+        guard hasFiles(batch) else { return nil }
         bake(batch)
         if let part = baked.last(where: { $0.key == batch.key }) { return part.bank }          // only a few of its notes are missing
         guard let before = latest[sound.id] ?? sound.parent.flatMap({ latest[$0] }), before.kind == batch.key.kind else { return nil }
         needed.insert(before)
         return baked.last { $0.key == before }?.bank
+    }
+
+    private func hasFiles(_ batch: Batch) -> Bool {
+        batch.key.hits.flatMap(\.design.snippets).allSatisfy { snippet in shelf.place(named: snippet.file).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     }
 
     /// Only what is there already.
@@ -51,7 +58,7 @@ final class Pantry {
 
     /// Returns once every sound in an arrangement can be heard.
     func prepare(_ arrangement: Arrangement) async {
-        let batches = Set(arrangement.parts.compactMap { part in part.track.sound.map { Batch($0, notes: part.track.notes) } }).filter { !$0.places.isEmpty && finished($0) == nil }
+        let batches = Set(arrangement.parts.compactMap { part in part.track.sound.map { Batch($0, notes: part.track.notes) } }).filter { !$0.places.isEmpty && finished($0) == nil && hasFiles($0) }
         for batch in batches { bake(batch) }
         for batch in batches { await baking[batch]?.value }
     }

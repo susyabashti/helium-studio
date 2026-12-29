@@ -54,6 +54,10 @@ To hum for another track, say which: "let me hum the bass line". Press Space to 
 
 If none of the instruments is what you hear in your head, ask for it: "I want huge brass, like in a film", "make me a drum that shakes the floor", "something like a flute, but made of glass". The agent builds the sound from nothing, plays it to you, and changes it until you like it. Say what should be different: darker, bigger, softer at the start, rougher, longer, farther away.
 
+A sound can also start with something real: "find a free recording of an oud and make it huge", "use the door slam in my Downloads folder as a snare", or drop a recording and say "take the horn at the start and let me play it".
+
+You can bring whole sample packs too. Drop the folder or the zip file on Helium, and all of its sounds are yours to play, with its drums as a kit.
+
 Say "keep it" to put a sound into your own pack. Every song can use what is in there: "play the melody with my desert horn".
 
 ## Make music from a recording

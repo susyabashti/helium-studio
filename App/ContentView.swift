@@ -79,6 +79,8 @@ struct ContentView: View {
     private func take(_ files: [URL], forAgent: Bool) -> Bool {
         if let song = files.first(where: { $0.pathExtension == "helium" }) {
             studio.openSong(song)
+        } else if files.contains(where: PackFolder.isOne) {
+            studio.addPacks(files.filter(PackFolder.isOne))
         } else if forAgent, files.count == 1 {
             conversation.attach(files[0])
         } else {

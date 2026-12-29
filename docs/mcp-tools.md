@@ -42,8 +42,9 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
 | `sound_make` | `sounds`: one to three with a `name` and a `recipe`, or the `hits` of a kit, optional `track`, `play` | Makes new sounds from nothing and plays them to you. With a `track`, the first one is put into the song right away. See [Sounds from nothing](#sounds-from-nothing) |
-| `sounds_get` | optional `sound`, `play` | Lists the sounds that you have made. With `sound`, the agent gets its recipe and hears it |
+| `sounds_get` | optional `search`, `sound`, `play` | Lists the sounds that you have made or brought. With `sound`, the agent gets its recipe and hears it |
 | `sound_set` | `sound`, optional `dials`, `name`, `about`, `keep`, `remove`, `play` | Turns the dials of a sound, renames it, keeps it in a pack or throws it away |
+| `pack_add` | `file`: a folder, a SoundFont, a zip, 7z or tar file, or an https link to one, optional `name`, `credit` | Takes in a whole pack of samples. See [Sample packs](#sample-packs) |
 | `chords_set` | `chords`: a list of `name` and `beats`, optional `track`, `section` | Sets the chords and plays them |
 | `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every`, `section` | Writes the notes of a track, or of a part of it |
 | `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
@@ -61,7 +62,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request |
 | `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
-| `plugins_find` | optional `search` | Lists the Audio Unit effects on this Mac |
+| `plugins_find` | optional `search` | Lists the Audio Unit effects and instruments on this Mac. If only one instrument matches, it also lists its presets |
 | `plugin_set` | `track`, `plugin`, optional `parameters`, `search`, `on`, `remove` | Puts a plug-in on a track, sets its parameters, switches it off or takes it away. With only the track and the plug-in, it lists the parameters |
 | `voice_next` | optional `wait_seconds`, up to 50 | Waits for the next thing you say, and returns it with the song as it is by then |
 | `hum_get` | optional `listen`, `track`, `section`, `feel`: `tight`, `natural` or `loose` | With `listen`, counts you in, listens to you hum for one time round the loop, and gives the melody to a track. Without it, returns the last hum as notes |
@@ -99,9 +100,23 @@ A recipe has up to twelve layers and a finish. A layer starts with something tha
 - **You listen too.** New sounds are played to you one after another, while the song is silent for a moment.
 - **Six dials do the rest.** Darker or brighter, smaller or bigger, softer or harder start, cleaner or rougher, shorter or longer, closer or farther away. Each works on every sound, whatever its recipe is.
 - **Good ones are kept in packs.** A pack is a file in `~/Library/Application Support/Helium Studio/Sounds`, and any song can use what is in it. A song has its own copy of the sounds that it plays, so it sounds the same on another Mac and long after you have changed a sound.
+- **Real recordings can be part of it.** A layer can be a sound file: a free one from the web, one on your Mac, or a few seconds of the recording that you dropped. Helium cuts out the part where something is heard, finds the note in it, and plays it in tune on every key ([Cutting.swift](../Packages/HeliumKit/Sources/HeliumSound/Cutting.swift)). Who made it and what they allow is kept with the sound.
+- **Instrument plug-ins are material too.** Name one as a source, with a preset, and Helium plays it note by note and keeps the recordings ([PlugInPlayer.swift](../Packages/HeliumKit/Sources/HeliumSound/PlugInPlayer.swift)). The song then plays on a Mac without the plug-in as well.
 - **Three kinds.** `notes` is played higher and lower. `hit` is one event that always plays to its end, such as an impact or a riser. `kit` has a sound for each drum.
 
 Helium plays a recipe once for every third note and then uses that like the recordings of its other instruments ([Baking.swift](../Packages/HeliumKit/Sources/HeliumSound/Baking.swift)). So a sound with 40 voices costs the song no more than a flute does. While a new version is on its way, the one before it is still heard.
+
+## Sample packs
+
+Drop a folder or a packed file with samples on Helium, or let the agent find a free one on the web. Every sound file in it of up to 20 seconds becomes a sound that any track can play, up to 600 of them. Helium sorts them by their names and by what it hears ([PackPlan.swift](../Packages/HeliumKit/Sources/HeliumSong/PackPlan.swift)):
+
+- `Kick 01`, `OpenHat_2` or anything in a folder called `Snares` is a drum. The first of each kind together are a kit, so the pack can play a beat right away.
+- What has a note, in its name or in its sound, can be played on every key.
+- `Top_loop_124bpm` is a loop. Everything else is a hit.
+
+Many free instruments on the web come as a SoundFont (`.sf2`) or in the SFZ format, which says which file is played by which key. From those Helium takes every instrument under its own name, up to 300 of them, with one loudness and the way it is played when nobody asks for more ([SampleMap.swift](../Packages/HeliumKit/Sources/HeliumSong/SampleMap.swift), [SoundFont.swift](../Packages/HeliumKit/Sources/HeliumSong/SoundFont.swift)).
+
+The files are copied, so the pack still works when the folder is gone. Links inside a folder that lead somewhere else are ignored, and nothing in a pack is ever run.
 
 ## Recordings to make music from
 

@@ -36,6 +36,8 @@ public struct OwnSound: Identifiable, Hashable, Sendable {
     public var dials: [Dial: Double] = [:]
     /// The version that it was made from.
     public var parent: UUID?
+    /// What there is to know about the sound files that it is made of, such as who made them.
+    public var files: [Audio] = []
 
     public init(name: String, about: String = "", kind: Kind = .notes, home: Int = 60, _ hits: [Hit]) {
         (self.name, self.about, self.kind, self.home, self.hits) = (name, about, kind, home, hits)
@@ -85,7 +87,7 @@ public struct OwnSound: Identifiable, Hashable, Sendable {
 }
 
 extension OwnSound: Codable {
-    private enum CodingKeys: CodingKey { case id, name, about, kind, hits, design, home, dials, parent }
+    private enum CodingKeys: CodingKey { case id, name, about, kind, hits, design, home, dials, parent, files }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -97,6 +99,7 @@ extension OwnSound: Codable {
         hits = try kind == .kit ? values.decode([Hit].self, forKey: .hits) : [Hit(values.decode(Design.self, forKey: .design))]
         dials = try values.decodeIfPresent([Dial: Double].self, forKey: .dials) ?? [:]
         parent = try values.decodeIfPresent(UUID.self, forKey: .parent)
+        files = try values.decodeIfPresent([Audio].self, forKey: .files) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -109,6 +112,7 @@ extension OwnSound: Codable {
         if kind == .kit { try values.encode(hits, forKey: .hits) } else { try values.encodeIfPresent(hits.first?.design, forKey: .design) }
         if !dials.isEmpty { try values.encode(dials, forKey: .dials) }
         try values.encodeIfPresent(parent, forKey: .parent)
+        if !files.isEmpty { try values.encode(files, forKey: .files) }
     }
 }
 
@@ -162,6 +166,7 @@ extension Design {
                 let layer = layers[index], players = layer.value(.players)
                 switch layer.source {
                 case .wave(.sine), .wave(.body), .wave(.noise): break
+                case .files(let snippets) where snippets.allSatisfy { $0.note == nil }: break
                 default:
                     design.layers[index].set(.players, (way > 0 ? max(players * exp2(way), players + 4 * way) : players * exp2(1.6 * way)).rounded())
                     if players == 1, way > 0, layer.values[.detune] == nil { design.layers[index].set(.detune, 8) }
@@ -239,6 +244,10 @@ extension Design.Layer {
         partials = partials.map { [$0[0], $0[1], min($0[2] * factor, 20)] }
         if source == .wave(.string) { set(.ring, value(.ring) * factor) }
         guard dies else { return }
+        if case .files(let snippets) = source, values[.shape] == nil, factor < 1, let seconds = snippets.compactMap(\.lasts).max() {
+            values[.shape] = [(0, 1), (seconds * factor * 0.6, 1), (seconds * factor, 0)]
+            return
+        }
         for knob in Design.Knob.allCases where knob.moves {
             guard let motion = values[knob] else { continue }
             // The first moment is how it starts, and that is another dial.
@@ -283,6 +292,8 @@ extension Design.Layer {
         switch source {
         case .wave(.string): seconds = value(.ring)
         case .wave(.body): seconds = partials.map { $0[2] }.max()
+        // A file that is played lower is slower, and lasts longer.
+        case .files(let snippets) where snippets.allSatisfy({ $0.lasts != nil }): seconds = snippets.compactMap(\.lasts).max().map { $0 * 1.5 * exp2(-value(.octave) - value(.semitones) / 12) }
         default: break
         }
         if let shape = values[.shape], shape.end == 0, shape.wobble == nil || shape.wobble!.depth == 0 { seconds = min(seconds ?? .infinity, shape.length) }

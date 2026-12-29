@@ -20,7 +20,12 @@ extension Tools {
         let wanted = try arguments.list("sounds") ?? []
         guard !wanted.isEmpty else { throw Refusal("sounds is missing. It is a list of one to \(Sounds.mostIdeas) sounds, each with a name and a recipe.") }
         guard wanted.count <= Sounds.mostIdeas else { throw Refusal("Make \(Sounds.mostIdeas) sounds at most, or nobody can compare them.") }
-        let made = try wanted.map { try read($0, desk) }
+        var made: [OwnSound] = [], notes: [String] = []
+        for wanted in wanted {
+            let found = try await gather(wanted, desk)
+            made.append(try read(found.recipe, desk, files: found.files))
+            notes += found.lines
+        }
         let target = try arguments.text("track").map { try find($0, in: desk.session.song) }
         if let target, let track = desk.session.song.tracks[target] { try check(made[0], for: track) }
 
@@ -35,18 +40,17 @@ extension Tools {
         } else {
             text = ["Made \(join(sounds.map { "“\($0.name)”" })). They haven't heard \(sounds.count == 1 ? "it" : "them") yet."]
         }
-        text += [answer.text, "Is it what they asked for? If not, change the recipe and call sound_make again before you answer them. If it is, they can use it with track_add or track_update by its name, and sound_set with keep puts it into their pack."]
+        text += notes + [answer.text, "Is it what they asked for? If not, change the recipe and call sound_make again before you answer them. If it is, they can use it with track_add or track_update by its name, and sound_set with keep puts it into their pack."]
         answer.text = text.joined(separator: "\n")
         return answer
     }
 
     /// One sound as an agent writes it.
     @MainActor
-    private static func read(_ wanted: JSON, _ desk: any Desk) throws -> OwnSound {
+    private static func read(_ wanted: JSON, _ desk: any Desk, files: [Audio]) throws -> OwnSound {
         guard let name = wanted["name"]?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { throw Refusal("Each sound needs a name that says what it sounds like, such as “Desert horn”.") }
         let like = try wanted["like"]?.text.map { try sound(called: $0, desk).sound }
         func recipe(_ value: JSON, _ place: String) throws -> Design {
-            // Some put quotes around a whole object.
             let data = if case .text(let text) = value { Data(text.utf8) } else { try JSONEncoder().encode(value) }
             do { return try JSONDecoder().decode(Design.self, from: data) } catch let mistake as DesignMistake { throw Refusal("\(place): \(mistake.description)") } catch {
                 throw Refusal("\(place): the recipe should be an object such as {\"layers\":[{\"source\":\"saw\"}],\"finish\":{\"space\":0.3}}.")
@@ -75,13 +79,17 @@ extension Tools {
         guard !hits.isEmpty, kind != .kit || hits.allSatisfy({ $0.drum != nil }) else { throw Refusal("“\(name)” has no \(kind == .kit ? "hits" : "recipe").") }
         guard kind == .kit || like?.kind != .kit || wanted["recipe"] != nil else { throw Refusal("“\(name)” is made from a kit, so it is one too.") }
 
-        var home = like?.home ?? 60
+        // A recording sounds best at the note that was played.
+        let played = kind == .notes ? hits[0].design.snippets.compactMap(\.note).sorted() : []
+        var home = like?.home ?? (played.isEmpty ? 60 : min(max(Int(played[played.count / 2].rounded()), 12), 108))
         if let text = wanted["note"]?.text {
             guard let pitch = Pitch.parse(text), (12...108).contains(pitch) else { throw Refusal("“\(name)”: note should be the note it is made for, such as E2 or C4.") }
             home = pitch
         }
         var made = OwnSound(name: name, about: wanted["about"]?.text ?? like?.about ?? "", kind: kind, home: home, hits)
         made.parent = like?.id
+        let names = made.fileNames
+        made.files = (files + (like?.files ?? []).filter { old in !files.contains { $0.id == old.id } }).filter { names.contains($0.fileName) }
         return made
     }
 
@@ -185,17 +193,47 @@ extension Tools {
             let recipe = sound.kind == .kit
                 ? try "hits: [" + sound.played.map { "{\"drum\":\"\($0.drum?.name ?? "kick")\",\"name\":\"\($0.name)\",\"recipe\":\(try write($0.design))}" }.joined(separator: ",") + "]"
                 : try "recipe: \(write(sound.played[0].design))"
-            answer.text = [line(sound, lanes, desk), answer.text, dials(of: sound), recipe].filter { !$0.isEmpty }.joined(separator: "\n")
+            let credits = sound.files.map { "“\($0.name)”\($0.source.map { " from \($0)" } ?? "")\($0.credit.map { ", \($0)" } ?? "")" }
+            answer.text = [line(sound, lanes, desk), answer.text, dials(of: sound), credits.isEmpty ? "" : "Made with \(join(credits)).", recipe].filter { !$0.isEmpty }.joined(separator: "\n")
             return answer
+        }
+        if let search = try arguments.text("search") {
+            let words = search.lowercased().split(separator: " ")
+            let found = desk.sounds.ideas.map { ($0, "") } + desk.sounds.packs.flatMap { pack in pack.sounds.map { ($0, pack.name) } }
+            let hits = found.filter { sound, pack in words.allSatisfy { "\(sound.name) \(sound.about) \(pack)".lowercased().contains($0) } }.map(\.0)
+            guard !hits.isEmpty else { return ToolAnswer("No sound of theirs has “\(search)” in it.") }
+            return ToolAnswer((hits.prefix(40).map { "- " + line($0, [], desk) } + (hits.count > 40 ? ["and \(hits.count - 40) more."] : [])).joined(separator: "\n"))
         }
         let sounds = desk.sounds, song = desk.session.song
         func tracks(_ sound: OwnSound) -> [Lane] { Lane.allCases.filter { song.tracks[$0]?.sound?.id == sound.id } }
         var lines: [String] = []
         if !sounds.ideas.isEmpty { lines += ["Just made, and not kept yet:"] + sounds.ideas.map { "- " + line($0, tracks($0), desk) } }
-        for pack in sounds.packs { lines += ["Pack “\(pack.name)”\(pack.sounds.isEmpty ? ", which is empty" : ""):"] + pack.sounds.map { "- " + line($0, tracks($0), desk) } }
+        for pack in sounds.packs {
+            guard pack.sounds.count <= 40 else {
+                lines.append(summary(of: pack))
+                continue
+            }
+            lines += ["Pack “\(pack.name)”\(pack.sounds.isEmpty ? ", which is empty" : ""):"] + pack.sounds.map { "- " + line($0, tracks($0), desk) }
+        }
         let others = Lane.allCases.compactMap { lane in song.tracks[lane]?.sound.flatMap { sound in sounds.all.contains { $0.id == sound.id } ? nil : (lane, sound) } }
         if !others.isEmpty { lines += ["Only in this song:"] + others.map { "- " + line($0.1, [$0.0], desk) } }
         return ToolAnswer(lines.isEmpty ? "Nobody has made a sound yet. Make one with sound_make." : lines.joined(separator: "\n"))
+    }
+
+    /// What there is in a pack that is too large to list.
+    private static func summary(of pack: Pack) -> String {
+        let kinds = Dictionary(grouping: pack.sounds.filter { $0.kind != .kit }) { $0.about.hasPrefix("A loop") ? "Loops" : $0.about.isEmpty ? "Others" : $0.about }.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }
+        let some = kinds.prefix(14).map { "\($0.key) (\($0.value.count), such as “\($0.value[0].name)”)" }
+        return "Pack “\(pack.name)” with \(pack.sounds.count) sounds: \(some.joined(separator: ", "))\(kinds.count > 14 ? " and more" : ""). Find them with search."
+    }
+
+    @MainActor
+    static func packAdd(_ arguments: Arguments, _ desk: any Desk) async throws -> String {
+        let place = try place(of: arguments.require("file", arguments.text("file")))
+        let (pack, left) = try await desk.addPack(place, named: try arguments.text("name"), credit: try arguments.text("credit"))
+        let kit = pack.sounds.first { $0.kind == .kit }
+        return summary(of: pack) + (kit.map { " “\($0.name)” is a kit with \(join($0.hits.compactMap { $0.drum?.name }))." } ?? "") + (left > 0 ? " \(left) files were left out, because they are longer than \(Int(Snippet.longest)) seconds, or Helium can't read them, or there were too many." : "")
+            + " They can hear any of them with sounds_get and play."
     }
 
     @MainActor
@@ -291,14 +329,22 @@ extension Tools {
         - Plucked: string, 12 ms of noise, and peaks for the wood. Metal and bells: body with partials that don't fit, such as 0.5, 1, 1.19, \
         1.5, 2, 2.66. Blown: few harmonics, and band noise that follows the note. A riser: noise and saws whose cutoff and pitch climb for \
         4 s, kind hit, begun early enough to end on the beat.
-        - For more truth, layer an instrument that people recorded, such as trumpet with players 5, under or over what you made.
+        - For more truth, layer an instrument that people recorded, such as trumpet with players 5, under or over what you made. Layers \
+        only become one sound if they move together, with the same shape, cutoff and pitch at the start, and if their colours overlap. A \
+        bright one over a dark one with nothing in between is heard as two.
+        - A source can also be a sound file: {"file":"https://…/oud-D3.wav","credit":"who, license"}, a path on this Mac, or \
+        {"file":"recording","from":12.1,"to":12.9} for a piece of what they dropped. Helium finds its note. Add "loop":true if it should \
+        go on for as long as it is held, and give a list of files for more keys. From the web, take only what everybody may use.
+        - Or an instrument plug-in on this Mac: {"plugin":"Name","preset":"Name"}. plugins_find lists both. DLSMusicDevice has none, but \
+        "program" 0 to 127, the usual instruments of MIDI.
         - In time with the song, a wobble's rate is bpm / 60 for each beat.
 
         An epic brass section:
         {"layers":[{"source":"saw","players":7,"detune":16,"loose":0.8,"width":0.9,"filter":"steep","cutoff":[[0,300],[0.15,1100],[0.9,1900]],\
         "shape":[[0,0],[0.09,0.8],[0.7,1]],"pitch":[[0,-0.35],[0.09,0]],"vibrato":0.07,"vibrato_delay":0.8,"peaks":[[420,4,1],[1250,3,0.8]],"drive":0.15},\
         {"source":"saw","octave":-1,"players":5,"width":0.8,"cutoff":[[0,250],[0.12,1000]],"shape":[[0,0],[0.08,1]],"drive":0.3,"level":-8},\
-        {"source":"trumpet","players":5,"detune":13,"loose":0.8,"width":0.8,"level":-3}],"finish":{"space":0.45,"space_time":3.2,"squeeze":0.2}}
+        {"source":"trumpet","players":5,"detune":13,"loose":0.8,"width":0.9,"cutoff":[[0,900],[0.15,3800],[0.9,6000]],"shape":[[0,0],[0.09,0.8],[0.7,1]],\
+        "peaks":[[350,5,1.2]],"level":-3}],"finish":{"space":0.45,"space_time":3.2,"squeeze":0.2}}
         """
 
     /// The shape of what `sound_make` takes, with everything that a recipe can have.
@@ -307,9 +353,9 @@ extension Tools {
     private static let recipe: String = {
         func property(_ name: String, _ moves: Bool, _ about: String) -> String { "\"\(name)\":{\(moves ? "" : "\"type\":\"number\",")\"description\":\"\(about)\"}" }
         let knobs = Design.Knob.allCases.map { property($0.rawValue, $0.moves, $0.about) }, finish = Design.Finish.allCases.map { property($0.rawValue, $0.moves, $0.about) }
-        let sources = Design.Source.all.map { "\"\($0.name)\"" }.joined(separator: ","), filters = Design.Filter.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
+        let sources = Design.Source.all.map(\.name).joined(separator: ", "), filters = Design.Filter.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
         let layer = [
-            #""source":{"type":"string","enum":[\#(sources)],"description":"What vibrates. string is plucked, body is anything hard that rings, and the names from piano on are instruments that people recorded."}"#,
+            #""source":{"description":"What vibrates: \#(sources). string is plucked, body is anything hard that rings, and the names from piano on are instruments that people recorded. Or a sound file: {file, from, to, note, loop, credit}, or a list of them for different keys. Or an instrument plug-in: {plugin, preset, program, parameters}."}"#,
             #""harmonics":{"type":"array","items":{"type":"number"},"description":"Instead of the source's own wave: how strong each harmonic is, from the note up, such as [1,0.5,0.3]."}"#,
             #""partials":{"type":"array","description":"For body: [multiple of the note, strength 0 to 1, seconds it rings] for each."}"#,
             #""filter":{"type":"string","enum":[\#(filters)],"description":"low lets the lows through and is the default with a cutoff, steep does it more strictly, high lets the highs through, band only what is around the cutoff."}"#,

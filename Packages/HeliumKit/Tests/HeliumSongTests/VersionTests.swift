@@ -17,7 +17,8 @@ struct VersionTests {
         #expect(session.versions.map(\.name) == ["First version"] && session.version == 1 && session.steps(of: 1).count == 3)
         // A file from before there were versions looks the same as ever.
         let text = String(decoding: try JSONEncoder().encode(session), as: UTF8.self)
-        #expect(!text.contains("version") && (try JSONDecoder().decode(Session.self, from: Data(text.utf8))) == session)
+        let copy = try JSONDecoder().decode(Session.self, from: Data(text.utf8))
+        #expect(!text.contains("version") && copy == session)
     }
 
     @Test func goingBackAndOnFromThereLeavesTheOldWay() throws {
@@ -53,8 +54,8 @@ struct VersionTests {
 
     @Test func recordingsOfAnotherVersionStay() {
         var session = session
-        session.keep(Take(id: "one", line: Hum(start: 0, [])))
-        session.keep(Take(id: "two", line: Hum(start: 0, [])))
+        session.keep(Take(id: "one", tempo: 120, lead: 0, line: Hum(start: 0, []), sound: Data()))
+        session.keep(Take(id: "two", tempo: 120, lead: 0, line: Hum(start: 0, []), sound: Data()))
         session.add(did: "Recorded a voice", [.add(.vocals, Track(name: "Vocals", Vocal(take: "one")))])
         session.branch(after: 1)
         #expect(session.tidy.takes.map(\.id) == ["one"])
@@ -79,9 +80,12 @@ struct VersionTests {
         defer { try? FileManager.default.removeItem(at: book.folder) }
         var session = session
         try book.save(session, to: file)
-        #expect(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("\"format\":3"))
+        #expect(try text(of: file).contains("\"format\":3"))
         session.branch(after: 1)
         try book.save(session, to: file)
-        #expect(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("\"format\":6") && (try book.open(file)) == session)
+        #expect(try text(of: file).contains("\"format\":6"))
+        #expect(try book.open(file) == session)
     }
+
+    private func text(of file: URL) throws -> String { String(decoding: try Data(contentsOf: file), as: UTF8.self) }
 }
