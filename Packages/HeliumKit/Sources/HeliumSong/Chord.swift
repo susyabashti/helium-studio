@@ -69,6 +69,19 @@ public struct Chord: Hashable, Codable, Sendable {
 }
 
 extension [Chord] {
+    /// Where another chord begins, once round a loop of so many beats.
+    public func named(in length: Double) -> [(beat: Double, name: String)] {
+        guard !isEmpty, allSatisfy({ $0.beats > 0 }) else { return [] }
+        var changes: [(beat: Double, name: String)] = [], beat = 0.0, index = 0
+        while beat < length {
+            let chord = self[index % count]
+            if changes.last?.name != chord.name { changes.append((beat, chord.name)) }
+            beat += chord.beats
+            index += 1
+        }
+        return changes
+    }
+
     /// What is heard of them from one beat to another, in a loop of so many beats. They come again until it is over, and then once more
     /// from the first one.
     func heard(from: Double, to: Double, in length: Double) -> [Chord] {

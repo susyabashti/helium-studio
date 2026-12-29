@@ -8,6 +8,7 @@ struct ContentView: View {
     @Bindable var studio: Studio
     @Bindable var conversation: Conversation
     let editor: NoteEditor
+    let songs: SongEditor
     let plugIns: PlugInWindows
 
     @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
@@ -28,6 +29,9 @@ struct ContentView: View {
 
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
+    private var isSong: Bool { studio.view == .song }
+    /// Tracks can be seen, and what plays on them.
+    private var hasLanes: Bool { isTimeline || isSong }
     private var isRoom: Bool { studio.view == .projector }
     /// Wide windows show the list of steps, or the settings of the projector, next to the picture. Others have a button for them.
     private var hasRoomForPanel: Bool { StageLayout.hasRoomForSteps(in: size) }
@@ -39,14 +43,14 @@ struct ContentView: View {
         picture
             .overlay(alignment: .bottom) { controls }
             .overlay(alignment: .bottom) {
-                if isTimeline, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
+                if hasLanes, conversation.isListening, !conversation.words.isEmpty { Bubble(words: conversation.words) }
             }
             .animation(.smooth(duration: 0.3), value: conversation.isListening)
             .overlay {
                 if isOffered { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(8).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
             }
             .animation(.smooth(duration: 0.2), value: isOffered)
-            .dropDestination(for: URL.self) { files, _ in take(files, forAgent: !isTimeline) } isTargeted: { isOffered = $0 }
+            .dropDestination(for: URL.self) { files, _ in take(files, forAgent: !hasLanes) } isTargeted: { isOffered = $0 }
             .background(.black)
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -61,6 +65,7 @@ struct ContentView: View {
             .sheet(isPresented: $conversation.isChoosing, onDismiss: conversation.doneChoosing) { ConnectView(conversation: conversation) }
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: happening) { activity += 1 }
+            .onChange(of: studio.form) { songs.catchUp() }
             .onChange(of: conversation.singalong.kind) { before, now in offerVoices(after: before, now) }
             .task(id: newVoice.map { studio.song.tracks[$0]?.vocal }) {
                 try? await Task.sleep(for: .seconds(15))
@@ -69,7 +74,7 @@ struct ContentView: View {
             .task(id: activity) {
                 isResting = false
                 try? await Task.sleep(for: .seconds(3.5))
-                guard !Task.isCancelled, !isTimeline, !isShowingPanel, newVoice == nil, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
+                guard !Task.isCancelled, studio.view == .stage || isRoom, !isShowingPanel, newVoice == nil, studio.isPlaying, studio.errand == nil, conversation.isQuiet, !conversation.isChoosing, !conversation.isTyping else { return }
                 isResting = true
                 NSCursor.setHiddenUntilMouseMoves(true)
             }
@@ -90,7 +95,7 @@ struct ContentView: View {
     }
 
     /// What becomes of the file that somebody holds.
-    private var offer: String? { isOfferedToAgent || isOffered && !isTimeline ? "Drop it, and say what to make of it" : isOffered ? "Drop it to add a track" : nil }
+    private var offer: String? { isOfferedToAgent || isOffered && !hasLanes ? "Drop it, and say what to make of it" : isOffered ? "Drop it to add a track" : nil }
 
     /// Whoever sang can turn into somebody else right away. In the timeline, that is a part of the open track.
     private func offerVoices(after kind: Singalong.Kind?, _ now: Singalong.Kind?) {
@@ -116,8 +121,10 @@ struct ContentView: View {
     private var picture: some View {
         Stage(studio: studio, input: input)
             .overlay { room }
-            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !isTimeline, look: studio.look, wall: isRoom ? wall : nil) }
+            .overlay { Words(conversation: conversation, isShown: conversation.isListening && !hasLanes, look: studio.look, wall: isRoom ? wall : nil) }
             .overlay { timeline }
+            .overlay { song }
+            .overlay(alignment: .topTrailing) { history }
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 size = $0
                 // The toolbar doesn't measure its parts again if they change while it is being laid out itself.
@@ -141,8 +148,8 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { files, _ in take(files, forAgent: true) } isTargeted: { isOfferedToAgent = $0 }
         .animation(.smooth(duration: 0.4), value: newVoice)
         .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
-        .padding(.horizontal, isTimeline && hasRoomForPanel ? 318 : 16)
-        .padding(.bottom, isTimeline && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
+        .padding(.horizontal, hasLanes && hasRoomForPanel ? 318 : 16)
+        .padding(.bottom, hasLanes && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
     }
@@ -150,19 +157,34 @@ struct ContentView: View {
     /// It appears once the ring has unrolled, and makes way before it rolls up again.
     private var timeline: some View {
         TimelineOverlay(studio: studio, editor: editor, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
-            .overlay(alignment: .topTrailing) {
-                if hasRoomForPanel {
-                    StepList(studio: studio)
-                        .frame(width: 286)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                        .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
-                        .offset(x: isTimeline ? 0 : 24)
-                }
-            }
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
-            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
+            .animation(isTimeline ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : studio.cameFrom == .song ? 0.6 : 1.15) : .smooth(duration: 0.2), value: isTimeline)
+    }
+
+    /// The same for the whole song. The ring has to unroll first, and then opens up into it.
+    private var song: some View {
+        SongView(studio: studio, songs: songs, editor: editor, plugIns: plugIns, isBusy: conversation.isListening || conversation.isWorking || conversation.singalong.isOn)
+            .opacity(isSong ? 1 : 0)
+            .allowsHitTesting(isSong)
+            .accessibilityHidden(!isSong)
+            .animation(isSong ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : studio.cameFrom == .studio ? 0.75 : 1.7) : .smooth(duration: 0.2), value: isSong)
+    }
+
+    @ViewBuilder
+    private var history: some View {
+        if hasRoomForPanel {
+            HistoryList(studio: studio)
+                .frame(width: 286)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
+                .offset(x: hasLanes ? 0 : 24)
+                .opacity(hasLanes ? 1 : 0)
+                .allowsHitTesting(hasLanes)
+                .accessibilityHidden(!hasLanes)
+                .animation(hasLanes ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 1.15) : .smooth(duration: 0.2), value: hasLanes)
+        }
     }
 
     /// The furniture comes in once the picture is on its way to the wall. What there is to set steps aside like the other controls.
@@ -211,14 +233,26 @@ struct ContentView: View {
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
-            let isNeeded = !hasRoomForPanel && studio.view != .stage, name: LocalizedStringKey = isRoom ? "Projector" : "Steps"
+            HStack(spacing: 6) {
+                undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
+                undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+            }
+            .opacity(hasLanes ? 1 : 0)
+            .allowsHitTesting(hasLanes)
+            .accessibilityHidden(!hasLanes)
+            .animation(.smooth(duration: 0.3), value: hasLanes)
+            .padding(.trailing, hasRoomForPanel ? 11 : 0)
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .primaryAction) {
+            let isNeeded = !hasRoomForPanel && (isRoom || hasLanes), name: LocalizedStringKey = isRoom ? "Projector" : "History"
             Button { isShowingPanel.toggle() } label: {
-                Image(systemName: isRoom ? "slider.horizontal.3" : "list.bullet").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+                Image(systemName: isRoom ? "slider.horizontal.3" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)
             .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
-                if isRoom { ProjectorPanel(projector: projector) } else { StepList(studio: studio).frame(width: 300, height: 420) }
+                if isRoom { ProjectorPanel(projector: projector) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
             }
             .help(name)
             .accessibilityLabel(name)
@@ -231,11 +265,24 @@ struct ContentView: View {
         .sharedBackgroundVisibility(.hidden)
     }
 
+    private func undo(_ symbol: String, _ what: String?, _ name: String, shortcut: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(!isOn)
+        .opacity(isOn ? 1 : 0.4)
+        .help(what.map { "\(name) \($0.quoted), \(shortcut)" } ?? "\(name), \(shortcut)")
+        .accessibilityLabel(name)
+    }
+
     private var input: StageInput {
         var input = projector.input(studio, conversation)
         input.view = studio.stage.view
         (input.open, input.lanes) = (open, studio.lanes)
         input.isCalm = reduceMotion
+        input.sheet = isSong ? songs.picture : nil
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
         return input
@@ -256,7 +303,7 @@ private struct Rests: ViewModifier {
 
 extension Studio.View {
     var title: LocalizedStringKey {
-        switch self { case .stage: "Stage"; case .studio: "Studio"; case .projector: "Projector" }
+        switch self { case .stage: "Stage"; case .studio: "Studio"; case .projector: "Projector"; case .song: "Song"; case .sounds: "Sounds" }
     }
 }
 

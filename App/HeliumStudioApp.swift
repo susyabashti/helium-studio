@@ -8,14 +8,14 @@ struct HeliumStudioApp: App {
 
     var body: some Scene {
         Window("Helium Studio", id: "stage") {
-            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor, plugIns: delegate.plugIns)
+            ContentView(studio: delegate.studio, conversation: delegate.conversation, editor: delegate.editor, songs: delegate.songs, plugIns: delegate.plugIns)
                 .frame(minWidth: 560, minHeight: 360)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1280, height: 800)
-        .commands { StudioCommands(studio: delegate.studio, conversation: delegate.conversation) }
+        .commands { StudioCommands(studio: delegate.studio, songs: delegate.songs, conversation: delegate.conversation) }
 
         Settings { SettingsView(studio: delegate.studio, conversation: delegate.conversation) }
             .defaultPosition(UnitPoint(x: 0.5, y: 0.94))                       // low, so that the stage can be seen above it
@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let studio: Studio
     let conversation: Conversation
     let editor: NoteEditor
+    let songs: SongEditor
     let plugIns: PlugInWindows
     private let keys: Keys
     private var observers: [any NSObjectProtocol] = []
@@ -34,8 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         studio = Studio()
         conversation = Conversation(with: studio)
         editor = NoteEditor(in: studio)
+        songs = SongEditor(in: studio)
         plugIns = PlugInWindows(for: studio)
-        keys = Keys(studio: studio, conversation: conversation, editor: editor)
+        keys = Keys(studio: studio, conversation: conversation, editor: editor, songs: songs)
         super.init()
         let (studio, conversation) = (studio, conversation)
         studio.projector.content = { AnyView(WallView(studio: studio, conversation: conversation, projector: studio.projector)) }
@@ -76,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct StudioCommands: Commands {
     @Bindable var studio: Studio
+    let songs: SongEditor
     let conversation: Conversation
 
     var body: some Commands {
@@ -124,7 +127,7 @@ struct StudioCommands: Commands {
             Button("Previous Section") { move(#selector(NSResponder.moveToLeftEndOfLine(_:))) { studio.go(to: studio.turn - 1) } }
                 .keyboardShortcut(.leftArrow)
                 .disabled(studio.turn == 0)
-            Toggle("Loop Section", isOn: Binding { studio.isLooping } set: { studio.setLooping($0) })
+            Toggle("Loop Section", isOn: Binding { studio.isLooping } set: { studio.view == .song ? songs.setLooping($0) : studio.setLooping($0) })
                 .keyboardShortcut("l", modifiers: [])
                 .disabled(studio.form.isLoop)
             Divider()

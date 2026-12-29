@@ -39,10 +39,14 @@ final class Studio: Desk {
     enum View: String, CaseIterable { case stage, studio, projector, song, sounds }
     var view = View.stage {
         didSet {
+            if view != oldValue { cameFrom = oldValue }
             stage.view = view == .studio || view == .song ? .timeline : .ring
             stay()
         }
     }
+
+    /// The view before this one. What is on top of the stage waits until that is ready for it.
+    private(set) var cameFrom = View.stage
 
     let projector = Projector()
 

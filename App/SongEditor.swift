@@ -161,6 +161,15 @@ final class SongEditor {
 
     func choose(_ choice: Choice?) { self.choice = choice }
 
+    /// A block, unless it is one of those that are chosen already.
+    func choose(_ spot: Sheet.Spot) { if !spots.contains(spot) { choice = .blocks([spot]) } }
+
+    /// Everything on a track, or nothing if that is chosen already.
+    func choose(track lane: Lane) {
+        let all = (known.lanes[lane] ?? []).map { Sheet.Spot(lane, at: $0.start) }
+        choice = all.isEmpty || choice == .blocks(all) ? nil : .blocks(all)
+    }
+
     private var spots: [Sheet.Spot] { if case .blocks(let spots) = choice { spots } else { [] } }
     private var part: Int? { if case .part(let turn) = choice { turn } else { nil } }
 
@@ -549,6 +558,12 @@ final class SongEditor {
     func seek(to beat: Double) {
         guard beat < known.length else { return }
         studio.seek(toSong: max((beat / unit).rounded(.down) * unit, 0))
+    }
+
+    /// The needle follows the hand, as long as nobody has to hear that.
+    func scrub(to beat: Double) {
+        let goal = max((min(beat, known.length - 0.001) / unit).rounded(.down) * unit, 0)
+        if !studio.isPlaying, goal != studio.place { seek(to: goal) }
     }
 
     /// Goes round in the part that is chosen, or in the one that plays.

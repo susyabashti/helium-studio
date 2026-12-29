@@ -21,7 +21,7 @@ struct TimelineOverlay: View {
             ZStack(alignment: .topLeading) {
                 SectionStrip(studio: studio, size: layout.strip.size).place(layout.strip)
                 if !studio.form.isLoop {
-                    LoopButton(studio: studio)
+                    LoopButton(studio: studio, set: studio.setLooping)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .place(CGRect(x: 20, y: layout.strip.minY, width: layout.frame.minX - 40, height: layout.strip.height))
                         .transition(.opacity)
@@ -76,7 +76,7 @@ struct TimelineOverlay: View {
     private static let opening = Animation.interpolatingSpring(mass: 1, stiffness: TimelineLayout.speed * TimelineLayout.speed, damping: 2 * TimelineLayout.speed)
 }
 
-private extension View {
+extension View {
     func place(_ rect: CGRect) -> some View {
         frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
     }
@@ -116,7 +116,7 @@ private struct Ruler: View {
             ForEach(0..<4, id: \.self) { bar in
                 Text("\(bar + 1)").foregroundStyle(.tertiary).offset(x: x(of: Double(bar) * Song.beatsPerBar) + 7)
             }
-            ForEach(changes, id: \.beat) { change in
+            ForEach(chords.named(in: Song.beats), id: \.beat) { change in
                 Text(change.name).fontWeight(.semibold).offset(x: x(of: change.beat) + (change.beat.truncatingRemainder(dividingBy: Song.beatsPerBar) == 0 ? 22 : 7))
             }
         }
@@ -131,25 +131,12 @@ private struct Ruler: View {
     }
 
     private func x(of beat: Double) -> CGFloat { beat / Song.beats * width }
-
-    /// Where another chord begins, once round the loop.
-    private var changes: [(beat: Double, name: String)] {
-        guard !chords.isEmpty, chords.allSatisfy({ $0.beats > 0 }) else { return [] }
-        var changes: [(beat: Double, name: String)] = [], beat = 0.0, index = 0
-        while beat < Song.beats {
-            let chord = chords[index % chords.count]
-            if changes.last?.name != chord.name { changes.append((beat, chord.name)) }
-            beat += chord.beats
-            index += 1
-        }
-        return changes
-    }
 }
 
 // MARK: - Tracks
 
 /// The name of a track, and its place in the mix.
-private struct TrackHead: View {
+struct TrackHead: View {
     let studio: Studio
     let editor: NoteEditor
     let plugIns: PlugInWindows
@@ -157,6 +144,8 @@ private struct TrackHead: View {
     let track: Track?
     let isOpen: Bool
     let size: CGSize
+    /// Next to the whole song, a click on the name does something else, and it doesn't matter what the track does in a single section.
+    var choose: (() -> Void)?
 
     /// The level while it is being moved.
     @State private var level: Double?
@@ -168,7 +157,7 @@ private struct TrackHead: View {
         let row = isOpen ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         VStack(alignment: .leading, spacing: isOpen ? 12 : 5) {
             row {
-                Button { editor.toggle(lane) } label: {
+                Button { if let choose { choose() } else { editor.toggle(lane) } } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(name).font(.system(size: max(letters, 9.5), weight: .semibold))
                         if !isSmall { Text(about).font(.system(size: 13)).foregroundStyle(.secondary).contentTransition(.numericText()) }
@@ -181,7 +170,7 @@ private struct TrackHead: View {
                 .buttonStyle(.plain)
                 .help(hint)
                 .accessibilityLabel([name, kind, trouble?.lowercased() ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
-                .accessibilityHint(isOpen ? "Closes the track" : "Opens the track")
+                .accessibilityHint(choose != nil ? "Chooses everything on it" : isOpen ? "Closes the track" : "Opens the track")
 
                 if let track, hasButtons {
                     HStack(spacing: 6) {
@@ -215,7 +204,7 @@ private struct TrackHead: View {
         Toggle("Mute", isOn: Binding { isMuted } set: { _ in toggleMute(track) })
         Toggle("Play Only This", isOn: Binding { isAlone } set: { studio.setAlone($0, lane) })
         let section = studio.section, others = studio.form.sections.filter { $0.id != section.id && $0.loop.tracks[lane]?.hasContent == true }
-        if studio.form.sections.count > 1 {
+        if studio.form.sections.count > 1, choose == nil {
             Divider()
             Button(track.isResting ? "Let It Play in “\(section.name)”" : "Rest in “\(section.name)”") { studio.setResting(!track.isResting, lane, in: section.id) }
             if !others.isEmpty { Menu("Play the Same as in") { ForEach(others) { other in Button(other.name) { studio.copy(lane, from: other.id) } } } }
@@ -230,14 +219,15 @@ private struct TrackHead: View {
     private var isMuted: Bool { !studio.isHeard(lane) || track?.mix.isMuted == true }
     private var isSilent: Bool { studio.silenced.contains(lane) || track?.mix.isMuted == true }
     /// It has nothing to play in this section.
-    private var isQuiet: Bool { track != nil && !studio.form.lanes(in: studio.turn).contains(lane) }
+    private var isQuiet: Bool { choose == nil && track != nil && !studio.form.lanes(in: studio.turn).contains(lane) }
     /// Its sound file is not on this Mac.
     private var isLost: Bool { track?.clip.map { studio.lost.contains($0.audio) } == true }
     /// Why nobody hears it here, if there is something to say about that.
-    private var trouble: String? { track?.isResting == true ? "Rests here" : isQuiet ? "Silent here" : isLost ? "File missing" : nil }
+    private var trouble: String? { choose == nil && track?.isResting == true ? "Rests here" : isQuiet ? "Silent here" : isLost ? "File missing" : nil }
 
     private var hint: LocalizedStringKey {
         if isLost { return "The sound file is missing. Drop it on the window to bring it back" }
+        if choose != nil { return "Choose everything on this track" }
         if isOpen { return "Close the track" }
         return switch track?.instrument {
         case .vocals: "Open the track to change the voice"

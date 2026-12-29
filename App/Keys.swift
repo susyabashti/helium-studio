@@ -7,6 +7,7 @@ final class Keys {
     private let studio: Studio
     private let conversation: Conversation
     private let editor: NoteEditor
+    private let songs: SongEditor
     private var monitor: Any?
     private var observer: (any NSObjectProtocol)?
     /// Space is down. After a moment that means talking.
@@ -17,10 +18,11 @@ final class Keys {
     /// Somebody who holds it no longer than this and says nothing only tapped slowly.
     private static let slowTap = Duration.milliseconds(350)
 
-    init(studio: Studio, conversation: Conversation, editor: NoteEditor) {
+    init(studio: Studio, conversation: Conversation, editor: NoteEditor, songs: SongEditor) {
         self.studio = studio
         self.conversation = conversation
         self.editor = editor
+        self.songs = songs
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
             if self.handles(event) { return nil }
@@ -53,7 +55,7 @@ final class Keys {
         case (.keyDown, _) where event.window is PlugInPanel:
             return false                                                       // Space still plays, as in any studio
         case (.keyDown, _) where event.window?.isSettings == true:
-            // The menu would take 1, 2, 3 and L for the studio behind them.
+            // The menu would take the numbers and L for the studio behind them.
             guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
             return event.charactersIgnoringModifiers?.first.map { $0.isLetter || $0.isNumber } ?? false
         case (.keyDown, 53) where isOnStage(event):
@@ -90,15 +92,16 @@ final class Keys {
             studio.projector.stop()
             return true
         }
+        if studio.view == .song { return songs.stepOut() }
         guard studio.view == .studio, editor.lane != nil else { return false }
         if editor.isDragging { editor.cancel() } else if !editor.selection.isEmpty { editor.select([]) } else { editor.open(nil) }
         return true
     }
 
-    /// 1, 2 and 3 stand for the views.
+    /// 1 to 5 stand for the views.
     private func view(for event: NSEvent) -> Studio.View? {
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]), let key = event.charactersIgnoringModifiers else { return nil }
-        return ["1": .stage, "2": .studio, "3": .projector][key]
+        return Int(key).flatMap { Studio.View.allCases.indices.contains($0 - 1) ? Studio.View.allCases[$0 - 1] : nil }
     }
 
     private func edits(_ event: NSEvent) -> Bool {
@@ -108,6 +111,7 @@ final class Keys {
             return true
         }
         if studio.projector.held != nil, studio.view == .projector || studio.projector.showsCorners { return nudges(event, isFar: isFar) }
+        if studio.view == .song { return arranges(event, modifiers) }
         guard studio.view == .studio, let rows = editor.rows, editor.shown != nil else { return false }
         if modifiers == .command, event.charactersIgnoringModifiers == "a" {
             editor.selectAll()
@@ -120,6 +124,24 @@ final class Keys {
         case 124: editor.nudge(beats: isFar ? Song.beatsPerBar : NoteEditor.grid, rows: 0)
         case 125: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? -12 : -1)
         case 126: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? 12 : 1)
+        default: return false
+        }
+        return true
+    }
+
+    /// What a key does with the parts and blocks of the song.
+    private func arranges(_ event: NSEvent, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard songs.choice != nil else { return false }
+        if modifiers == .command, event.charactersIgnoringModifiers == "d" {
+            songs.copy()
+            return true
+        }
+        guard modifiers.isEmpty else { return false }
+        switch event.keyCode {
+        case 51, 117: songs.remove()
+        case 123: songs.nudge(-1)
+        case 124: songs.nudge(1)
+        case _ where event.charactersIgnoringModifiers == "s": songs.cut()
         default: return false
         }
         return true
