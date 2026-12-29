@@ -191,7 +191,7 @@ public enum Change: Hashable, Codable, Sendable {
         return isForOneSection && id != SongForm.first ? .within(id, self) : self
     }
 
-    /// The other change makes no difference once this one is made after it.
+    /// It makes no difference any more once the other change is made after it.
     public func isLike(_ other: Change) -> Bool {
         switch (self, other) {
         case (.level(let a, _), .level(let b, _)), (.pan(let a, _), .pan(let b, _)), (.mute(let a, _), .mute(let b, _)),
@@ -199,7 +199,7 @@ public enum Change: Hashable, Codable, Sendable {
              (.vocal(let a, _), .vocal(let b, _)), (.plugIns(let a, _), .plugIns(let b, _)), (.clip(let a, _), .clip(let b, _)), (.rest(let a, _), .rest(let b, _)): a == b
         case (.effect(let a, let x, _), .effect(let b, let y, _)): a == b && x == y
         case (.write(let a, _, let from, let to), .write(let b, _, let first, let end)): a == b && first <= from && to <= end
-        case (.lay(let a, _), .lay(let b, _)), (.lay(let a, _), .write(let b, _, _, _)): a == b
+        case (.lay(let a, _), .lay(let b, _)), (.write(let a, _, _, _), .lay(let b, _)): a == b
         case (.within(let a, let change), .within(let b, let other)): a == b && change.isLike(other)
         case (.renameSection(let a, _), .renameSection(let b, _)): a == b
         case (.tempo, .tempo), (.chords, .chords), (.order, .order), (.length, .length): true

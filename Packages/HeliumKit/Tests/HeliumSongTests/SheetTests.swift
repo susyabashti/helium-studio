@@ -114,4 +114,22 @@ struct SheetTests {
             #expect(form.sections.allSatisfy { $0.loop.length.truncatingRemainder(dividingBy: length) == 0 && $0.loop.length >= 32 })
         }
     }
+
+    @Test func partsLieInTheOrderOfTheSong() throws {
+        var form = SongForm()
+        for change: Change in [
+            .add(.bass, Track(name: "Bass", instrument: .subBass, notes: [Note(beat: 0, length: 1, pitch: 40)])), .addSection(2, name: "Chorus", like: 1), .addSection(3, name: "Intro", like: nil),
+            Change.length(32).within(2), .order([SongForm.Turn(3), SongForm.Turn(2), SongForm.Turn(1)]),
+        ] { form.apply(change) }
+        // They were made in another order.
+        let sheet = Sheet(form)
+        #expect(sheet.parts.map(\.section) == [3, 2, 1] && sheet.parts.map(\.start) == [0, 16, 48] && sheet.length == 64)
+        #expect(sheet.lanes[.bass]?.map(\.start) == [16, 48] && sheet.lanes[.bass]?.map(\.length) == [32, 16])
+        var new = sheet
+        _ = new.move([.init(.bass, at: 48)], by: -48)
+        let changes = sheet.changes(to: new, in: form, next: 4)
+        #expect(changes.compactMap(\.section) == [3, 1])
+        for change in changes { form.apply(change) }
+        #expect(Sheet(form) == new)
+    }
 }

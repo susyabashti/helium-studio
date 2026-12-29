@@ -31,8 +31,8 @@ public struct Sheet: Hashable, Sendable {
         tempo = form.tempo
         song.apply(.unroll(from: Self.beyond))
         parts = []
-        for (turn, section) in song.sections.enumerated() {
-            let loop = section.loop
+        for turn in song.order.indices {
+            let loop = song.section(in: turn).loop
             // It is still the section that it was before there was one for every place.
             let origin = form.section(in: turn)
             parts.append(Part(section: origin.id, name: origin.name, start: start, length: loop.length))
@@ -134,11 +134,12 @@ public struct Sheet: Hashable, Sendable {
             changes = [.unroll(from: next)]
             song.apply(changes[0])
         }
-        guard song.sections.count == parts.count else { return [] }
+        let sections = song.order.indices.map(song.section(in:))
+        guard sections.count == parts.count else { return [] }
         let end = new.lanes.values.joined().map(\.end).max() ?? 0
-        for (part, section) in zip(parts, song.sections) {
+        for (part, section) in zip(parts, sections) {
             var length = part.length
-            if section.id == song.sections.last?.id, end > part.end + 0.001 {
+            if section.id == sections.last?.id, end > part.end + 0.001 {
                 length = min(((end - part.start) / Song.beatsPerBar - 0.0001).rounded(.up) * Song.beatsPerBar, Song.lengths.upperBound)
                 changes.append(Change.length(length).within(section.id))
             }

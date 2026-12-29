@@ -144,6 +144,24 @@ public struct Course: Sendable {
         return round + beat
     }
 
+    /// Moves the needle to a beat of the whole song, and answers with the beat that it has to be put on. Round and round, the turn that is
+    /// there goes round from now on.
+    public mutating func seek(to beat: Double) -> Double {
+        let beat = min(max(beat, 0), form.beats - 0.001)
+        turn = form.turn(at: beat)
+        (isUnderWay, ending, arrival) = (true, nil, -.infinity)
+        start = isLooping ? -form.beats(of: turn).lowerBound : 0
+        arrangement = Arrangement(always: section.loop)
+        layOut(at: 0)
+        return beat + start
+    }
+
+    /// Which beat of the whole song is heard.
+    public func place(at beat: Double) -> Double {
+        guard isUnderWay else { return form.beats(of: turn).lowerBound }
+        return isLooping ? form.beats(of: turn).lowerBound + passed(at: beat) : min(max(beat - start, 0), form.beats)
+    }
+
     /// Stays with the turn that plays from now on, or goes on from here to the end of the song.
     public mutating func setLooping(_ isLooping: Bool, at beat: Double) {
         guard isLooping != self.isLooping, isLooping || !form.isLoop else { return }
