@@ -30,8 +30,10 @@ public protocol Desk: AnyObject, Sendable {
     func listen(to song: Song) async -> Impression?
     /// The sounds that they have made with an agent, for any song.
     var sounds: Sounds { get set }
-    /// The last thing that an agent has done with them.
-    var soundChange: SoundChange? { get set }
+    /// What agents have done with them, the last of it at the end.
+    var soundChanges: [SoundChange] { get set }
+    /// What somebody asked for, while it is being done. Nil if there is no telling.
+    var request: UUID? { get }
     /// What one of those is like on its own. Nobody hears it meanwhile. Nil if there is no telling.
     func taste(_ sound: OwnSound) async -> Taste?
     /// The same for a recording, to compare them.
@@ -108,33 +110,66 @@ public protocol Desk: AnyObject, Sendable {
 }
 
 /// What an agent has done with the sounds, so that it can be taken back like a step of the song.
-public struct SoundChange: Sendable {
+public struct SoundChange: Identifiable, Sendable {
+    public let id = UUID()
     /// In a few words.
     public var did: String
     var before, after: Sounds
     /// The step that gave the sound to the tracks that play it, if there are any.
-    public var step: Step.ID?
+    var step: Step.ID?
     /// The steps that were in the song then.
     var steps: [Step.ID]
+    /// What it was done for.
+    var request: UUID?
     var isOn = true
 }
 
 extension Desk {
+    public var request: UUID? { nil }
+
     var heardSteps: [Step.ID] { session.steps.filter(\.isOn).map(\.id) }
 
-    /// The last thing that happened if that was about a sound, and not about the song. Or what was taken back of that, if it should be on again.
-    public func loneSoundChange(isOn: Bool = true) -> SoundChange? {
-        guard let change = soundChange, change.step == nil, change.isOn == isOn, change.steps == heardSteps, sounds.isLike(isOn ? change.after : change.before) else { return nil }
+    /// Notes what was done with the sounds since they were like `before`. All that is done for one request, one after another, is a single
+    /// change. What was taken back until now can't be done again after that.
+    @discardableResult
+    func remember(_ did: String, since before: Sounds, for step: Step.ID? = nil) -> SoundChange.ID {
+        soundChanges.removeAll { !$0.isOn }
+        var new = SoundChange(did: did, before: before, after: sounds, step: step, steps: heardSteps, request: request)
+        if let last = soundChanges.last, last.step == nil, step == nil, last.steps == new.steps, last.request == new.request, last.request != nil, last.after.isLike(before) {
+            new = SoundChange(did: "\(last.did), and \(did)", before: last.before, after: new.after, steps: new.steps, request: new.request)
+            soundChanges.removeLast()
+        }
+        soundChanges = soundChanges.suffix(49) + [new]
+        return new.id
+    }
+
+    /// The last thing that happened, if that was about a sound and not about the song. Or what was taken back last, if it should be on again.
+    /// Whoever undoes everything in its order wants the song to be just as it was then. For others it is enough that no step came later.
+    public func soundChange(isOn: Bool = true, inOrder: Bool = true) -> SoundChange? {
+        let steps = heardSteps
+        guard let change = isOn ? soundChanges.last(where: \.isOn) : soundChanges.first(where: { !$0.isOn }),
+              change.steps == steps || !inOrder && (steps.last ?? 0) <= (change.steps.last ?? 0),
+              change.step.map({ steps.contains($0) != isOn }) ?? true,
+              sounds.isLike(isOn ? change.after : change.before) else { return nil }
         return change
     }
 
     /// Takes back what was done with the sounds, or does it again. Whatever happened to them since then stays.
     @discardableResult
-    public func setSoundChange(isOn: Bool) -> Bool {
-        guard var change = soundChange, change.isOn != isOn, sounds.isLike(isOn ? change.before : change.after) else { return false }
-        change.isOn = isOn
-        (sounds, soundChange) = (isOn ? change.after : change.before, change)
+    public func setSoundChange(_ id: SoundChange.ID, isOn: Bool) -> Bool {
+        guard let index = soundChanges.firstIndex(where: { $0.id == id }), soundChanges[index].isOn != isOn else { return false }
+        let change = soundChanges[index]
+        guard sounds.isLike(isOn ? change.before : change.after) else { return false }
+        soundChanges[index].isOn = isOn
+        sounds = isOn ? change.after : change.before
         return true
+    }
+
+    /// The same for the sounds that were changed for some steps.
+    @discardableResult
+    public func setSoundChanges(for steps: some Collection<Step.ID>, isOn: Bool) -> Bool {
+        let changes = soundChanges.filter { $0.step.map(steps.contains) ?? false }.map(\.id)
+        return (isOn ? changes : changes.reversed()).map { setSoundChange($0, isOn: isOn) }.contains(true)
     }
 
     /// Everything that plays a file is heard again, now that the file is no longer missing.

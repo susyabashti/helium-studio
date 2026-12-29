@@ -53,6 +53,9 @@ public struct Sounds: Hashable, Sendable {
     /// The version that a sound was made from, if it is still there.
     public func parent(of sound: OwnSound) -> OwnSound? { sound.parent.flatMap { self[$0] } }
 
+    /// A sound and all that it was made from, one after another.
+    public func origins(of sound: OwnSound) -> [OwnSound.ID] { sequence(first: sound) { parent(of: $0) }.prefix(Self.mostEarlier).map(\.id) }
+
     /// New ones to choose from, in place of the last ones. Each gets a name that no other has. Answers with what they are called.
     @discardableResult
     public mutating func offer(_ sounds: [OwnSound]) -> [OwnSound] {

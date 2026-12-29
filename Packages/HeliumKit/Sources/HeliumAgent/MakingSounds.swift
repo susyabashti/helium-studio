@@ -29,12 +29,12 @@ extension Tools {
         let target = try arguments.text("track").map { try find($0, in: desk.session.song) }
         if let target, let track = desk.session.song.tracks[target] { try check(made[0], for: track) }
 
-        let before = desk.sounds, sounds = desk.sounds.offer(made), after = desk.sounds
-        desk.soundChange = SoundChange(did: "Made \(join(sounds.map { "“\($0.name)”" }))", before: before, after: after, steps: desk.heardSteps)
+        let before = desk.sounds, sounds = desk.sounds.offer(made)
+        let change = desk.remember("Made \(join(sounds.map { "“\($0.name)”" }))", since: before)
         var answer = try await listen(to: sounds, desk), text: [String]
         if let target, let track = desk.session.song.tracks[target] {
             let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) plays \(sounds[0].name)", [.sound(target, sounds[0])])
-            desk.soundChange?.step = step.id
+            for index in desk.soundChanges.indices where desk.soundChanges[index].id == change { desk.soundChanges[index].step = step.id }
             text = ["Step \(step.id): \(track.name) plays “\(sounds[0].name)” now. \(desk.whenHeard())"]
         } else if try arguments.flag("play") != false {
             desk.audition(sounds)
@@ -302,7 +302,7 @@ extension Tools {
             desk.sounds.remove(now.id)
             did.append("is gone from their sounds\(lanes.isEmpty ? "" : ", and the song keeps its copy")")
         }
-        if !did.isEmpty, desk.sounds != before { desk.soundChange = SoundChange(did: "“\(now.name)” \(join(did))", before: before, after: desk.sounds, step: step?.id, steps: desk.heardSteps) }
+        if !did.isEmpty, desk.sounds != before { desk.remember("“\(now.name)” \(join(did))", since: before, for: step?.id) }
         let isPlayed = try arguments.flag("play") ?? (!dials.isEmpty && lanes.isEmpty)
         guard !did.isEmpty || isPlayed else { throw Refusal("Say what to change: dials, name, about, keep, remove or play.") }
         if isPlayed { desk.audition([now]) }

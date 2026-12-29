@@ -199,16 +199,16 @@ final class Lab {
     private var nextTidying: Tidying? { untidied.last.flatMap { isAsNow($0.before) ? $0 : nil } }
     private func isAsNow(_ sounds: Sounds) -> Bool { sounds.isLike(bench.sounds) }
 
-    var canUndo: Bool { lastTidying != nil || studio.loneSoundChange() != nil || before != nil }
-    var canRedo: Bool { nextTidying != nil || studio.loneSoundChange(isOn: false) != nil || !undone.isEmpty }
+    var canUndo: Bool { lastTidying != nil || studio.soundChange() != nil || before != nil }
+    var canRedo: Bool { nextTidying != nil || studio.soundChange(isOn: false) != nil || !undone.isEmpty }
 
     /// The same for what an agent has done. The one that is large stays that, as what it was made from or what was made of it.
     private func setSoundChange(isOn: Bool) -> Bool {
-        guard studio.loneSoundChange(isOn: !isOn) != nil else { return false }
-        let old = sound
-        studio.setSoundChange(isOn: isOn)
+        guard let change = studio.soundChange(isOn: !isOn) else { return false }
+        let old = sound.map(bench.sounds.origins) ?? []
+        studio.setSoundChange(change.id, isOn: isOn)
         ideas.formUnion(bench.sounds.ideas.map(\.id))
-        if let new = bench.sounds.all.first(where: { $0.id == old?.parent || $0.parent != nil && $0.parent == old?.id }) { look(at: new.id) }
+        if let new = bench.sounds.all.first(where: { isOn ? old.first.map(bench.sounds.origins(of: $0).contains) ?? false : old.contains($0.id) }) { look(at: new.id) }
         catchUp()
         return true
     }

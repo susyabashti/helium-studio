@@ -492,7 +492,7 @@ final class Studio: Desk {
     /// Never mind: takes back what was done for a request that isn't finished.
     func drop(_ request: Request) {
         request.isDropped = true
-        if past.last?.request === request { undo() }
+        if past.last?.request === request { undoStep() }
     }
 
     /// The section that changes can be heard in, if they are about one. If they are about several, the one that plays will do.
@@ -709,8 +709,8 @@ final class Studio: Desk {
     /// Numbers of steps are never used twice, because an agent may still remember what had them.
     private var highestStep = 0
 
-    var undoable: String? { loneSoundChange()?.did.short ?? past.last?.name }
-    var redoable: String? { loneSoundChange(isOn: false)?.did.short ?? future.last?.name }
+    var undoable: String? { soundChange()?.did.short ?? past.last?.name }
+    var redoable: String? { soundChange(isOn: false)?.did.short ?? future.last?.name }
 
     /// Whoever changes something in the past starts another version, so that the one they have looked back in stays as it is.
     private func remember(_ did: String, isVisit: Bool = false) {
@@ -728,40 +728,48 @@ final class Studio: Desk {
 
     func undo() {
         guard back == nil else { return lookBack(at: nil) }
-        if let change = loneSoundChange() {
-            setSoundChange(isOn: false)
+        if let change = soundChange() {
+            setSoundChange(change.id, isOn: false)
             return tell("Without \(change.did.short.quoted)")
         }
+        undoStep()
+    }
+
+    private func undoStep() {
         guard var last = past.popLast() else { return }
         let session = last.session, name = last.name
         last.session = self.session
         future.append(last)
         // Taking something out can be undone as well, and then it is there again.
         let isBack = name.hasPrefix("Without “") && name.hasSuffix("”")
-        go(to: session, last.isVisit ? versionName(in: session) : isBack ? "With\(name.dropFirst(7)) again" : "Without \(name.quoted)")
+        go(to: session, last.isVisit ? versionName(in: session) : isBack ? "With\(name.dropFirst(7)) again" : "Without \(name.quoted)", isVisit: last.isVisit)
     }
 
     func redo() {
-        if let change = loneSoundChange(isOn: false) {
-            setSoundChange(isOn: true)
+        if let change = soundChange(isOn: false) {
+            setSoundChange(change.id, isOn: true)
             return tell(change.did)
         }
         guard var next = future.popLast() else { return }
         let session = next.session
         next.session = self.session
         past.append(next)
-        go(to: session, next.name)
+        go(to: session, next.name, isVisit: next.isVisit)
     }
 
     /// Everything as it was in another session, at once.
-    private func go(to other: Session, _ text: String) {
-        let title = session.title, versions = session.versions
+    private func go(to other: Session, _ text: String, isVisit: Bool) {
+        let title = session.title, versions = session.versions, old = Set(session.steps.filter(\.isOn).map(\.id))
         back = nil
         session = other
         session.title = title
         for version in versions { session.renameVersion(version.id, to: version.name) }
-        // A sound that was changed for a step goes with it.
-        if let step = soundChange?.step { setSoundChange(isOn: session.steps.contains { $0.id == step && $0.isOn }) }
+        if !isVisit {
+            // Sounds that were changed for a step go with it.
+            let new = Set(session.steps.filter(\.isOn).map(\.id))
+            setSoundChanges(for: old.subtracting(new), isOn: false)
+            setSoundChanges(for: new.subtracting(old), isOn: true)
+        }
         gather()
         save()
         hear(text)
@@ -1137,7 +1145,7 @@ final class Studio: Desk {
         sound.rack.empty()
         gather()
         keep(file)
-        (past, future, byHand, held, highestStep, captions, leftBehind, soundChange) = ([], [], nil, nil, 0, [], nil, nil)
+        (past, future, byHand, held, highestStep, captions, leftBehind, soundChanges) = ([], [], nil, nil, 0, [], nil, [])
         songs = songbook.songs
         course = Course(form, isLooping: form.isLoop)
         stage.take += 1
@@ -1203,7 +1211,8 @@ final class Studio: Desk {
         set { bench.sounds = newValue }
     }
 
-    var soundChange: SoundChange?
+    var soundChanges: [SoundChange] = []
+    var request: UUID? { Request.current?.id }
 
     func audition(_ sounds: [OwnSound]) { bench.audition(sounds) }
 

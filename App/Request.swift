@@ -1,8 +1,10 @@
+import Foundation
 import HeliumSong
 
 /// What somebody asked for, while it is being done. However many steps that takes, it is one change to the song: it is heard
 /// at once, and taken back at once.
 final class Request {
+    let id = UUID()
     /// Their own words, if they said them to Helium.
     var said: String?
     /// How long its changes wait for more of them. Nil for what is done with a single one.
