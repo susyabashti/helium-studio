@@ -52,7 +52,8 @@ struct LayingOutTests {
         let notes = succeed("session_get", #"{"detail":"notes"}"#)
         #expect(notes.contains("  notes, again every 4 beats: [{\"beats\":[0,2],\"pitches\":[\"kick\"],\"velocity\":0.8},\n{\"beats\":[1,3],\"pitches\":[\"kick\",\"snare\"],\"velocity\":0.8}]"), "\(notes)")
         _ = succeed("blocks_set", #"{"track":"Drums","action":"remove","from":14,"to":32}"#)
-        #expect(track("Drums")?.notes.count == (64 - 18) + (32 - 9))
+        let (hits, taken) = (64 + 32, 18 + 9)
+        #expect(track("Drums")?.notes.count == hits - taken)
         let left = succeed("session_get", #"{"detail":"notes"}"#)
         #expect(left.contains("plays beats 0 to 14 and 32 to 64") && left.contains("  notes in beats 0 to 14 and 32 to 64, again every 4 beats: ["), "\(left)")
     }
