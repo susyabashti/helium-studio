@@ -329,17 +329,22 @@ extension Tools {
         - Plucked: string, 12 ms of noise, and peaks for the wood. Metal and bells: body with partials that don't fit, such as 0.5, 1, 1.19, \
         1.5, 2, 2.66. Blown: few harmonics, and band noise that follows the note. A riser: noise and saws whose cutoff and pitch climb for \
         4 s, kind hit, begun early enough to end on the beat.
-        - For more truth, layer an instrument that people recorded, such as trumpet with players 5, under or over what you made.
+        - For more truth, layer an instrument that people recorded, such as trumpet with players 5, under or over what you made. Layers \
+        only become one sound if they move together, with the same shape, cutoff and pitch at the start, and if their colours overlap. A \
+        bright one over a dark one with nothing in between is heard as two.
         - A source can also be a sound file: {"file":"https://…/oud-D3.wav","credit":"who, license"}, a path on this Mac, or \
         {"file":"recording","from":12.1,"to":12.9} for a piece of what they dropped. Helium finds its note. Add "loop":true if it should \
         go on for as long as it is held, and give a list of files for more keys. From the web, take only what everybody may use.
+        - Or an instrument plug-in on this Mac: {"plugin":"Name","preset":"Name"}. plugins_find lists both. DLSMusicDevice has none, but \
+        "program" 0 to 127, the usual instruments of MIDI.
         - In time with the song, a wobble's rate is bpm / 60 for each beat.
 
         An epic brass section:
         {"layers":[{"source":"saw","players":7,"detune":16,"loose":0.8,"width":0.9,"filter":"steep","cutoff":[[0,300],[0.15,1100],[0.9,1900]],\
         "shape":[[0,0],[0.09,0.8],[0.7,1]],"pitch":[[0,-0.35],[0.09,0]],"vibrato":0.07,"vibrato_delay":0.8,"peaks":[[420,4,1],[1250,3,0.8]],"drive":0.15},\
         {"source":"saw","octave":-1,"players":5,"width":0.8,"cutoff":[[0,250],[0.12,1000]],"shape":[[0,0],[0.08,1]],"drive":0.3,"level":-8},\
-        {"source":"trumpet","players":5,"detune":13,"loose":0.8,"width":0.8,"level":-3}],"finish":{"space":0.45,"space_time":3.2,"squeeze":0.2}}
+        {"source":"trumpet","players":5,"detune":13,"loose":0.8,"width":0.9,"cutoff":[[0,900],[0.15,3800],[0.9,6000]],"shape":[[0,0],[0.09,0.8],[0.7,1]],\
+        "peaks":[[350,5,1.2]],"level":-3}],"finish":{"space":0.45,"space_time":3.2,"squeeze":0.2}}
         """
 
     /// The shape of what `sound_make` takes, with everything that a recipe can have.
@@ -350,7 +355,7 @@ extension Tools {
         let knobs = Design.Knob.allCases.map { property($0.rawValue, $0.moves, $0.about) }, finish = Design.Finish.allCases.map { property($0.rawValue, $0.moves, $0.about) }
         let sources = Design.Source.all.map(\.name).joined(separator: ", "), filters = Design.Filter.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
         let layer = [
-            #""source":{"description":"What vibrates: \#(sources). string is plucked, body is anything hard that rings, and the names from piano on are instruments that people recorded. Or a sound file: {file, from, to, note, loop, credit}, or a list of them for different keys."}"#,
+            #""source":{"description":"What vibrates: \#(sources). string is plucked, body is anything hard that rings, and the names from piano on are instruments that people recorded. Or a sound file: {file, from, to, note, loop, credit}, or a list of them for different keys. Or an instrument plug-in: {plugin, preset, program, parameters}."}"#,
             #""harmonics":{"type":"array","items":{"type":"number"},"description":"Instead of the source's own wave: how strong each harmonic is, from the note up, such as [1,0.5,0.3]."}"#,
             #""partials":{"type":"array","description":"For body: [multiple of the note, strength 0 to 1, seconds it rings] for each."}"#,
             #""filter":{"type":"string","enum":[\#(filters)],"description":"low lets the lows through and is the default with a cutoff, steep does it more strictly, high lets the highs through, band only what is around the cutoff."}"#,

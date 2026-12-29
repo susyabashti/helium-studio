@@ -55,9 +55,24 @@ extension Tools {
         return .object(values)
     }
 
+    /// An instrument by somebody else, as the recordings of its notes that Helium makes.
+    @MainActor
+    private static func play(_ name: String, _ wanted: [String: JSON], _ found: inout Found, isHit: Bool, _ desk: any Desk) async throws -> JSON {
+        let models = desk.instruments
+        guard let model = match(name, models.map(\.name)) ?? match(name, models.map { $0.maker + $0.name }) else { throw Refusal("There is no instrument called \(name) on this Mac, or more than one. Look for its exact name with plugins_find.") }
+        var parameters: [String: Double] = [:]
+        if case .object(let values) = wanted["parameters"] { for (name, value) in values { parameters[name] = value.number } }
+        let key = isHit ? wanted["note"].flatMap { $0.number.map { Int($0) } ?? $0.text.flatMap(Pitch.parse) } ?? 60 : nil
+        let (file, parts) = try await desk.record(models[model], preset: wanted["preset"]?.text, program: wanted["program"]?.number.map { Int($0) }, parameters: parameters, key: key)
+        if !found.files.contains(where: { $0.id == file.id }) { found.files.append(file) }
+        found.lines.append("Helium has played \(file.name) and kept \(parts.count == 1 ? "a recording of it" : "recordings of \(parts.count) of its notes"). The plug-in isn't needed any more.")
+        return try JSONDecoder().decode(JSON.self, from: JSONEncoder().encode(parts))
+    }
+
     /// One part of one file.
     @MainActor
     private static func get(_ wanted: [String: JSON], _ found: inout Found, isHit: Bool, _ desk: any Desk) async throws -> JSON {
+        if let name = wanted["plugin"]?.text { return try await play(name, wanted, &found, isHit: isHit, desk) }
         guard let text = wanted["file"]?.text else { throw Refusal("A source that is a sound file needs file: a link, a path on this Mac, or recording for the one that they dropped.") }
         var wanted = wanted
         let sounds = desk.sounds, known = ((sounds.all + sounds.earlier).flatMap(\.files) + desk.session.audio).first { $0.fileName == text }                                 // in a recipe from sounds_get

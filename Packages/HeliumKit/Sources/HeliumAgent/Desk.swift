@@ -42,6 +42,12 @@ public protocol Desk: AnyObject, Sendable {
     func audition(_ sounds: [OwnSound])
     /// The effects by others that are installed on this Mac.
     var plugIns: [PlugIn.Model] { get }
+    /// The instruments by others that are installed on this Mac.
+    var instruments: [PlugIn.Model] { get }
+    /// What one of them can be told to sound like.
+    func presets(of instrument: PlugIn.Model) async throws -> [String]
+    /// Plays one of them, a note at a time, and keeps what it sounds like. With a `key`, only that one is played.
+    func record(_ instrument: PlugIn.Model, preset: String?, program: Int?, parameters: [String: Double], key: Int?) async throws -> (file: Audio, parts: [Snippet])
     /// Loads a plug-in, turns some of its knobs, and answers with what it is like then: all that is set in it, and its knobs.
     func turn(_ knobs: (PlugIn.Knob) -> Double?, of plugIn: PlugIn) async throws -> (settings: Data?, knobs: [PlugIn.Knob])
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.

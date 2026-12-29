@@ -345,7 +345,7 @@ public enum Tools {
         ),
         Tool(
             name: "plugins_find", title: "Look for plug-ins",
-            about: "Lists the Audio Unit effects that are installed on this Mac. Use it when the person asks for one, or for something the effects of Helium can't do.",
+            about: "Lists the Audio Unit plug-ins that are installed on this Mac: effects for tracks, and instruments that sound_make can use. Use it when the person asks for one, or for something Helium can't do. If only one instrument matches, you also get its presets.",
             schema: object([("search", #"{"type":"string","description":"Words from the name or the maker, such as reverb."}"#)]),
             isReadOnly: true
         ),
@@ -365,7 +365,7 @@ public enum Tools {
     ]
 
     /// These wait for the person or for something to load, and other calls can come in meanwhile.
-    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export", "sound_make", "sounds_get", "sound_set", "pack_add"].contains(tool) }
+    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugins_find", "plugin_set", "audio_add", "audio_set", "session_export", "sound_make", "sounds_get", "sound_set", "pack_add"].contains(tool) }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }

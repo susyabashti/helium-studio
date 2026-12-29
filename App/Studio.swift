@@ -1079,6 +1079,14 @@ final class Studio: Desk {
 
     var plugIns: [PlugIn.Model] { sound.rack.installed }
 
+    var instruments: [PlugIn.Model] { sound.rack.instruments }
+
+    func presets(of instrument: PlugIn.Model) async throws -> [String] { try await PlugInPlayer.presets(of: instrument) }
+
+    func record(_ instrument: PlugIn.Model, preset: String?, program: Int?, parameters: [String: Double], key: Int?) async throws -> (file: Audio, parts: [Snippet]) {
+        try await PlugInPlayer.play(instrument, preset: preset, program: program, parameters: parameters, key: key, shelf: shelf)
+    }
+
     /// The plug-in itself, once it has loaded.
     func open(_ plugIn: PlugIn) async throws -> Rack.Unit { try await sound.rack.open(plugIn) }
 

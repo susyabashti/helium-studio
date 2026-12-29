@@ -152,6 +152,20 @@ struct MakingSoundsTests {
         await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav","loop":[1.5,0.5]}}]}}]}"#, "[start, end]")
     }
 
+    @Test func aPlugInBecomesASound() async throws {
+        let kind = PlugIn.Kind(type: 1, code: 2, maker: 3)
+        desk.instruments = [PlugIn.Model(kind: kind, name: "Surge XT", maker: "Surge Synth Team"), PlugIn.Model(kind: kind, name: "DLSMusicDevice", maker: "Apple")]
+        #expect(await succeed("plugins_find").contains("2 of the 2 instruments on this Mac"))
+        #expect(await succeed("plugins_find", #"{"search":"surge"}"#).contains("Presets of Surge XT: Warm Pad, Glass Bell"))
+        let made = await succeed("sound_make", #"{"sounds":[{"name":"Fog","recipe":{"layers":[{"source":{"plugin":"surge","preset":"Warm Pad","parameters":{"Cutoff":0.4}},"players":3},{"source":"noise","level":-30}]}}]}"#)
+        #expect(made.contains("recordings of 3 of its notes") && desk.recorded == ["Surge XT Warm Pad -1 Cutoff=0.4 -1"], "\(made)")
+        let fog = try #require(desk.sounds.ideas.first), parts = fog.hits[0].design.snippets
+        #expect(parts.map(\.note) == [40, 60, 80] && parts.allSatisfy { $0.loop == .somewhere } && fog.files.map(\.name) == ["Surge XT Warm Pad"] && fog.hits[0].design.layers[0].value(.players) == 3)
+        _ = await succeed("sound_make", #"{"sounds":[{"name":"Zap","kind":"hit","recipe":{"layers":[{"source":{"plugin":"DLSMusicDevice","program":127,"note":"C5"}}]}}]}"#)
+        #expect(desk.recorded.last == "DLSMusicDevice - 127  72")
+        await refuse("sound_make", #"{"sounds":[{"name":"Fog","recipe":{"layers":[{"source":{"plugin":"Massive"}}]}}]}"#, "no instrument called Massive")
+    }
+
     @Test func aLargePackIsSearched() async throws {
         let blip = Design([.init(.wave(.sine), [.shape: [(0, 1), (0.1, 0)]])])
         desk.samples = [OwnSound(name: "Night kit", kind: .kit, [.init(name: "Kick 1", drum: .kick, blip), .init(name: "Clap 1", drum: .clap, blip)])]
