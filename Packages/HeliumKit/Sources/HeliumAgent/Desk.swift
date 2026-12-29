@@ -30,6 +30,8 @@ public protocol Desk: AnyObject, Sendable {
     func listen(to song: Song) async -> Impression?
     /// The sounds that they have made with an agent, for any song.
     var sounds: Sounds { get set }
+    /// The last thing that an agent has done with them.
+    var soundChange: SoundChange? { get set }
     /// What one of those is like on its own. Nobody hears it meanwhile. Nil if there is no telling.
     func taste(_ sound: OwnSound) async -> Taste?
     /// The same for a recording, to compare them.
@@ -105,7 +107,36 @@ public protocol Desk: AnyObject, Sendable {
     func setWall(brightness: Double?, motion: Double?)
 }
 
+/// What an agent has done with the sounds, so that it can be taken back like a step of the song.
+public struct SoundChange: Sendable {
+    /// In a few words.
+    public var did: String
+    var before, after: Sounds
+    /// The step that gave the sound to the tracks that play it, if there are any.
+    public var step: Step.ID?
+    /// The steps that were in the song then.
+    var steps: [Step.ID]
+    var isOn = true
+}
+
 extension Desk {
+    var heardSteps: [Step.ID] { session.steps.filter(\.isOn).map(\.id) }
+
+    /// The last thing that happened if that was about a sound, and not about the song. Or what was taken back of that, if it should be on again.
+    public func loneSoundChange(isOn: Bool = true) -> SoundChange? {
+        guard let change = soundChange, change.step == nil, change.isOn == isOn, change.steps == heardSteps, sounds.isLike(isOn ? change.after : change.before) else { return nil }
+        return change
+    }
+
+    /// Takes back what was done with the sounds, or does it again. Whatever happened to them since then stays.
+    @discardableResult
+    public func setSoundChange(isOn: Bool) -> Bool {
+        guard var change = soundChange, change.isOn != isOn, sounds.isLike(isOn ? change.before : change.after) else { return false }
+        change.isOn = isOn
+        (sounds, soundChange) = (isOn ? change.after : change.before, change)
+        return true
+    }
+
     /// Everything that plays a file is heard again, now that the file is no longer missing.
     public func bringBack(_ file: Audio) async {
         let form = form, clips = Set(form.sections.flatMap { $0.loop.tracks.values.compactMap(\.clip) }.filter { $0.audio == file.id })

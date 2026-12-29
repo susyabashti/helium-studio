@@ -78,7 +78,7 @@ One sound is large. Everything that is done to it is heard at once.
 - **Keep it** puts the sound into your own pack at the right. There can be several packs.
 - **Use in the song** gives the sound a track of its own, or puts it in place of the sound that a track has now. The song keeps its own copy, so turning a dial later doesn't change a finished song.
 - Whoever asks for a sound on another screen stays there. The versions stand above the pill with a number, a small picture and their name, so nobody has to remember them while the song goes on. A click plays one again, **Use It** puts the one that was heard last into the song, and "use the second one" works, too. They go once one of them is in the song. If undo takes it out again, they are back.
-- Undo covers this screen, too: a dial, a sound that was kept, moved or removed, and a pack that is gone.
+- Undo covers this screen, too: a dial, a sound that was kept, moved or removed, and a pack that is gone. What an agent has made or changed as well, on every screen and by voice: the last thing goes first, whether it was a sound or a step of the song.
 
 ### The reasons
 

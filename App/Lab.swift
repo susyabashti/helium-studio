@@ -197,10 +197,21 @@ final class Lab {
     /// The last thing that happened to the packs. If something else has changed them since, there is no way back past that.
     private var lastTidying: Tidying? { tidied.last.flatMap { isAsNow($0.after) ? $0 : nil } }
     private var nextTidying: Tidying? { untidied.last.flatMap { isAsNow($0.before) ? $0 : nil } }
-    private func isAsNow(_ sounds: Sounds) -> Bool { sounds.packs == bench.sounds.packs && sounds.ideas == bench.sounds.ideas }
+    private func isAsNow(_ sounds: Sounds) -> Bool { sounds.isLike(bench.sounds) }
 
-    var canUndo: Bool { lastTidying != nil || before != nil }
-    var canRedo: Bool { nextTidying != nil || !undone.isEmpty }
+    var canUndo: Bool { lastTidying != nil || studio.loneSoundChange() != nil || before != nil }
+    var canRedo: Bool { nextTidying != nil || studio.loneSoundChange(isOn: false) != nil || !undone.isEmpty }
+
+    /// The same for what an agent has done. The one that is large stays that, as what it was made from or what was made of it.
+    private func setSoundChange(isOn: Bool) -> Bool {
+        guard studio.loneSoundChange(isOn: !isOn) != nil else { return false }
+        let old = sound
+        studio.setSoundChange(isOn: isOn)
+        ideas.formUnion(bench.sounds.ideas.map(\.id))
+        if let new = bench.sounds.all.first(where: { $0.id == old?.parent || $0.parent != nil && $0.parent == old?.id }) { look(at: new.id) }
+        catchUp()
+        return true
+    }
 
     func undo() {
         if let last = lastTidying {
@@ -211,7 +222,7 @@ final class Lab {
             if last.chosen != chosen { look(at: last.chosen) }
             return catchUp()
         }
-        guard let sound, let before else { return }
+        guard !setSoundChange(isOn: false), let sound, let before else { return }
         put(before, in: sound.id)
         undone.append(sound)
         hear()
@@ -223,7 +234,7 @@ final class Lab {
             bench.sounds = next.after
             return catchUp()
         }
-        guard let sound, let next = undone.popLast() else { return }
+        guard !setSoundChange(isOn: true), let sound, let next = undone.popLast() else { return }
         put(next, in: sound.id)
         hear()
     }

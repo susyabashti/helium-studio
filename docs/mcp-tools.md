@@ -42,7 +42,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
 | `sound_make` | `sounds`: one to three with a `name` and a `recipe`, or the `hits` of a kit, optional `track`, `play` | Makes new sounds from nothing and plays them to you. With a `track`, the first one is put into the song right away. See [Sounds from nothing](#sounds-from-nothing) |
-| `sounds_get` | optional `search`, `sound`, `play` | Lists the sounds that you have made or brought. With `sound`, the agent gets its recipe and hears it |
+| `sounds_get` | optional `search`, `sound`, `play` | Lists the sounds that you have made or brought, and the names of those that nobody has kept, which can still be used. With `sound`, the agent gets its recipe and hears it |
 | `sound_set` | `sound`, optional `dials`, `name`, `about`, `keep`, `remove`, `play` | Turns the dials of a sound, renames it, keeps it in a pack or throws it away |
 | `pack_add` | `file`: a folder, a SoundFont, a zip, 7z or tar file, or an https link to one, optional `name`, `credit` | Takes in a whole pack of samples. See [Sample packs](#sample-packs) |
 | `chords_set` | `chords`: a list of `name` and `beats`, optional `track`, `section` | Sets the chords and plays them |
@@ -62,7 +62,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `playback_set` | optional `action`: `play`, `pause`, `start_over` or `replay`, `mode`: `loop` or `song`, `section`, `place` | Plays or pauses the song, goes to a section, and says whether it stays there or plays on. `replay` plays the session again from its first step |
 | `session_export` | optional `format`: `wav` or `m4a` | Writes the finished song to a file in `Music/Helium Studio` |
 | `stage_set` | optional `view`: `stage`, `studio`, `projector`, `song` or `sounds`, `track`, `look`, `project`, `brightness`, `motion` | Shows the ring, the timeline or the wall, and opens a track in the timeline. `look` draws the song another way: `ring`, `orb`, `aurora`, `bloom`, `cell`, `pixel` or `dream`, or the `next` or `previous` one. `project` puts it on a second screen or takes it off. It changes nothing in the song |
-| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request |
+| `undo` | optional `step`, optional `on` | Switches a step off, or back on. Without a step it takes all of those that were made for the last request. If the last thing was a sound that was made or changed, it takes back that, and the song stays as it is |
 | `vocals_record` | optional `track`, `section` | Counts you in, records you for one time round the loop, and adds your voice to the song. With the name of a recorded voice it replaces that one |
 | `vocals_set` | optional `track`, `voice`, `shift`, `delay_ms`, `clean`, `section` | Turns a recorded voice into another one: `natural`, `tuned`, `helium`, `deep`, `high`, `choir`, `harmony`, `robot` or `whisper`. Moves it up, down, earlier or later |
 | `plugins_find` | optional `search` | Lists the Audio Unit effects and instruments on this Mac. If only one instrument matches, it also lists its presets |

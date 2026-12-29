@@ -612,6 +612,10 @@ extension Tools {
     private static func undo(_ arguments: Arguments, _ desk: any Desk) throws -> String {
         let steps = desk.session.steps, isOn = try arguments.flag("on") ?? false
         let wanted = try arguments.number("step", in: 1...1e6).map { Int($0) }
+        if wanted == nil, let change = desk.loneSoundChange(isOn: !isOn) {
+            desk.setSoundChange(isOn: isOn)
+            return "\(isOn ? "Did it again" : "Took it back"): \(change.did). That was about a sound, so nothing in the song has changed.\(isOn || steps.isEmpty ? "" : " If they mean the song, call undo once more.")"
+        }
         guard let step = wanted.map({ id in steps.first { $0.id == id } }) ?? (isOn ? steps.last { !$0.isOn } : steps.last { $0.isOn }) else {
             guard let last = steps.last else { throw Refusal("There is nothing to undo.") }
             if let wanted { throw Refusal("There is no step \(wanted). The steps go from 1 to \(last.id).") }
@@ -622,7 +626,9 @@ extension Tools {
         let all = wanted == nil ? desk.session.together(with: step) : [step]
         desk.setSteps(all.map(\.id), isOn: isOn)
         let what = all.count == 1 ? "Step \(step.id), \(step.did.quoted), is" : "Steps \(join(all.map { "\($0.id)" })), all that was done for \(step.said?.quoted ?? "one request"), are"
-        return "\(what) \(isOn ? "back" : "off"). \(desk.whenHeard())"
+        // A sound that was changed for it goes back with it.
+        let sound = desk.soundChange.flatMap { change in all.contains { $0.id == change.step } && desk.setSoundChange(isOn: isOn) ? " The sound itself is \(isOn ? "changed again" : "as it was"), too." : nil }
+        return "\(what) \(isOn ? "back" : "off").\(sound ?? "") \(desk.whenHeard())"
     }
 
     // MARK: - Saying it

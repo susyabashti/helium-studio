@@ -297,7 +297,7 @@ public enum Tools {
         ),
         Tool(
             name: "undo", title: "Undo a step",
-            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
+            about: "Leaves steps out of the song, or puts them back. The steps after them stay. Without a step it undoes everything that was done for the last request, however many steps that took, so call it once. If the last thing was a sound that you made or changed, it takes back that. To take back a single step of your own, name it. When someone says \"undo the piano\", they usually mean the step that added it.",
             schema: object([
                 ("step", #"{"type":"integer","description":"The number of the step, from session_get or from the answer that made it."}"#),
                 ("on", #"{"type":"boolean","description":"true puts the step back. false is the default."}"#),

@@ -29,10 +29,12 @@ extension Tools {
         let target = try arguments.text("track").map { try find($0, in: desk.session.song) }
         if let target, let track = desk.session.song.tracks[target] { try check(made[0], for: track) }
 
-        let sounds = desk.sounds.offer(made)
+        let before = desk.sounds, sounds = desk.sounds.offer(made), after = desk.sounds
+        desk.soundChange = SoundChange(did: "Made \(join(sounds.map { "“\($0.name)”" }))", before: before, after: after, steps: desk.heardSteps)
         var answer = try await listen(to: sounds, desk), text: [String]
         if let target, let track = desk.session.song.tracks[target] {
             let step = desk.add(did: try arguments.text("caption") ?? "\(track.name) plays \(sounds[0].name)", [.sound(target, sounds[0])])
+            desk.soundChange?.step = step.id
             text = ["Step \(step.id): \(track.name) plays “\(sounds[0].name)” now. \(desk.whenHeard())"]
         } else if try arguments.flag("play") != false {
             desk.audition(sounds)
@@ -216,6 +218,8 @@ extension Tools {
             lines += ["Pack “\(pack.name)”\(pack.sounds.isEmpty ? ", which is empty" : ""):"] + pack.sounds.map { "- " + line($0, tracks($0), desk) }
         }
         let others = Lane.allCases.compactMap { lane in song.tracks[lane]?.sound.flatMap { sound in sounds.all.contains { $0.id == sound.id } ? nil : (lane, sound) } }
+        let passed = sounds.passed
+        if !passed.isEmpty { lines.append("Made before and not kept, but still there under their names: \(join(passed.prefix(12).map { "“\($0.name)”" })).") }
         if !others.isEmpty { lines += ["Only in this song:"] + others.map { "- " + line($0.1, [$0.0], desk) } }
         return ToolAnswer(lines.isEmpty ? "Nobody has made a sound yet. Make one with sound_make." : lines.joined(separator: "\n"))
     }
@@ -253,7 +257,7 @@ extension Tools {
 
     @MainActor
     static func soundSet(_ arguments: Arguments, _ desk: any Desk) async throws -> ToolAnswer {
-        let name = try arguments.require("sound", arguments.text("sound")), (old, lanes) = try sound(called: name, desk)
+        let name = try arguments.require("sound", arguments.text("sound")), (old, lanes) = try sound(called: name, desk), before = desk.sounds
         var did: [String] = [], now = old
         let dials = try arguments.settings("dials")
         if !dials.isEmpty {
@@ -279,7 +283,8 @@ extension Tools {
             now.about = about
             did.append("has a new line about it")
         }
-        if !desk.sounds.all.contains(where: { $0.id == old.id }), now != old || arguments.has("keep") { desk.sounds.offer([old]) }              // it came along with the song
+        // It came along with the song, or others have taken its place.
+        if !desk.sounds.all.contains(where: { $0.id == old.id }), now != old || arguments.has("keep") && desk.sounds[old.id] == nil { desk.sounds.offer([old]) }
         if now != old { desk.sounds.replace(old.id, with: now) }
         now = desk.sounds[now.id] ?? now
 
@@ -297,6 +302,7 @@ extension Tools {
             desk.sounds.remove(now.id)
             did.append("is gone from their sounds\(lanes.isEmpty ? "" : ", and the song keeps its copy")")
         }
+        if !did.isEmpty, desk.sounds != before { desk.soundChange = SoundChange(did: "“\(now.name)” \(join(did))", before: before, after: desk.sounds, step: step?.id, steps: desk.heardSteps) }
         let isPlayed = try arguments.flag("play") ?? (!dials.isEmpty && lanes.isEmpty)
         guard !did.isEmpty || isPlayed else { throw Refusal("Say what to change: dials, name, about, keep, remove or play.") }
         if isPlayed { desk.audition([now]) }
