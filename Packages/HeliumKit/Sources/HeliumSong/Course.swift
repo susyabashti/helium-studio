@@ -8,6 +8,9 @@ public struct Course: Sendable {
     public private(set) var turn = 0
     /// Stays with that turn, and doesn't go on to the next one. A song that is nothing but a loop always does.
     public private(set) var isLooping: Bool
+    /// It only does that because the song is nothing but a loop right now, such as in an earlier version. Before that it went on from section
+    /// to section, and it will again.
+    private var goesOn = false
     public private(set) var arrangement: Arrangement
     /// It plays, or has been paused on its way. Before that, everything is as if it had always been there.
     public private(set) var isUnderWay = false
@@ -62,7 +65,7 @@ public struct Course: Sendable {
     /// Tells how the song came to be: its steps arrive one after another, once round the loop each. After that, it goes on
     /// with the turn that the last one was about.
     public mutating func tell(_ session: Session) {
-        (isUnderWay, isLooping, arrival) = (true, true, -.infinity)
+        (isUnderWay, isLooping, goesOn, arrival) = (true, true, false, -.infinity)
         arrangement = Arrangement(session, from: 0, spacing: Song.beats)
         ending = Double(max(session.steps.count { $0.isOn } - 1, 0)) * Song.beats
         follow(to: 0)
@@ -164,6 +167,7 @@ public struct Course: Sendable {
 
     /// Stays with the turn that plays from now on, or goes on from here to the end of the song.
     public mutating func setLooping(_ isLooping: Bool, at beat: Double) {
+        goesOn = false
         guard isLooping != self.isLooping, isLooping || !form.isLoop else { return }
         follow(to: beat)
         if !isLooping {
@@ -186,7 +190,7 @@ public struct Course: Sendable {
         let before = form, began = since, old = self.section.id, heard = arrangement.stretch(at: last)?.section
         let round = isLooping || last >= start + form.beats ? began : round(at: last), passed = beat - self.round(at: beat)
         form = new
-        if new.isLoop { isLooping = true }
+        if new.isLoop { (goesOn, isLooping) = (goesOn || !isLooping, true) }
         let place = new.turn(like: turn, of: before, isLooping: isLooping)
         turn = clamped(place)
         // One that was taken out before it came leaves the loop where it is.
@@ -207,6 +211,7 @@ public struct Course: Sendable {
         if beat >= arrangement.end { arrival = max(arrival, beat) }
         ending = nil
         layOut(at: beat, isEdit: isEdit)
+        if goesOn, !new.isLoop { setLooping(false, at: beat) }
     }
 
     /// The same for a change to a single track that is heard at once. If the session is still being told, that goes on.
