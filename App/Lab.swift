@@ -267,10 +267,15 @@ final class Lab {
         case .kit:
             let drums = Set(sound.hits.compactMap(\.drum)), beats = Int(loop.length)
             let low = drums.contains(.kick) ? Drum.kick : nil, high = [Drum.snare, .clap, .rim].first(where: drums.contains), quick = [Drum.hat, .openHat, .cowbell].first(where: drums.contains)
-            let beat = (0..<beats).flatMap { beat in
-                [low.map { Note($0, beat: Double(beat), length: 0.25) }, beat % 2 == 1 ? high.map { Note($0, beat: Double(beat), length: 0.25) } : nil, quick.map { Note($0, beat: Double(beat) + 0.5, length: 0.25, velocity: 0.7) }].compactMap(\.self)
+            var notes: [Note] = []
+            for beat in 0..<beats {
+                let start = Double(beat)
+                if let low { notes.append(Note(low, beat: start, length: 0.25)) }
+                if let high, beat % 2 == 1 { notes.append(Note(high, beat: start, length: 0.25)) }
+                if let quick { notes.append(Note(quick, beat: start + 0.5, length: 0.25, velocity: 0.7)) }
             }
-            return beat.isEmpty ? sound.hits.compactMap(\.drum).prefix(1).map { Note($0, beat: 0, length: 0.25) } : beat
+            if notes.isEmpty, let only = sound.hits.lazy.compactMap(\.drum).first { notes = [Note(only, beat: 0, length: 0.25)] }
+            return notes
         case .notes:
             let chords = Chord.notes(loop.chords, for: loop.length)
             guard !chords.isEmpty else { return (0..<bars).map { Note(beat: Double($0) * Song.beatsPerBar, length: Song.beatsPerBar - 0.3, pitch: sound.home) } }

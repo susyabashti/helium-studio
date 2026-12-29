@@ -28,6 +28,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out/app"
 
       - name: App
+        id: app
         run: xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
 
       # What fails here says nothing about the rest, and it takes long to get another one of these Macs.
@@ -40,7 +41,7 @@ jobs:
           exit ${failed:-0}
 
       - name: Try the app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: |
           (cd Packages/HeliumKit && xcodebuild build -scheme helium-lab -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet)
           bash .github/mac/displays.sh
