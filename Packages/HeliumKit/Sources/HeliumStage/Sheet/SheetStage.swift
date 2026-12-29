@@ -75,7 +75,8 @@ struct SheetStage {
         }
         if let part, way.value < 0.5 { page = SongSheet.Window(start: part.start + ((beat - part.start) / Song.beats + 1e-9).rounded(.down) * Song.beats, span: Song.beats) }
 
-        let wanted = song.window(), window = page.moved(toward: wanted, by: min(max(way.value, 0), 1)), frame = timeline.layout.frame, scale = size.y / Double(timeline.layout.size.height)
+        // The names wait where it is going, so it doesn't take its time for the last few points.
+        let left = 1 - min(max(way.value, 0), 1), wanted = song.window(), window = page.moved(toward: wanted, by: 1 - left * left * 1.01 / (left + 0.01)), frame = timeline.layout.frame, scale = size.y / Double(timeline.layout.size.height)
         needle.x = window.x(of: beat, in: frame)
         needle.light = moment.beat < 0 && !isLoop ? 0.4 : 1
         let away = max(frame.minX - needle.x, needle.x - frame.maxX)
