@@ -1,9 +1,14 @@
-/// How a song came to be: everything that was asked for, in order.
+/// How a song came to be: everything that was asked for, in order. There can be more than one version of it.
 public struct Session: Hashable, Codable, Sendable {
     public var title: String
     /// Beats per minute, until a step changes it.
     public var tempo: Double
+    /// Those of the version that is open.
     public private(set) var steps: [Step] = []
+    /// Every way that the song goes. There is always one.
+    public private(set) var versions = [Version(id: 1, name: "First version")]
+    /// The one that is open.
+    public private(set) var version = 1
     /// The last line somebody hummed. It is kept as it was sung, so that it can be read again, closer to the beat or further from it.
     public var hum: Hum?
     /// Every voice that was recorded for the song.
@@ -16,7 +21,7 @@ public struct Session: Hashable, Codable, Sendable {
         self.tempo = tempo
     }
 
-    private enum CodingKeys: CodingKey { case title, tempo, steps, hum, takes, audio }
+    private enum CodingKeys: CodingKey { case title, tempo, steps, versions, version, hum, takes, audio }
 
     /// Songs from before there were recordings say nothing about them.
     public init(from decoder: any Decoder) throws {
@@ -24,6 +29,7 @@ public struct Session: Hashable, Codable, Sendable {
         title = try values.decode(String.self, forKey: .title)
         tempo = try values.decode(Double.self, forKey: .tempo)
         steps = try values.decode([Step].self, forKey: .steps)
+        if let all = try values.decodeIfPresent([Version].self, forKey: .versions), let open = try values.decodeIfPresent(Int.self, forKey: .version), all.contains(where: { $0.id == open }) { (versions, version) = (all, open) }
         hum = try values.decodeIfPresent(Hum.self, forKey: .hum)
         takes = try values.decodeIfPresent([Take].self, forKey: .takes) ?? []
         audio = try values.decodeIfPresent([Audio].self, forKey: .audio) ?? []
@@ -35,6 +41,10 @@ public struct Session: Hashable, Codable, Sendable {
         try values.encode(title, forKey: .title)
         try values.encode(tempo, forKey: .tempo)
         try values.encode(steps, forKey: .steps)
+        if versions.count > 1 {
+            try values.encode(versions, forKey: .versions)
+            try values.encode(version, forKey: .version)
+        }
         try values.encodeIfPresent(hum, forKey: .hum)
         if !takes.isEmpty { try values.encode(takes, forKey: .takes) }
         if !audio.isEmpty { try values.encode(audio, forKey: .audio) }
@@ -48,10 +58,10 @@ public struct Session: Hashable, Codable, Sendable {
         if let index = audio.firstIndex(where: { $0.id == file.id }) { audio[index] = file } else { audio.append(file) }
     }
 
-    /// The same session without the recordings and sound files that no step uses, not even one that is off.
+    /// The same session without the recordings and sound files that no step uses, not even one that is off or belongs to another version.
     public var tidy: Session {
         var session = self
-        let changes = steps.flatMap(\.changes).map(\.plain)
+        let changes = allSteps.flatMap(\.changes).map(\.plain)
         let takes = Set(changes.flatMap { change -> [Take.ID] in
             switch change {
             case .add(_, let track): (track.blocks.map(\.vocal) + [track.vocal]).compactMap(\.?.take)
@@ -95,16 +105,17 @@ public struct Session: Hashable, Codable, Sendable {
     public var song: Song { form.sections[0].loop }
     public func song(after count: Int) -> Song { form(after: count).sections[0].loop }
 
-    /// The number of the next section. Those of sections that are gone are not used again, because a step may still bring them back.
+    /// The number of the next section. Those of sections that are gone are not used again, because a step may still bring them back. A
+    /// section that has the same number in two versions is the same one.
     public var nextSection: SongForm.Section.ID {
-        (steps.lazy.flatMap(\.changes).compactMap { if case .unroll(let next) = $0 { next + SongForm.longest } else { $0.section } }.max() ?? SongForm.first) + 1
+        (allSteps.lazy.flatMap(\.changes).compactMap { if case .unroll(let next) = $0 { next + SongForm.longest } else { $0.section } }.max() ?? SongForm.first) + 1
     }
 
     /// The new step gets the next number. `highest` is one that was used before, by a step that is gone. `first` is the first step
     /// that was made for the same request.
     @discardableResult
     public mutating func add(said: String? = nil, did: String, _ changes: [Change], with first: Step.ID? = nil, after highest: Step.ID = 0) -> Step {
-        let step = Step(id: max(steps.last?.id ?? 0, highest) + 1, said: said, did: did, changes: changes, first: first)
+        let step = Step(id: max(allSteps.map(\.id).max() ?? 0, highest) + 1, said: said, did: did, changes: changes, first: first)
         steps.append(step)
         return step
     }
@@ -119,7 +130,11 @@ public struct Session: Hashable, Codable, Sendable {
 
     /// Puts right what somebody said, in the steps after a certain one that these words have led to.
     public mutating func correct(said wrong: String, to right: String, after step: Step.ID) {
-        for index in steps.indices where steps[index].id > step && steps[index].said == wrong { steps[index].said = right }
+        func correct(_ steps: inout [Step]) {
+            for index in steps.indices where steps[index].id > step && steps[index].said == wrong { steps[index].said = right }
+        }
+        correct(&steps)
+        for index in versions.indices { correct(&versions[index].steps) }
     }
 
     /// Leaves some steps out of the song, or puts them back. The steps after them stay as they are.
@@ -137,6 +152,97 @@ public struct Session: Hashable, Codable, Sendable {
         steps.reduce(into: []) { groups, step in
             if let last = groups.last?.last, last.request == step.request, last.said == step.said { groups[groups.count - 1].append(step) } else { groups.append([step]) }
         }
+    }
+}
+
+// MARK: - Versions
+
+/// One way that a song goes. Whoever goes back and changes something there starts another one, and this one stays as it is.
+public struct Version: Identifiable, Hashable, Codable, Sendable {
+    /// Counts up from 1.
+    public let id: Int
+    public var name: String
+    /// While it is open, the session has them.
+    fileprivate(set) var steps: [Step] = []
+    /// The version it was made of, and the last step that is the same in both.
+    public private(set) var origin: Origin?
+
+    public struct Origin: Hashable, Codable, Sendable {
+        public var version: Version.ID
+        public var step: Step.ID?
+    }
+
+    init(id: Int, name: String, origin: Origin? = nil) { (self.id, self.name, self.origin) = (id, name, origin) }
+}
+
+extension Session {
+    /// The steps of any version.
+    public func steps(of id: Version.ID) -> [Step] { id == version ? steps : versions.first { $0.id == id }?.steps ?? [] }
+
+    /// What another version comes to.
+    public func form(of id: Version.ID) -> SongForm {
+        var other = self
+        other.open(id)
+        return other.form
+    }
+
+    /// The steps of all versions. Some of them are in several.
+    var allSteps: [Step] { steps + versions.flatMap(\.steps) }
+
+    /// Starts another version that begins with the first `count` steps of the one that is open, and opens it.
+    @discardableResult
+    public mutating func branch(named name: String? = nil, after count: Int) -> Version {
+        let shared = Array(steps.prefix(max(count, 0))), id = (versions.map(\.id).max() ?? 0) + 1, names = Set(versions.map(\.name))
+        let free = name ?? (id...).lazy.map { "Version \($0)" }.first { !names.contains($0) }!
+        let new = Version(id: id, name: free, origin: .init(version: version, step: shared.last?.id))
+        versions.append(new)
+        close()
+        (version, steps) = (id, shared)
+        return new
+    }
+
+    /// Goes to another version.
+    public mutating func open(_ id: Version.ID) {
+        guard id != version, let index = versions.firstIndex(where: { $0.id == id }) else { return }
+        close()
+        (version, steps) = (id, versions[index].steps)
+        versions[index].steps = []
+    }
+
+    /// Puts the steps of the version that is open where those of all the others are.
+    private mutating func close() {
+        if let index = versions.firstIndex(where: { $0.id == version }) { versions[index].steps = steps }
+    }
+
+    public mutating func renameVersion(_ id: Version.ID, to name: String) {
+        if let index = versions.firstIndex(where: { $0.id == id }) { versions[index].name = name }
+    }
+
+    /// The one that is open stays.
+    public mutating func removeVersion(_ id: Version.ID) { if id != version { versions.removeAll { $0.id == id } } }
+
+    /// How many steps from the start two versions have in common.
+    public func shared(with id: Version.ID) -> Int { zip(steps, steps(of: id)).prefix { $0.id == $1.id }.count }
+}
+
+extension SongForm {
+    /// What it takes for a section to play what it does in another version of the song. Nil if there is no difference, or if that version
+    /// doesn't have it.
+    public func taking(_ id: Section.ID, from other: SongForm) -> [Change]? {
+        guard let section = self[id], let theirs = (other[id] ?? other.sections.first { $0.name == section.name })?.loop else { return nil }
+        let mine = section.loop
+        var changes: [Change] = mine.length == theirs.length ? [] : [Change.length(theirs.length).within(id)]
+        if mine.chords != theirs.chords { changes.append(Change.chords(theirs.chords).within(id)) }
+        for lane in Lane.allCases {
+            let blocks = theirs.tracks[lane].map { $0.isResting ? [] : $0.blocks(in: theirs.length, at: other.tempo) } ?? []
+            if let track = mine.tracks[lane] {
+                let old = track.isResting ? [] : track.blocks(in: mine.length, at: tempo)
+                if old != blocks { changes.append(Change.lay(lane, blocks).within(id)) }
+            } else if let track = theirs.tracks[lane], !blocks.isEmpty {
+                changes.append(Change.add(lane, track).within(id))
+            }
+        }
+        return changes.isEmpty ? nil : changes
     }
 }
 

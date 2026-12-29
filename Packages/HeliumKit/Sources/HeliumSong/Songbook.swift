@@ -55,7 +55,8 @@ public struct Songbook: Sendable {
         init(_ session: Session) {
             self.session = session.tidy
             if !self.session.takes.isEmpty { format = 2 }
-            for change in session.steps.lazy.flatMap(\.changes) {
+            if session.versions.count > 1 { format = 6 }
+            for change in session.allSteps.lazy.flatMap(\.changes) {
                 switch change {
                 case .within, .addSection, .renameSection, .removeSection, .order, .clip, .rest: format = max(format, 3)
                 case .plugIns: format = max(format, 2)
