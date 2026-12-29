@@ -346,7 +346,7 @@ extension Tools {
 
     /// Whoever writes four bars for a long section may not have noticed how long it is.
     private static func rest(after notes: [Note], in scope: Scope) -> String {
-        guard let last = notes.map(\.beat).max(), case let end = ((last / Song.beatsPerBar).rounded(.down) + 1) * Song.beatsPerBar, end <= scope.length / 2 else { return "" }
+        guard scope.length > Song.beats, let last = notes.map(\.beat).max(), case let end = ((last / Song.beatsPerBar).rounded(.down) + 1) * Song.beatsPerBar, end <= scope.length / 2 else { return "" }
         return " It is silent from beat \(end.plain) to the end of the section, on beat \(scope.length.plain). If it should go on, pass repeat_every \(end.plain)."
     }
 

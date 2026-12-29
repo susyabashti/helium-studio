@@ -17,6 +17,9 @@ final class Tone: @unchecked Sendable {
     }
 
     var seconds: Double { Double(left.count) / Double(HELIUM_TONE_RATE) }
+
+    /// Only before anybody else has it.
+    fileprivate func turn(by gain: Float) { for index in left.indices { (left[index], right[index]) = (left[index] * gain, right[index] * gain) } }
 }
 
 /// Plays a design as the C++ side of the engine does it. It takes far less time than the note lasts, but it is not for the audio thread.
@@ -125,7 +128,7 @@ final class DesignPlayer: @unchecked Sendable {
     }
 
     /// One note, from its first moment until it has died away, or can go round.
-    func play(_ pitch: Double, gain: Float = 1) -> Tone {
+    func play(_ pitch: Double) -> Tone {
         var frames = Int(seconds * Double(HELIUM_TONE_RATE))
         let left = UnsafeMutableBufferPointer<Float>.allocate(capacity: frames), right = UnsafeMutableBufferPointer<Float>.allocate(capacity: frames)
         helium_design_play(pointer, Float(pitch), Int32(frames), left.baseAddress, right.baseAddress)
@@ -144,7 +147,6 @@ final class DesignPlayer: @unchecked Sendable {
                 right[frames - fall + index] *= share * share
             }
         }
-        if gain != 1 { for index in 0..<frames { (left[index], right[index]) = (left[index] * gain, right[index] * gain) } }
         return Tone(left: .init(rebasing: left[..<frames]), right: .init(rebasing: right[..<frames]), pitch: pitch, loop: loop)
     }
 }
@@ -195,21 +197,27 @@ extension Batch.Key {
 
 /// Makes the notes of sounds, and keeps what it needs for more of them.
 actor Bakery {
-    private struct Oven { var players: [DesignPlayer], gains: [Float], first: Tone? }
+    private struct Oven {
+        var players: [DesignPlayer]
+        /// For each player: how much louder it has to be, and the note that told so.
+        var firsts: [Task<(gain: Float, tone: Tone), Never>]
+    }
     private var ovens: [Batch.Key: Task<Oven, Never>] = [:]
 
     /// Sounds are made to be about as loud as Helium's own instruments, in LUFS, and never louder than a drum at their highest point.
     private static let loudness: Float = -21, peak: Float = 0.7
 
-    /// All of these notes. The first one takes longer, because it tells how loud the sound is.
+    /// All of these notes, side by side. One of them tells how loud the sound is, and the others wait for that only at their end.
     func bake(_ batch: Batch, without done: Set<Int>) async -> [Int: Tone] {
-        let oven = await oven(for: batch.key).value, places = batch.places.subtracting(done)
+        let oven = await oven(for: batch.key).value, places = batch.places.subtracting(done), isKit = batch.key.kind == .kit
         return await withTaskGroup(of: (Int, Tone).self) { group in
             for place in places {
                 group.addTask {
-                    if batch.key.kind == .kit { return (place, oven.players[place].play(Double(batch.key.home), gain: oven.gains[place])) }
-                    if place == batch.key.home, let first = oven.first { return (place, first) }
-                    return (place, oven.players[0].play(Double(place), gain: oven.gains[0]))
+                    let first = oven.firsts[isKit ? place : 0]
+                    if isKit || place == batch.key.home { return (place, await first.value.tone) }
+                    let tone = oven.players[0].play(Double(place))
+                    tone.turn(by: await first.value.gain)
+                    return (place, tone)
                 }
             }
             return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
@@ -218,15 +226,16 @@ actor Bakery {
 
     private func oven(for key: Batch.Key) -> Task<Oven, Never> {
         if let oven = ovens[key] { return oven }
+        let once = key.kind != .notes
         let task = Task.detached(priority: .userInitiated) {
-            let players = key.hits.map { DesignPlayer($0.design, home: Double(key.home), once: key.kind != .notes) }
-            let firsts = players.map { $0.play(Double(key.home)) }, gains = firsts.map { Self.gain(of: $0, once: key.kind != .notes) }
-            var first: Tone?
-            if key.kind != .kit, let tone = firsts.first {
-                for index in tone.left.indices { (tone.left[index], tone.right[index]) = (tone.left[index] * gains[0], tone.right[index] * gains[0]) }
-                first = tone
-            }
-            return Oven(players: players, gains: gains, first: first)
+            let players = key.hits.map { DesignPlayer($0.design, home: Double(key.home), once: once) }
+            return Oven(players: players, firsts: players.map { player in
+                Task.detached(priority: .userInitiated) {
+                    let tone = player.play(Double(key.home)), gain = Self.gain(of: tone, once: once)
+                    tone.turn(by: gain)
+                    return (gain, tone)
+                }
+            })
         }
         ovens[key] = task
         return task
