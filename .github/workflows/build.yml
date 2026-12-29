@@ -1,9 +1,12 @@
 name: Build
 
+# Runs for every push to any branch, on Macs that GitHub lends to public projects for free. Everything it makes can be seen by anybody,
+# so nothing private may go in. docs/testing.md says what it does and how to get at the results.
 on:
   push:
-    branches: [dev, native-app]
+    branches: ["**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,24 +16,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mac:
-    runs-on: macos-26
+  tests:
+    # A branch of this repository was tested when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 
       - name: Tools
-        run: |
-          xcodebuild -version
-          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+        run: bash .github/mac/tools.sh
 
       - name: Test
         working-directory: Packages/HeliumKit
         run: |
-          xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet || {
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
-            exit 1
-          }
+          xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet || failed=1
+          python3 ../../.github/mac/sum-up-tests.py "$RUNNER_TEMP/tests.xcresult"
+          exit ${failed:-0}
 
       # Another server may be down, and that is no reason to stop here.
       - name: Sound files from the web
@@ -38,28 +40,41 @@ jobs:
         working-directory: Packages/HeliumKit
         env:
           TEST_RUNNER_HELIUM_WEB: 1
-        run: xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -only-testing:HeliumSoundTests/DownloadTests
+        run: xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -only-testing:HeliumSoundTests/DownloadTests -quiet
+
+  app:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Tools
+        run: |
+          bash .github/mac/tools.sh
+          mkdir -p "$RUNNER_TEMP/out/app"
+
+      - name: App
+        run: |
+          xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
+          ditto -c -k --keepParent "$RUNNER_TEMP/build/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/out/Helium Studio.zip"
+
+      - name: Agent tools
+        run: python3 .github/check-helper.py "$RUNNER_TEMP/build/Build/Products/Release/Helium Studio.app/Contents/Helpers/helium-mcp"
 
       - name: Pictures and sound
         working-directory: Packages/HeliumKit
         run: |
-          xcodebuild build -scheme helium-lab -configuration Release -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/lab" -quiet
-          lab="$RUNNER_TEMP/lab/Build/Products/Release/helium-lab"
-          mkdir -p "$RUNNER_TEMP/out"
-          "$lab" sound "$RUNNER_TEMP/out/session.wav"
-          "$lab" sounds Tests/HeliumSoundTests/Files/Examples.heliumpack "$RUNNER_TEMP/out/sounds"
-          "$lab" idle "$RUNNER_TEMP/out" 1280 800 4 || echo "This machine can't draw with Metal 4."
-          "$lab" frames "$RUNNER_TEMP/out" 1280 800 0.1 8 24 50 70 100 140 || true
+          xcodebuild build -scheme helium-lab -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet
+          bash ../../.github/mac/pictures.sh "$RUNNER_TEMP/build/Build/Products/Release/helium-lab" "$RUNNER_TEMP/out"
 
-      - name: App
+      - name: Try the app
         run: |
-          xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/app" -quiet
-          ditto -c -k --keepParent "$RUNNER_TEMP/app/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/out/Helium Studio.zip"
-
-      - name: Agent tools
-        run: python3 .github/check-helper.py "$RUNNER_TEMP/app/Build/Products/Release/Helium Studio.app/Contents/Helpers/helium-mcp"
+          bash .github/mac/displays.sh
+          python3 .github/mac/try-app.py "$RUNNER_TEMP/build/Build/Products/Release/Helium Studio.app" "$RUNNER_TEMP/build/Build/Products/Release/helium-lab" "$RUNNER_TEMP/out/app"
 
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: helium-studio
           path: ${{ runner.temp }}/out
