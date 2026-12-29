@@ -9,6 +9,7 @@ struct ContentView: View {
     @Bindable var conversation: Conversation
     let editor: NoteEditor
     let songs: SongEditor
+    let lab: Lab
     let plugIns: PlugInWindows
 
     @AppStorage("hasMetAgent", store: Studio.settings) private var hasMetAgent = false
@@ -30,8 +31,11 @@ struct ContentView: View {
     private var projector: Projector { studio.projector }
     private var isTimeline: Bool { studio.view == .studio }
     private var isSong: Bool { studio.view == .song }
+    private var isSounds: Bool { studio.view == .sounds }
     /// Tracks can be seen, and what plays on them.
     private var hasLanes: Bool { isTimeline || isSong }
+    /// There is something next to the picture: the history of the song, or somebody's sample packs.
+    private var hasPanel: Bool { hasLanes || isSounds }
     private var isRoom: Bool { studio.view == .projector }
     /// Wide windows show the list of steps, or the settings of the projector, next to the picture. Others have a button for them.
     private var hasRoomForPanel: Bool { StageLayout.hasRoomForSteps(in: size) }
@@ -126,7 +130,9 @@ struct ContentView: View {
             .overlay { Words(conversation: conversation, isShown: conversation.isListening && !hasLanes, look: studio.look, wall: isRoom ? wall : nil) }
             .overlay { timeline }
             .overlay { song }
+            .overlay { sounds }
             .overlay(alignment: .topTrailing) { history }
+            .overlay(alignment: .topTrailing) { packs }
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 size = $0
                 // The toolbar doesn't measure its parts again if they change while it is being laid out itself.
@@ -150,7 +156,7 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { files, _ in take(files, forAgent: true) } isTargeted: { isOfferedToAgent = $0 }
         .animation(.smooth(duration: 0.4), value: newVoice)
         .animation(.smooth(duration: 0.4), value: conversation.attachment?.id)
-        .padding(.horizontal, hasLanes && hasRoomForPanel ? 318 : 16)
+        .padding(.horizontal, hasPanel && hasRoomForPanel ? 318 : 16)
         .padding(.bottom, hasLanes && conversation.attachment != nil ? 10 : 28)      // or a recording would cover the lowest track
         .opacity(isResting ? 0 : 1)
         .animation(.smooth(duration: isResting ? 0.9 : 0.25), value: isResting)
@@ -172,6 +178,30 @@ struct ContentView: View {
             .allowsHitTesting(isSong)
             .accessibilityHidden(!isSong)
             .animation(isSong ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : studio.cameFrom == .studio ? 0.75 : 1.7) : .smooth(duration: 0.2), value: isSong)
+    }
+
+    /// The ring makes way for the sound that somebody works on.
+    private var sounds: some View {
+        SoundsView(studio: studio, lab: lab, panel: hasRoomForPanel ? 326 : 0) { conversation.say(Sentence($0)) }
+            .opacity(isSounds ? 1 : 0)
+            .allowsHitTesting(isSounds)
+            .accessibilityHidden(!isSounds)
+            .animation(isSounds ? .smooth(duration: 0.4).delay(reduceMotion ? 0 : 0.15) : .smooth(duration: 0.2), value: isSounds)
+    }
+
+    @ViewBuilder
+    private var packs: some View {
+        if hasRoomForPanel {
+            PackPanel(studio: studio, lab: lab) { conversation.type(true) }
+                .frame(width: 286)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .padding(EdgeInsets(top: 68, leading: 0, bottom: 28, trailing: 16))
+                .offset(x: isSounds ? 0 : 24)
+                .opacity(isSounds ? 1 : 0)
+                .allowsHitTesting(isSounds)
+                .accessibilityHidden(!isSounds)
+                .animation(isSounds ? .smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.2) : .smooth(duration: 0.2), value: isSounds)
+        }
     }
 
     @ViewBuilder
@@ -236,25 +266,30 @@ struct ContentView: View {
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
             HStack(spacing: 6) {
-                undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
-                undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+                if isSounds {
+                    undo("arrow.uturn.backward", nil, "Undo", shortcut: "⌘Z", isOn: lab.canUndo, action: lab.undo)
+                    undo("arrow.uturn.forward", nil, "Redo", shortcut: "⇧⌘Z", isOn: lab.canRedo, action: lab.redo)
+                } else {
+                    undo("arrow.uturn.backward", studio.undoable, "Undo", shortcut: "⌘Z", isOn: studio.undoable != nil || studio.back != nil) { studio.undo() }
+                    undo("arrow.uturn.forward", studio.redoable, "Redo", shortcut: "⇧⌘Z", isOn: studio.redoable != nil) { studio.redo() }
+                }
             }
-            .opacity(hasLanes ? 1 : 0)
-            .allowsHitTesting(hasLanes)
-            .accessibilityHidden(!hasLanes)
-            .animation(.smooth(duration: 0.3), value: hasLanes)
+            .opacity(hasPanel ? 1 : 0)
+            .allowsHitTesting(hasPanel)
+            .accessibilityHidden(!hasPanel)
+            .animation(.smooth(duration: 0.3), value: hasPanel)
             .padding(.trailing, hasRoomForPanel ? 11 : 0)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .primaryAction) {
-            let isNeeded = !hasRoomForPanel && (isRoom || hasLanes), name: LocalizedStringKey = isRoom ? "Projector" : "History"
+            let isNeeded = !hasRoomForPanel && (isRoom || hasPanel), name: LocalizedStringKey = isRoom ? "Projector" : isSounds ? "Sample packs" : "History"
             Button { isShowingPanel.toggle() } label: {
-                Image(systemName: isRoom ? "slider.horizontal.3" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
+                Image(systemName: isRoom ? "slider.horizontal.3" : isSounds ? "square.grid.2x2" : "clock.arrow.circlepath").font(.system(size: 14, weight: .medium)).frame(width: 34, height: 34).contentShape(.circle)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)
             .popover(isPresented: $isShowingPanel, arrowEdge: .bottom) {
-                if isRoom { ProjectorPanel(projector: projector) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
+                if isRoom { ProjectorPanel(projector: projector) } else if isSounds { PackPanel(studio: studio, lab: lab) { conversation.type(true) }.frame(width: 300, height: 440) } else { HistoryList(studio: studio).frame(width: 300, height: 440) }
             }
             .help(name)
             .accessibilityLabel(name)
@@ -285,6 +320,7 @@ struct ContentView: View {
         (input.open, input.lanes) = (open, studio.lanes)
         input.isCalm = reduceMotion
         input.sheet = isSong ? songs.picture : isTimeline && songs.sight.isPaged ? songs.section : nil
+        input.sound = isSounds ? lab.picture : nil
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
         return input
@@ -431,7 +467,7 @@ private struct Pill: View {
     private var isBusy: Bool { conversation.isWorking || studio.errand != nil }
     private var line: String {
         if let offer { return offer }
-        let next = conversation.attachment == nil ? studio.caption : "Hold Space and say what to make of it"
+        let next = conversation.attachment != nil ? "Hold Space and say what to make of it" : studio.view == .sounds && studio.isUsual ? "Hold Space and say what it should sound like" : studio.caption
         return conversation.isListening ? "Listening" : conversation.singalong.caption ?? studio.bench.heard?.name ?? conversation.notice ?? studio.errand ?? next
     }
 

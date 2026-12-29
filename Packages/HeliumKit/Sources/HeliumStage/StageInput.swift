@@ -14,6 +14,8 @@ public struct StageInput: Sendable {
     public var look = Look.ring
     /// The song from start to end, in the place of the sixteen beats that the straight ring has room for.
     public var sheet: SongSheet?
+    /// A sound that somebody works on. It is all there is to see then.
+    public var sound: SoundSketch?
     /// The track that is open in the timeline.
     public var open: OpenTrack?
     /// The lanes that the timeline has room for.

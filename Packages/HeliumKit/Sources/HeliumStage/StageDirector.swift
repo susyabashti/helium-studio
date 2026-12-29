@@ -48,6 +48,7 @@ public struct StageDirector {
     private var looks: LookDirector?, drawsRing = true
     /// The song from start to end, in the place of the flat ring, and the pages that a song of other lengths has for it.
     private var sheet = SheetStage()
+    private var sound = SoundStage()
     private var pages: (song: Arrangement, around: Double, shown: Arrangement)?
     /// What is sung or played as one line right now, for them. There is no list while nobody needs it.
     private var heard: [HeardLine]?
@@ -136,6 +137,14 @@ public struct StageDirector {
         if sheet.isSeen, input.view == .timeline || timeline.flat > 0.9 {
             let share = sheet.coversAll ? 1 : min(max(sheet.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sheet.picture))
             frame.layers = share == 1 ? [layer] : [StageFrame.Layer(look: .ring, share: 1 - share, picture: .ring), layer]
+        }
+        sound.update(input.sound, isCalm: input.isCalm, now: ProcessInfo.processInfo.systemUptime, time: time, seconds: seconds, size: size, scale: size.y / Double(timeline.layout.size.height))
+        if sound.isSeen {
+            let share = sound.share.value > 0.998 ? 1 : min(max(sound.share.value, 0), 1), layer = StageFrame.Layer(look: .ring, share: share, picture: .sheet(sound.picture))
+            var old = frame.layers.last ?? layer
+            old.share = 1 - share
+            frame.layers = share == 1 ? [layer] : [old, layer]
+            frame.needle.light *= Float(1 - share)
         }
         self.looks = looks
         last = (input, moment)

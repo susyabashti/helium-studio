@@ -23,6 +23,8 @@ final class Bench {
     private(set) var failure: String?
     /// The one that is heard on its own right now.
     private(set) var heard: OwnSound?
+    /// Since when, in seconds since the Mac was started.
+    private(set) var began: TimeInterval = 0
 
     @ObservationIgnored private let book = Soundbook()
     @ObservationIgnored private let engine: SoundEngine
@@ -68,7 +70,7 @@ final class Bench {
                 let taste = await taste.value
                 if index > 0 { try? await Task.sleep(for: .milliseconds(350)) }
                 guard !Task.isCancelled else { return }
-                heard = sounds[index]
+                (heard, began) = (sounds[index], ProcessInfo.processInfo.systemUptime)
                 await engine.audition(taste)
                 guard !Task.isCancelled else { return }
             }

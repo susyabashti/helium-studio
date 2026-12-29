@@ -89,39 +89,13 @@ struct HistoryList: View {
 private struct Versions: View {
     let studio: Studio
 
-    @State private var isRenaming = false
-    @State private var name = ""
-    @FocusState private var isFocused: Bool
-
     var body: some View {
         let session = studio.session
         Flow(spacing: 6) {
             ForEach(session.versions) { version in
                 let isOpen = version.id == session.version
-                if isOpen, isRenaming {
-                    TextField("Name", text: $name)
-                        .textFieldStyle(.plain)
-                        .focused($isFocused)
-                        .padding(.horizontal, 13)
-                        .frame(width: 140, height: 30)
-                        .background(.white.opacity(0.2), in: .capsule)
-                        .onAppear { DispatchQueue.main.async { isFocused = true } }
-                        .onSubmit { isFocused = false }
-                        .onExitCommand { (name, isFocused) = (version.name, false) }
-                        .onChange(of: isFocused) {
-                            guard !isFocused else { return }
-                            isRenaming = false
-                            studio.renameVersion(version.id, to: name)
-                        }
-                } else {
-                    Chip(text: version.name, isOn: isOpen) {
-                        if isOpen { (name, isRenaming) = (version.name, true) } else { studio.openVersion(version.id) }
-                    }
-                    .help(isOpen ? "Click to rename it" : "Hear this one, at the same place in the song")
-                    .contextMenu {
-                        if isOpen { Button("Rename…") { (name, isRenaming) = (version.name, true) } } else { Button("Remove “\(version.name)”", role: .destructive) { studio.removeVersion(version.id) } }
-                    }
-                    .accessibilityAddTraits(isOpen ? .isSelected : [])
+                NameChip(name: version.name, isOn: isOpen, about: "Hear this one, at the same place in the song", choose: { studio.openVersion(version.id) }, rename: { studio.renameVersion(version.id, to: $0) }) {
+                    if !isOpen { Button("Remove “\(version.name)”", role: .destructive) { studio.removeVersion(version.id) } }
                 }
             }
             Chip(symbol: "plus", isOn: false, action: studio.startVersion)
@@ -132,6 +106,52 @@ private struct Versions: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Versions")
     }
+}
+
+/// A choice that somebody has given a name. A click on the one that is chosen already gives it another one.
+struct NameChip<Items: View>: View {
+    let name: String
+    let isOn: Bool
+    /// What a click on it does as long as it isn't chosen.
+    let about: LocalizedStringKey
+    let choose: () -> Void
+    let rename: (String) -> Void
+    /// What else can be done with it.
+    @ViewBuilder let items: () -> Items
+
+    @State private var isRenaming = false
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        if isOn, isRenaming {
+            TextField("Name", text: $text)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .padding(.horizontal, 13)
+                .frame(width: 140, height: 30)
+                .background(.white.opacity(0.2), in: .capsule)
+                .onAppear { DispatchQueue.main.async { isFocused = true } }
+                .onSubmit { isFocused = false }
+                .onExitCommand { (text, isFocused) = (name, false) }
+                .onChange(of: isFocused) {
+                    guard !isFocused else { return }
+                    isRenaming = false
+                    let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !new.isEmpty, new != name { rename(new) }
+                }
+        } else {
+            Chip(text: name, isOn: isOn) { if isOn { begin() } else { choose() } }
+                .help(isOn ? "Click to rename it" : about)
+                .contextMenu {
+                    if isOn { Button("Rename…", action: begin) }
+                    items()
+                }
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
+    }
+
+    private func begin() { (text, isRenaming) = (name, true) }
 }
 
 /// A small choice among others.

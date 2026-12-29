@@ -8,6 +8,7 @@ final class Keys {
     private let conversation: Conversation
     private let editor: NoteEditor
     private let songs: SongEditor
+    private let lab: Lab
     private var monitor: Any?
     private var observer: (any NSObjectProtocol)?
     /// Space is down. After a moment that means talking.
@@ -18,11 +19,12 @@ final class Keys {
     /// Somebody who holds it no longer than this and says nothing only tapped slowly.
     private static let slowTap = Duration.milliseconds(350)
 
-    init(studio: Studio, conversation: Conversation, editor: NoteEditor, songs: SongEditor) {
+    init(studio: Studio, conversation: Conversation, editor: NoteEditor, songs: SongEditor, lab: Lab) {
         self.studio = studio
         self.conversation = conversation
         self.editor = editor
         self.songs = songs
+        self.lab = lab
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self else { return event }
             if self.handles(event) { return nil }
@@ -112,6 +114,7 @@ final class Keys {
         }
         if studio.projector.held != nil, studio.view == .projector || studio.projector.showsCorners { return nudges(event, isFar: isFar) }
         if studio.view == .song { return arranges(event, modifiers) }
+        if studio.view == .sounds { return modifiers.isEmpty && playsKey(event) }
         guard studio.view == .studio, let rows = editor.rows, editor.shown != nil else { return false }
         if modifiers == .command, event.charactersIgnoringModifiers == "a" {
             editor.selectAll()
@@ -126,6 +129,14 @@ final class Keys {
         case 126: editor.nudge(beats: 0, rows: isFar && rows.hasLengths ? 12 : 1)
         default: return false
         }
+        return true
+    }
+
+    /// The middle row of the keyboard plays the sound, from low to high. A key that repeats is still the same note.
+    private func playsKey(_ event: NSEvent) -> Bool {
+        guard let sound = lab.sound, let place = [0, 1, 2, 3, 5, 4, 38, 40, 37, 41, 39].firstIndex(of: Int(event.keyCode)) else { return false }
+        guard !event.isARepeat else { return true }
+        if sound.kind != .kit { lab.hear(Lab.keys[place]) } else if sound.hits.indices.contains(place) { lab.hear(sound.hits[place]) }
         return true
     }
 
