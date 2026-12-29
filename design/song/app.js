@@ -70,15 +70,17 @@
   function setLoop(on) { S.loop = on; S.loopPart = S.sel && S.sel.kind === 'part' ? S.sel.id : T.partAt(song, S.pos).id; rebase(S.pos); ring = region(); if (S.playing && ring && (S.pos < ring[0] || S.pos >= ring[1])) play(ring[0]); $('loop').setAttribute('aria-pressed', !!ring); dirty = true; layout(); }
 
   /* ---- Where everything lies ---- */
-  const TOP = 80, view = { ppb: 10, sx: 0 }, goal = { ppb: 10, sx: 0 }, boxes = new Map(); let W = 1, Ht = 1, dpr = 1, rows = {}, rowList = [], dirty = true, ghost = null, gone = [], ranges = {}, hot = null;
+  const TOP = 80, view = { ppb: 10, sx: 0 }, goal = { ppb: 10, sx: 0 }, boxes = new Map(); let W = 1, Ht = 1, dpr = 1, ox = 0, oy = 0, lane = 5, rows = {}, rowList = [], dirty = true, ghost = null, gone = [], ranges = {}, hot = null;
   const heads = {}, still = { c: $('blocks').getContext('2d') }, light = { c: $('light').getContext('2d') }, rule = { c: $('ruler').getContext('2d') };
+  const glow = H.light.create($('glow')); let live = 0, up = 0, boxy = 1; if (!glow) app.classList.add('dull');
   function measure() {
     W = $('view').clientWidth; Ht = $('view').clientHeight; dpr = Math.min(devicePixelRatio || 1, 2);
     for (const [e, w, h, y] of [[$('blocks'), W, Ht - TOP, TOP], [$('light'), W, Ht, 0], [$('ruler'), W, 30, 42]]) { e.width = Math.round(w * dpr); e.height = Math.round(h * dpr); e.style.width = w + 'px'; e.style.height = h + 'px'; e.style.top = y + 'px'; }
-    if (light3d) light3d.resize(app.clientWidth, app.clientHeight);
+    const at = $('view').getBoundingClientRect(), all = app.getBoundingClientRect(); ox = at.left - all.left; oy = at.top - all.top;
+    if (light3d) light3d.resize(app.clientWidth, app.clientHeight); if (glow) glow.resize(app.clientWidth, app.clientHeight);
   }
   function layout(isNow) {
-    const have = TRACKS.filter(t => shown.tracks[t.id]).reverse(), room = Ht - TOP - 2, gap = room / Math.max(have.length, 1) > 34 ? 5 : 3, big = S.open && have.some(t => t.id === S.open.tr) ? S.open.tr : null;
+    const have = TRACKS.filter(t => shown.tracks[t.id]).reverse(), room = Ht - TOP - 2, gap = lane = room / Math.max(have.length, 1) > 34 ? 5 : 3, big = S.open && have.some(t => t.id === S.open.tr) ? S.open.tr : null;
     const small = big ? Math.min(34, room * .5 / have.length) : room / Math.max(have.length, 1); let y = 1; rows = {}; rowList = [];
     for (const t of have) { const h = t.id === big ? room - small * (have.length - 1) : small; rows[t.id] = { id: t.id, y, h: h - gap }; rowList.push(rows[t.id]); y += h; }
     ghost = S.view === 'song' && shown.parts.length === 1 && shown.blocks.length ? steps.arrange(shown) : null;
@@ -116,23 +118,29 @@
     gone = gone.filter(x => { x.a -= dt * 4; return x.a > 0; }); return moving + gone.length > 0;
   }
 
-  const box = x => ({ x: x.at * view.ppb - view.sx, y: x.y, w: x.len * view.ppb, h: x.h, a: Math.max(0, x.a), new: x.new, room: W });
+  const spot = x => ({ x: x.at * view.ppb - view.sx + ox, y: oy + TOP + x.y - lane / 2, a: Math.max(0, x.a), new: x.new });
+  /** Lays everything out anew as light. Between two of these only the needle moves. */
   function paint(time) {
-    const c = still.c, sel = S.sel && S.sel.kind === 'blocks' ? S.sel.ids : [], work = S.phase === 'think' ? target : []; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Ht);
-    const h = Ht - TOP; if (ghost) for (const b of ghost.blocks) if (b.at >= 16 && rows[b.tr]) { const r = rows[b.tr]; c.beginPath(); c.roundRect(b.at * view.ppb - view.sx + .5, r.y + .5, b.len * view.ppb - 2.5, r.h - 1, Math.min(8, r.h / 2)); c.fillStyle = D.css(b.tr, .06); c.fill(); c.strokeStyle = D.css(b.tr, .34); c.lineWidth = 1; c.setLineDash([3, 4]); c.stroke(); c.setLineDash([]); }
-    c.fillStyle = 'rgba(255,255,255,.055)'; for (const p of (ghost || shown).parts) { const x = Math.round(T.startOf(ghost || shown, p.id) * view.ppb - view.sx); if (x > 1 && x < W) c.fillRect(x - 1, 0, 1, h); }
-    if (view.ppb > 12) for (let b = Math.floor(view.sx / view.ppb / BAR) * BAR; b * view.ppb < view.sx + W; b += BAR) c.fillRect(Math.round(b * view.ppb - view.sx) - 1, 0, 1, h);
-    for (const x of [...gone, ...boxes.values()]) { const o = box(x); if (x.wait > 0 || o.x > W || o.x + o.w < 0) continue; D.block(c, { ...x.b, at: x.at, len: x.len }, o, { ppb: view.ppb, reach: ranges[x.b.tr] || [0, 1], dim: gain(x.b.tr) ? S.open && S.open.tr !== x.b.tr ? .6 : 1 : .28, on: sel.includes(x.b.id), hot: hot === x.b.id, work: work.includes(x.b.id), time }); }
-    if (S.phase === 'think' && S.sel && S.sel.kind === 'gap' && rows[S.sel.tr]) { const g = S.sel, r = rows[g.tr], x = g.at * view.ppb - view.sx, w = g.len * view.ppb; c.fillStyle = `rgba(255,255,255,${.12 + .1 * Math.sin(time * 7)})`; c.beginPath(); c.roundRect(x, r.y, w, r.h, 8); c.fill(); }
+    const c = still.c, sel = S.sel && S.sel.kind === 'blocks' ? S.sel.ids : [], work = S.phase === 'think' ? target : [], h = Ht - TOP; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Ht);
+    for (const p of (ghost || shown).parts) { const x = Math.round(T.startOf(ghost || shown, p.id) * view.ppb - view.sx); if (x > 1 && x < W) bar(c, x, h); }
+    if (view.ppb > 12) for (let b = Math.floor(view.sx / view.ppb / BAR) * BAR; b * view.ppb < view.sx + W; b += BAR) bar(c, Math.round(b * view.ppb - view.sx), h);
+    if (S.phase === 'think' && S.sel && S.sel.kind === 'gap' && rows[S.sel.tr]) { const g = S.sel, r = rows[g.tr], x = g.at * view.ppb - view.sx, w = g.len * view.ppb; c.fillStyle = `rgba(255,255,255,${.12 + .1 * Math.sin(time * 7)})`; c.beginPath(); c.roundRect(x, r.y + r.h * .08, w, r.h * .84, 8); c.fill(); }
+    if (glow) {
+      const o = { view: { x: ox, w: W }, ppb: view.ppb, high: app.clientHeight, time }; glow.begin();
+      // The rest of the song is there already, as glass that nobody has lit yet.
+      if (ghost) for (const b of ghost.blocks) if (b.at >= 16 && rows[b.tr]) { const r = rows[b.tr]; D.block(glow, b, { x: b.at * view.ppb - view.sx + ox, y: oy + TOP + r.y - lane / 2, w: b.len * view.ppb, a: 1, new: 0 }, { ...o, lane: r.h + lane, index: TRACKS.findIndex(t => t.id === b.tr), reach: ranges[b.tr] || [0, 1], dim: .8, isSketch: true }); }
+      for (const x of [...gone, ...boxes.values()]) { if (x.wait > 0) continue; const tr = x.b.tr; D.block(glow, { ...x.b, at: x.at, len: x.len }, { ...spot(x), w: x.len * view.ppb }, { ...o, lane: x.h + lane, index: TRACKS.findIndex(t => t.id === tr), reach: ranges[tr] || [0, 1], isOpen: !!S.open && S.open.tr === tr, voice: shown.tracks[tr] ? shown.tracks[tr][1] : '', dim: gain(tr) ? S.open && S.open.tr !== tr ? .5 : 1 : .10, on: sel.includes(x.b.id), hot: hot === x.b.id, work: work.includes(x.b.id) }); }
+      glow.end();
+    }
     // The ruler
     const k = rule.c; k.setTransform(dpr, 0, 0, dpr, 0, 0); k.clearRect(0, 0, W, 30); const step = [1, 2, 4, 8, 16, 32].find(n => n * BAR * view.ppb > 46) || 64; k.font = '13px -apple-system, "SF Pro Text", Inter, system-ui, sans-serif'; k.textBaseline = 'top';
     if (ring && !(isLoop() && S.view === 'studio')) { k.fillStyle = 'rgba(255,255,255,.9)'; k.beginPath(); k.roundRect(ring[0] * view.ppb - view.sx + 1, 1, (ring[1] - ring[0]) * view.ppb - 3, 3, 1.5); k.fill(); }
     for (let n = Math.floor(view.sx / view.ppb / BAR / step) * step; n * BAR * view.ppb < view.sx + W; n += step) { const x = n * BAR * view.ppb - view.sx; k.fillStyle = 'rgba(235,235,245,.5)'; k.fillText(n + 1, x + 5, 9); const t = chord(n * BAR); if (t && view.ppb > 14) { k.fillStyle = '#f5f5f7'; k.font = k.font.replace('13px', '600 13px'); k.fillText(t, x + 26, 9); k.font = k.font.replace('600 ', ''); } }
   }
+  const bar = (c, x, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,255,255,.13)'); g.addColorStop(1, 'rgba(255,255,255,.04)'); c.fillStyle = g; c.fillRect(x - 1, 0, 1, h); };
   const chord = b => { const x = T.at(shown, 'chords', b), list = x && T.CHORDS[x.ph]; if (!list) return ''; const t = (b - x.at + x.off) % T.phrases[x.ph].len, i = list.findLastIndex(c => c[0] <= t); return list[i] && list[i][0] === t ? list[i][1] : ''; };
   function shine() {
     const c = light.c; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Ht); const x = S.pos * view.ppb - view.sx;
-    if (S.playing) { c.save(); c.translate(0, TOP); for (const b of boxes.values()) if (!(b.wait > 0) && b.b.at <= S.pos && end(b.b) > S.pos && gain(b.b.tr)) D.glow(c, b.b, box(b), { ppb: view.ppb, reach: ranges[b.b.tr], pos: S.pos }); c.restore(); }
     if (x >= -1 && x <= W) { const g = c.createLinearGradient(0, 62, 0, Ht); g.addColorStop(0, '#fff'); g.addColorStop(.9, 'rgba(255,255,255,.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(clamp(x, .75, W - .75) - .75, 66, 1.5, Ht - 66); c.beginPath(); c.arc(clamp(x, 4.5, W - 4.5), 67, 4.5, 0, 7); c.fillStyle = '#fff'; c.fill(); }
   }
 
@@ -146,15 +154,17 @@
       Object.assign(e.style, { left: b.at * goal.ppb - goal.sx + 'px', width: Math.max(w - 1, 4) + 'px', top: r.y + 'px', height: r.h + 'px', color: '#fff' }); for (const i of e.children) i.hidden = w < 26;
     }
     old.forEach(e => e.remove()); hits.querySelectorAll('.gap').forEach(e => e.remove());
-    if (sel && sel.kind === 'gap' && rows[sel.tr]) { const e = make('div', '', 'gap'), r = rows[sel.tr]; Object.assign(e.style, { left: sel.at * goal.ppb - goal.sx + 'px', width: sel.len * goal.ppb - 2 + 'px', top: r.y + 'px', height: r.h + 'px' }); hits.append(e); }
+    if (sel && sel.kind === 'gap' && rows[sel.tr]) { const e = make('div', '', 'gap'), r = rows[sel.tr]; Object.assign(e.style, { left: sel.at * goal.ppb - goal.sx + 'px', width: sel.len * goal.ppb - 2 + 'px', top: r.y + r.h * .08 + 'px', height: r.h * .84 + 'px' }); hits.append(e); }
   }
+  /** A thin line of light for every track that is heard in a part, as in the app today. */
+  function heardIn(p) { const a = T.startOf(shown, p.id), box = make('span', '', 'lines'); for (const t of [...TRACKS].reverse()) if (shown.blocks.some(b => b.tr === t.id && b.at < a + p.len && end(b) > a)) { const l = make('u'); l.style.background = D.css(t.id, .85); box.append(l); } return box; }
   function strip() {
     // In the studio the strip shows the whole song, as it does today. In Song it lies right above the blocks.
     const all = ghost || shown, room = S.view === 'studio' ? W - 42 : 0, k = room ? room / T.total(all) : goal.ppb, sx = room ? 0 : goal.sx, here = T.partAt(shown, S.pos).id, box = $('parts'); let at = 0;
     const list = all.parts.map((p, i) => {
       const x = at * k - sx, w = p.len * k; at += p.len; if (x + w < 0) return null; if (ghost && i === 0) { const e = make('button', '', 'part here'); e.dataset.id = shown.parts[0].id; Object.assign(e.style, { left: '0px', width: 16 * k - 3 + 'px', padding: 0 }); e.setAttribute('aria-label', 'Loop, 4 bars'); return e; } if (ghost) return null;
       const on = S.sel && S.sel.kind === 'part' && S.sel.id === p.id, e = make('button', '', `part${here === p.id ? ' here' : ''}${on ? ' on' : ''}${S.drag && S.drag.part === p.id ? ' held' : ''}`); e.dataset.id = p.id;
-      Object.assign(e.style, { left: x + 'px', width: w - 3 + 'px', padding: w < 44 ? '0 5px' : x < 0 && x + w > 70 ? `0 9px 0 ${9 - x}px` : '' }); e.append(p.name); if (w > 116) e.append(make('em', T.bars(p.len / BAR))); if (w > 24) e.append(make('i')); e.setAttribute('aria-label', `${p.name}, ${T.bars(p.len / BAR)}`); return e;
+      Object.assign(e.style, { left: x + 'px', width: w - 3 + 'px', padding: w < 44 ? '0 5px' : x < 0 && x + w > 70 ? `0 9px 0 ${9 - x}px` : '' }); e.append(p.name); if (w > 116) e.append(make('em', T.bars(p.len / BAR))); if (room) e.append(heardIn(p)); if (w > 24) e.append(make('i')); e.setAttribute('aria-label', `${p.name}, ${T.bars(p.len / BAR)}`); return e;
     }).filter(Boolean);
     if (!ghost) { const e = make('button'); e.id = 'more'; e.innerHTML = PLUS; e.title = 'Add a part'; e.setAttribute('aria-label', 'Add a part'); e.style.left = Math.min(at * k - sx + 2, room ? W - 38 : 1e9) + 'px'; list.push(e); }
     box.replaceChildren(...list); $('make').classList.toggle('gone', !ghost || S.phase !== 'rest'); $('make').inert = !ghost; strip.here = here;
@@ -350,7 +360,7 @@
   /* ---- Screens ---- */
   let light3d = null;
   function show(v) {
-    if (v === S.view) return; S.view = v; S.open = null; if (S.phase === 'ask') S.phase = 'rest'; if (v !== 'song') S.sel = v === 'studio' ? S.sel : null; S.news = null; app.dataset.view = v; app.classList.remove('history'); document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v)); $('open').textContent = v === 'sounds' ? 'My pack' : 'History';
+    if (v === S.view) return; S.view = v; S.open = null; if (S.phase === 'ask') S.phase = 'rest'; if (v !== 'song') S.sel = v === 'studio' ? S.sel : null; S.news = null; app.dataset.view = v; app.classList.remove('history'); document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v)); $('open').textContent = v === 'sounds' ? 'My pack' : 'History'; up = 0;
     if (v === 'sounds' && S.playing) pause();
     if (v === 'stage' && !light3d) { light3d = H.ring.create($('ring')); } measure(); refresh(true); if (H.lab) H.lab.show(v === 'sounds'); if (H.why) H.why.show();
   }
@@ -368,7 +378,11 @@
       if (audio) { const b = song.tracks.voice && gain('voice') ? T.at(song, 'voice', S.pos) : null, n = b && T.heard(b, S.pos - 4, S.pos + .001).filter(n => n.b + n.d > S.pos).pop(); if (n) audio.hum(n.m, .62 * gain('voice')); else if (frame.hum) audio.hum(0, 0); frame.hum = !!n; }
     }
     const timer = `${clock(S.pos * spb())} / ${clock(total() * spb())}`; if (timer !== shownTime) { shownTime = timer; $('time').innerHTML = `<b>${clock(S.pos * spb())}</b> / ${clock(total() * spb())}`; }
-    if (S.view === 'stage') { if (light3d) light3d.frame(dt, { song, pos: S.pos, playing: S.playing, gain, spb: spb(), calm: calm.matches }); } else if (S.view === 'sounds') H.lab.frame(dt, t / 1000); else { if (ease(dt) || dirty || S.phase === 'think') { dirty = false; paint(t / 1000); } shine(); }
+    if (S.view === 'stage') { if (light3d) light3d.frame(dt, { song, pos: S.pos, playing: S.playing, gain, spb: spb(), calm: calm.matches }); } else if (S.view === 'sounds') H.lab.frame(dt, t / 1000); else {
+      const goal = S.playing ? 1 : 0, busy = S.playing || live > .004 || up < 1; live += (goal - live) * (1 - Math.exp(-dt * 6)); up = Math.min(1, up + dt * 2.6); boxy += ((S.view === 'song' ? 1 : 0) - boxy) * (1 - Math.exp(-dt * 7)); let isNew = false;
+      if (ease(dt) || dirty || S.phase === 'think') { dirty = false; isNew = true; paint(t / 1000); } shine();
+      if (glow && (busy || isNew)) glow.frame({ view: [ox, 0, W, 1], ppb: view.ppb, sx: view.sx, pos: S.pos, spb: spb(), pace: Math.pow(clamp(view.ppb / 56, .02, 1), .55), live, box: boxy, rest: .20 + .07 * boxy, time: calm.matches ? 0 : t / 1000, ring: ring ? [ring[0], ring[1] - ring[0]] : [0, 0], exposure: up * (2 - up) });
+    }
   }
 
   /* ---- Keys and buttons ---- */
@@ -389,6 +403,6 @@
   document.addEventListener('click', e => { const b = e.detail && e.target.closest('button'); if (b) b.blur(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && S.playing) { pause(); S.away = true; } else if (!document.hidden && S.away) { S.away = false; play(); } });
 
-  H.app = { S, all, show, commit, say, play, pause, sound, refresh, dock, chips, undo, get song() { return song; }, get audio() { return audio; }, gain, calm, make, PLUS, set news(n) { S.news = n; dock(); } };
+  H.app = { S, all, glow, show, commit, say, play, pause, sound, refresh, dock, chips, undo, get song() { return song; }, get audio() { return audio; }, gain, calm, make, PLUS, set news(n) { S.news = n; dock(); } };
   document.addEventListener('DOMContentLoaded', () => { measure(); layout(true); settle(true); for (const x of boxes.values()) x.a = 1; refresh(true); Object.assign(view, goal); new ResizeObserver(() => { measure(); layout(true); }).observe(app); requestAnimationFrame(t => { last = t; frame(t); }); });
 })(window.Helium = window.Helium || {});

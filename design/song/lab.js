@@ -75,12 +75,14 @@
   function into(tr) {
     const r = cur(), id = `${r.id}-${++count}`; used[id] = { ...r }; $('where').hidden = true; A.show('song');
     A.commit(null, tr === 'own' ? `${r.name} plays on a new track` : `${T.TRACKS.find(t => t.id === tr).name} plays with ${r.name}`, T.steps.sound(tr, r.name, 'own:' + id, r.kind === 'hit'));
-    A.play(Math.min(...A.song.blocks.filter(b => b.tr === tr).map(b => b.at)));                       // so that it is heard at once
-    for (const b of A.song.blocks) if (b.tr === tr) for (const n of T.phrases[b.ph].notes.slice(0, 40)) get(used[id], n.m, r.kind === 'hit' ? .1 : Math.max(.1, Math.round(Math.min(n.d * 60 / A.song.bpm, 3) * 10) / 10));
+    // Its first notes are made before the song goes there, and the rest while it plays.
+    const list = A.song.blocks.filter(b => b.tr === tr), at = Math.min(...list.map(b => b.at)), gate = n => r.kind === 'hit' ? .1 : Math.max(.1, Math.round(Math.min(n.d * 60 / A.song.bpm, 3) * 10) / 10);
+    const all = [...new Set(list.map(b => b.ph))].flatMap(ph => T.phrases[ph].notes.slice(0, 40)).sort((a, b) => a.b - b.b), made = all.map(n => get(used[id], n.m, gate(n), true));
+    Promise.race([Promise.all(made.filter((_, i) => all[i].b < 2)), new Promise(ok => setTimeout(ok, 1200))]).then(() => { if (S.view === 'song' && A.song.tracks[tr]) A.play(at); });
   }
 
   /* ---- Seeing ---- */
-  let form = null, from = null, blend = 1;
+  let form = null, from = null, blend = 1, live = 0, up = 0, slow = 0;
   function load() { const r = cur(), me = load.me = {}; formOf(r).then(f => { if (load.me !== me) return; from = form; form = f; blend = from ? 0 : 1; }); }
   function side() {
     const p = packs[pack], live = new Set(Object.values(A.song.tracks).map(t => t[1]).filter(v => v.startsWith('own:')).map(v => v.slice(4).split('-')[0]));
@@ -97,8 +99,11 @@
   function frame(dt, time) {
     const e = $('form'), k = Math.min(devicePixelRatio || 1, 2), w = e.clientWidth, h = e.clientHeight, c = e.getContext('2d'); if (w !== W || h !== Ht) { W = w; Ht = h; e.width = w * k; e.height = h * k; } c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, w, h); if (!form) return;
     blend = Math.min(1, blend + dt * 4.5); const b = blend * blend * (3 - 2 * blend), f = from && b < 1 ? form.map((x, i) => [x[0] * b + from[i][0] * (1 - b), x[1] * b + from[i][1] * (1 - b)]) : form;
-    const at = playing && playing.go && playing.id === now ? (performance.now() - playing.go) / 1000 / playing.len : -1; paint(c, w, h, cur(), f, { time: A.calm.matches ? 0 : time * (at >= 0 && at < 1 ? 3.2 : .7), at });
+    paint(c, w, h, cur(), f); if (!A.glow) return;
+    const for_ = playing && playing.go && playing.id === now ? (performance.now() - playing.go) / 1000 : 1e9, isLive = playing && for_ < playing.len; live += ((isLive ? 1 : 0) - live) * (1 - Math.exp(-dt * (isLive ? 14 : 4))); up = Math.min(1, up + dt * 2.6); slow += dt * (A.calm.matches ? 0 : .7 + live * 2.2);
+    const box = e.getBoundingClientRect(), all = $('app').getBoundingClientRect(), len = playing ? playing.len : 1; H.sound.strands(A.glow, { x: box.left - all.left, y: box.top - all.top, w, h }, cur(), f, slow);
+    A.glow.frame({ view: [box.left - all.left, 0, w, 1], ppb: w / len, sx: 0, pos: Math.min(for_, len + 9), spb: 1, pace: 1.3, live, rest: .75, time, ring: [0, 0], exposure: up * (2 - up) });
   }
 
-  H.lab = { ideas, play, undo, redo, can: d => cur()[d < 0 ? 'past' : 'next'].length > 0, show: on => { isOn = on; $('where').hidden = true; if (on) { W = 0; draw(); } }, frame };
+  H.lab = { ideas, play, undo, redo, can: d => cur()[d < 0 ? 'past' : 'next'].length > 0, show: on => { isOn = on; $('where').hidden = true; if (on) { W = 0; up = 0; draw(); } }, frame };
 })(window.Helium = window.Helium || {});

@@ -68,6 +68,10 @@ main { position: absolute; inset: 76px var(--right) 128px 0; display: grid; grid
 .part.here { background: rgba(255, 255, 255, .17); }
 .part.on { background: #fff; color: #000; }
 .part.held { z-index: 2; opacity: .9; }
+.part .lines { position: absolute; left: 9px; right: 9px; bottom: 4px; display: grid; gap: .8px; }
+.part .lines u { height: 1.2px; border-radius: 1px; }
+.part:has(.lines) { padding-bottom: 12px; }
+.part.on .lines { display: none; }
 .part em { font-style: normal; font-weight: 400; opacity: .7; margin-left: 6px; }
 .part i, .blk i { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; }
 .part i { right: 0; }
@@ -159,6 +163,9 @@ main { position: absolute; inset: 76px var(--right) 128px 0; display: grid; grid
 
 #ring { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .6s; pointer-events: none; }
 [data-view=stage] #ring { opacity: 1; }
+#glow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .3s; }
+[data-view=stage] #glow { opacity: 0; }
+.dull .blk { background: rgba(255, 255, 255, .14); }
 main, #lab, .side, #zoom { transition: opacity .45s, visibility 0s; }
 [data-view=stage] :is(main, #zoom, #history), [data-view=sounds] :is(main, #zoom, #history), [data-view=studio] #zoom, #app:not([data-view=sounds]) :is(#lab, #pack) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
 [data-view=stage] { --right: 0px !important; }

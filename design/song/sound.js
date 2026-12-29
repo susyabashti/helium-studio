@@ -68,28 +68,42 @@
   function colour(b) { let i = 0; while (i < LINES.length - 2 && LINES[i + 1][0] < b) i++; const [p, x] = LINES[i], [q, y] = LINES[i + 1], t = clamp((b - p) / (q - p), 0, 1); return x.map((v, k) => Math.round(mix(v, y[k], t))); }
 
   /** A sound as a bundle of light. Loud is high, bright is violet, and a big sound has more strands. */
-  function paint(c, w, h, r, form, { time = 0, at = -1, quiet = false } = {}) {
+  function paint(c, w, h, r, form, { quiet = false } = {}) {
     if (!form) return; const n = form.length, mid = h / 2, strands = quiet ? 5 : 4 + Math.round(r.size * 12), luck = dice(99), step = Math.max(1, Math.round(n / (quiet ? 40 : 150)));
     const ink = c.createLinearGradient(0, 0, w, 0); for (let i = 0; i < n; i += 10) ink.addColorStop(i / (n - 1), `rgb(${colour(form[i][1])})`);
     c.save(); c.globalCompositeOperation = 'lighter'; c.lineJoin = 'round'; c.fillStyle = ink;
-    for (const [k, a] of quiet ? [[1, .28]] : [[1, .10], [.62, .13], [.32, .2]]) {
+    for (const [k, a] of quiet ? [[1, .28]] : [[1, .05], [.62, .07], [.32, .10]]) {
       c.globalAlpha = a * (1 - r.far * .35); c.beginPath(); for (let i = 0; i < n; i += step) c.lineTo(i / (n - 1) * w, mid - form[i][0] * h * .46 * k); for (let i = n - 1; i >= 0; i -= step) c.lineTo(i / (n - 1) * w, mid + form[i][0] * h * .46 * k); c.fill();
     }
+    if (quiet) { c.shadowBlur = 7; c.shadowColor = `rgb(${colour(form[Math.floor(n * .2)][1])})`; } else { c.restore(); return; }                      // the large one gets its strands from the light
     c.strokeStyle = ink;
     for (let s = 0; s < strands; s++) {
-      const p = luck() * 6.28, q = 5 + luck() * 16, v = .5 + luck() * 1.1, reach = quiet ? .8 : .35 + .65 * luck(), jag = r.rough * r.rough * .5;
+      const p = luck() * 6.28, q = 5 + luck() * 16, reach = quiet ? .8 : .35 + .65 * luck(), jag = r.rough * r.rough * .5;
       c.globalAlpha = (quiet ? .8 : .62) * (1 - r.far * .45); c.lineWidth = quiet ? 1.2 : 1.1 + (s % 3) * .5; c.beginPath();
-      for (let i = 0; i < n; i += step) { const x = i / (n - 1), buzz = jag ? jag * (noise[(i * 37 + s * 911) % 9000]) : 0; c.lineTo(x * w, mid + form[i][0] * h * .44 * reach * clamp(Math.sin(p + x * q + time * v) + buzz, -1, 1)); }
+      for (let i = 0; i < n; i += step) { const x = i / (n - 1), buzz = jag ? jag * (noise[(i * 37 + s * 911) % 9000]) : 0; c.lineTo(x * w, mid + form[i][0] * h * .44 * reach * clamp(Math.sin(p + x * q) + buzz, -1, 1)); }
       c.stroke();
     }
-    if (at >= 0 && at <= 1) { const x = at * w, l = c.createRadialGradient(x, mid, 0, x, mid, h * .5), a = form[Math.min(n - 1, Math.floor(at * n))][0]; l.addColorStop(0, `rgba(255,255,255,${.75 * a})`); l.addColorStop(1, 'rgba(255,255,255,0)'); c.globalAlpha = 1; c.fillStyle = l; c.fillRect(x - h * .5, 0, h, h); }
     c.restore();
   }
 
-  /* ---- Playing them ---- */
-  const kept = new Map();
-  const key = (r, midi, gate) => [r.wave, r.kind, ...DIALS.map(d => r[d[0]].toFixed(3)), midi, gate.toFixed(2)].join();
-  function get(r, midi, gate) { const k = key(r, midi, gate); if (!kept.has(k)) { if (kept.size > 260) kept.delete(kept.keys().next().value); const p = render(r, midi, gate); p.then(b => { p.ready = b; }); kept.set(k, p); } return kept.get(k); }
+  /** The strands of the large picture, as light: they are lit where the sound is right now, like notes under the needle. */
+  const linear = b => colour(b).map(v => Math.pow(v / 255, 2.2));
+  function strands(light, { x, y, w, h }, r, form, time) {
+    const n = form.length, mid = y + h / 2, luck = dice(99), step = 1, ink = form.map(f => linear(f[1])), count = 4 + Math.round(r.size * 12), a = 1 - r.far * .4; light.begin();
+    for (let s = 0; s < count; s++) {
+      const p = luck() * 6.28, q = 5 + luck() * 16, v = .5 + luck() * 1.1, reach = .35 + .65 * luck(), jag = r.rough * r.rough * .5, thick = 1.0 + (s % 3) * .45; let was = null;
+      for (let i = 0; i < n; i += step) { const u = i / (n - 1), buzz = jag ? jag * noise[(i * 37 + s * 911) % 9000] : 0, now = [x + u * w, mid + form[i][0] * h * .44 * reach * clamp(Math.sin(p + u * q + time * v) + buzz, -1, 1)]; if (was) light.note(was[0], was[1], now[0], now[1], thick, [2.6, 1.5, 0], ink[i], a * (.35 + .65 * form[i][0]), 1e6); was = now; }
+    }
+    light.end();
+  }
 
-  H.sound = { DIALS, render, get, shape, paint, colour, clamp };
+  /* ---- Playing them ---- */
+  const kept = new Map(), queue = []; let busy = 0;
+  // Two at a time, so that the picture never stands still. What is wanted right now goes before what will be needed later.
+  function next() { while (busy < 2 && queue.length) { const job = queue.shift(); busy++; render(...job.what).then(job.done, job.fail).finally(() => { busy--; setTimeout(next, 0); }); } }
+  const later = (what, ahead) => new Promise((done, fail) => { queue[ahead ? 'push' : 'unshift']({ what, done, fail }); next(); });
+  const key = (r, midi, gate) => [r.wave, r.kind, ...DIALS.map(d => r[d[0]].toFixed(3)), midi, gate.toFixed(2)].join();
+  function get(r, midi, gate, ahead) { const k = key(r, midi, gate); if (!kept.has(k)) { if (kept.size > 260) kept.delete(kept.keys().next().value); const p = later([r, midi, gate], ahead); p.then(b => { p.ready = b; }); kept.set(k, p); } return kept.get(k); }
+
+  H.sound = { DIALS, render, get, shape, paint, strands, colour, clamp };
 })(window.Helium = window.Helium || {});

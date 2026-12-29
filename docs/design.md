@@ -50,11 +50,13 @@ Stage, Studio and Projector keep their look, their place and their keys. Two scr
 
 The whole song from left to right, one row for each track, in the colours that the tracks have everywhere else.
 
+Every instrument keeps the look it has on the ring and in Studio. A block is a strip of the same glass, its notes glow in the light of the track, and what the needle has just passed shines on for a moment. Nothing in it is a flat coloured box.
+
 - **Blocks.** A track plays blocks. A block can begin anywhere and be as long as it needs to be. What it plays has a length of its own, and a longer block plays it again. A recording of sixteen bars is one block.
 - **Parts.** Verse, chorus and the others lie on top, each with a length of its own. Drag a part and everything in it comes along. Drag its edge and it gets longer. A double click opens it in Studio.
 - **By hand.** Drag a block to move it, drag its edge to stretch it, hold Option to copy it, and drop it on another track so that this instrument plays it. What else can be done with a block appears right next to it.
 - **By voice.** Select a block, a part or an empty stretch, and say what should happen there.
-- **From the loop.** As long as there is only a loop, a dotted sketch behind it shows the rest of the song. **Make it a song** builds it, with the instruments coming in one after another as they did while the loop was made.
+- **From the loop.** As long as there is only a loop, unlit glass behind it shows the rest of the song. **Make it a song** builds it, with the instruments coming in one after another as they did while the loop was made.
 
 ### History
 
@@ -72,7 +74,7 @@ One sound is large. Everything that is done to it is heard at once.
 
 - Say what it should sound like, and three ideas come back. Never more than three.
 - Six dials in everyday words: darker or brighter, smaller or bigger, soft or hard start, clean or rough, short or long, close or far away.
-- The picture is the sound itself. Its height is the loudness, its colour is how bright it sounds, and a big sound has more strands.
+- The picture is the sound itself. Its height is the loudness, its colour is how bright it sounds, and a big sound has more strands. The strands glow like the notes do.
 - **Keep it** puts the sound into your own pack at the right. There can be several packs.
 - **Use in the song** gives the sound a track of its own, or puts it in place of the sound that a track has now. The song keeps its own copy, so turning a dial later doesn't change a finished song.
 
@@ -247,12 +249,13 @@ The six looks beside the Ring are in `design/looks` and leave the preview's file
 | `looks/dream.js` | Dream |
 | `looks/looks.js` | The switch, and the crossfade between looks |
 
-The preview of Song, History and Sounds is `design/song.html`. It uses the prototype's instruments and its ring as they are.
+The preview of Song, History and Sounds is `design/song.html`. It uses the prototype's instruments and its ring as they are, and the light of the other looks (`looks/gpu.js`).
 
 | File | What it holds |
 | --- | --- |
 | `song/song.js` | Parts, tracks and blocks, and every step as a function from one song to the next |
-| `song/draw.js` | Draws the blocks |
+| `song/light.js` | Draws glass, notes and their glow, with the same numbers as the ring |
+| `song/draw.js` | Lays out what a block shows |
 | `song/sound.js` | Makes a sound from a recipe, and its picture |
 | `song/ring.js` | Lets the ring play a whole song |
 | `song/app.js` | Versions, the clock, dragging, and the sample sentences |
