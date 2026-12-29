@@ -343,11 +343,11 @@ def sounds():
     def drums(name, low, dirt):
         kick = {"layers": [{"source": "sine", "pitch": [[0, 24], [0.08, 0]], "shape": [[0, 1], [0.25, 0]], "drive": dirt}]}
         snare = {"layers": [{"source": "noise", "cutoff": low, "shape": [[0, 1], [0.18, 0]]}]}
-        return {"name": name, "hits": [{"drum": "kick", "recipe": kick}, {"drum": "snare", "recipe": snare}]}
+        return {"name": name, "hits": [{"drum": "kick", "recipe": kick}, *({"drum": drum, "recipe": snare} for drum in ("clap", "open hat"))]}
     app.use("playback_set", action="play")
     print(app.use("sound_make", sounds=[drums("Dry drums", 2500, 0), drums("Wet drums", 5000, 0.2), drums("Big drums", 9000, 0.6)]))
     app.picture("versions of a sound, the first is heard", after=0.5)
-    time.sleep(12)
+    time.sleep(16)
     click(703, 784)                                                           # the second one
     app.picture("versions of a sound, one again", after=0.6)
     time.sleep(5)
