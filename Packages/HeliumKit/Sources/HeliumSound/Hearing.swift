@@ -21,8 +21,10 @@ final class Hearing {
 
     init(rate: Double, sources: Sources) { (self.rate, self.sources) = (rate, sources) }
 
-    /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play.
+    /// What a loop sounds like, without the plug-ins that it goes through, because nobody else can use those while they play. Of a long
+    /// one, the bars with most in them have to do.
     func listen(to song: Song) async -> Impression {
+        let gist = song.gist(), song = gist.upperBound - gist.lowerBound < song.length ? song.part(from: gist.lowerBound, to: gist.upperBound) : song
         let arrangement = Arrangement(always: song), missing = Set(arrangement.parts.filter { part in
             part.track.instrument.hasTones && part.track.isPlaying && sources.tones(part.track) == nil
                 || arrangement.pieces(of: part).contains { $0.recipe.map { sources.voice($0) == nil } ?? $0.cut.map { sources.file($0) == nil } ?? false }
@@ -69,10 +71,10 @@ final class Hearing {
     }
 
     private func play(_ song: Song) -> Task<Mix, Never> {
-        let synth = Synth(sampleRate: rate), tempo = song.tempo
+        let synth = Synth(sampleRate: rate), tempo = song.tempo, length = song.length
         synth.setBare()
         synth.setArrangement(Arrangement(always: song), sound: sources.voice, file: sources.file, tones: sources.tones)
-        return Task.detached(priority: .utility) { SoundFile.render(synth, beats: Song.beats, tempo: tempo) }
+        return Task.detached(priority: .utility) { SoundFile.render(synth, beats: length, tempo: tempo) }
     }
 
     /// The tracks that tell one song from another. Nil if they have more to tell them apart, or don't have the same kicks. A kick pushes

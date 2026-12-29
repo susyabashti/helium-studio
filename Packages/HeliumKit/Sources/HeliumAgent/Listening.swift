@@ -22,7 +22,9 @@ extension Tools {
         let sections = [form.section(in: desk.turn)] + form.sections
         guard let section = sections.first(where: { $0.loop.tracks[lane].map { $0.isPlaying && !$0.mix.isMuted } == true }) else { return [] }
         // The person compares it with what plays while the change waits, not with what the agent tried a moment ago.
-        let song = audible(section.loop, desk), old = (desk.stillHeard ?? last)[section.id].map { audible($0.loop, desk) }, track = song.tracks[lane]!
+        // And always the same bars of it.
+        let length = section.loop.length, gist = section.loop.gist(for: lane), cut = { (song: Song) in song.length == length && gist.upperBound - gist.lowerBound < length ? song.part(from: gist.lowerBound, to: gist.upperBound) : song }
+        let song = cut(audible(section.loop, desk)), old = (desk.stillHeard ?? last)[section.id].flatMap { $0.loop.length == length ? cut(audible($0.loop, desk)) : nil }, track = song.tracks[lane]!
         // It can only be compared if it plays the same music as before.
         let earlier = old?.tracks[lane].flatMap { $0.isPlaying && !$0.mix.isMuted && old?.tempo == song.tempo && isSameMusic($0, track) ? old : nil }
         async let all = desk.listen(to: song), one = desk.listen(to: only(lane, of: song)), before = listen(to: earlier.map { only(lane, of: $0) }, on: desk)
@@ -44,7 +46,7 @@ extension Tools {
            let more = punchier(whole, than: was) {
             // While changes wait for each other, it is said once, and not after each of them.
             var known: String?
-            if desk.stillHeard != nil, let tried = last[section.id].map({ audible($0.loop, desk) }), let heard = await desk.listen(to: tried) { known = punchier(heard, than: was) }
+            if desk.stillHeard != nil, let tried = last[section.id].map({ cut(audible($0.loop, desk)) }), let heard = await desk.listen(to: tried) { known = punchier(heard, than: was) }
             if more != known { told.append("In the whole song, the drums stand out \(more) than before.") }
         }
         return told

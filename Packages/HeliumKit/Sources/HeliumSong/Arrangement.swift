@@ -94,11 +94,12 @@ public struct Arrangement: Hashable, Sendable {
             let reel = track.clip.map { Reel(start: $0.beat, period: $0.period(at: song.tempo, in: song.length)) }
             lanes[lane.rawValue] = [Part(lane: lane, track: track, from: -.infinity, to: .infinity, reel: reel, period: song.length)]
         }
+        let rounds = max(Int((Self.reach / song.length).rounded(.up)), 3)
         for (lane, track) in song.tracks where track.heard.needsReels {
-            for round in -1..<Int((8 * Self.reach / song.length).rounded(.up)) {
+            for round in -1..<rounds {
                 lay(lane, track.heard, in: song, from: Double(round) * song.length, since: Double(round) * song.length)
             }
-            horizon = 8 * Self.reach
+            horizon = Double(rounds) * song.length
         }
     }
 
@@ -232,7 +233,9 @@ public struct Arrangement: Hashable, Sendable {
             place = max(from, place)
             var part = silent
             (part.vocal, part.clip) = (block.vocal, block.clip)
-            let reel = Reel(start: from, passed: block.offset - (block.clip?.beat ?? 0), period: block.vocal != nil ? Song.beats : block.clip?.every ?? .infinity)
+            // What comes again and again is back at its first beat each time, also if the block begins in the middle of it.
+            let wait = block.clip?.beat ?? 0, period = block.vocal != nil ? Song.beats : block.clip?.every
+            let reel = period.map { Reel(start: from - block.offset, passed: -wait, period: $0) } ?? Reel(start: from, passed: block.offset - wait)
             change(lane, to: part, at: place, isEdit: isEdit && place == beat, reel: reel, origin: Self.origin(since, song.length), period: song.length)
             if place > beat { seams.insert(place) }
             place = to
@@ -379,30 +382,10 @@ extension Arrangement {
 
     /// The chords of the sixteen beats from here on, in the same way.
     private static func chords(of mood: Mood, from: Double, isTurned: Bool = true) -> [Chord] {
-        let usual = Song.beats, chords = mood.harmony.chords.filter { $0.beats > 0 }
-        var pieces: [Chord] = []
-        // Where every chord begins, once more from the start with each round.
-        var place = from
-        while place < from + usual - 1e-6 {
-            var passed = (place - mood.origin).truncatingRemainder(dividingBy: mood.length)
-            if passed < 0 { passed += mood.length }
-            let rest = mood.length - passed, loop = chords.reduce(0) { $0 + $1.beats }
-            var within = passed.truncatingRemainder(dividingBy: loop), index = 0
-            while within >= chords[index].beats - 1e-6 { (within, index) = (max(within - chords[index].beats, 0), (index + 1) % chords.count) }
-            let length = min(chords[index].beats - within, rest, from + usual - place)
-            pieces.append(Chord(name: chords[index].name, beats: length))
-            place += length
-        }
+        let usual = Song.beats, begin = from - mood.origin, pieces = mood.harmony.chords.heard(from: begin, to: begin + usual, in: mood.length)
         guard isTurned else { return pieces }
         // A loop of the usual length began on a multiple of it, so the end of this one comes first.
-        var turned: [Chord] = [], early: [Chord] = [], beat = 0.0
         let turn = from.truncatingRemainder(dividingBy: usual), split = usual - (turn < 0 ? turn + usual : turn)
-        for piece in pieces {
-            let end = beat + piece.beats, before = min(max(split - beat, 0), piece.beats)
-            if before > 1e-6 { early.append(Chord(name: piece.name, beats: before)) }
-            if piece.beats - before > 1e-6 { turned.append(Chord(name: piece.name, beats: piece.beats - before)) }
-            beat = end
-        }
-        return turned + early
+        return pieces.cut(from: split, to: usual) + pieces.cut(from: 0, to: split)
     }
 }

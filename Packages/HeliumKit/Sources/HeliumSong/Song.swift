@@ -71,6 +71,15 @@ public struct Song: Hashable, Sendable {
 
     mutating func lay(_ lane: Lane, _ blocks: [Block]) { tracks[lane]?.lay(blocks, in: length) }
 
+    /// The part of it between two beats, as a loop of its own.
+    public func part(from: Double, to: Double) -> Song {
+        var part = self
+        part.length = to - from
+        part.chords = chords.heard(from: from, to: to, in: length)
+        for (lane, track) in tracks { part.tracks[lane]?.lay(track.blocks(in: length, at: tempo).compactMap { $0.cut(from: from, to: to)?.moved(by: -from) }, in: part.length) }
+        return part
+    }
+
     /// Whoever gives a track something to play wants to hear it.
     private mutating func wake(_ lane: Lane) { tracks[lane]?.isResting = false }
 }
@@ -212,4 +221,34 @@ public enum Change: Hashable, Codable, Sendable {
     private enum RenameSectionCodingKeys: String, CodingKey { case _0 = "section", _1 = "to" }
     private enum RemoveSectionCodingKeys: String, CodingKey { case _0 = "section" }
     private enum OrderCodingKeys: String, CodingKey { case _0 = "to" }
+}
+
+// MARK: - The gist of a long one
+
+extension Song {
+    /// Nobody has to hear more than this of a section to know what it sounds like. In beats.
+    static let gist = 64.0
+
+    /// The bars that tell most about a long section: where most tracks play, and above all this one. All of it, if it isn't long.
+    public func gist(for lane: Lane? = nil) -> Range<Double> {
+        guard length > Self.gist else { return 0..<length }
+        let bar = Self.beatsPerBar, count = Int((length / bar).rounded(.up)), width = Int(Self.gist / bar)
+        var busy = [Double](repeating: 0, count: count)
+        for (other, track) in tracks where track.isPlaying && !track.mix.isMuted {
+            var bars = Set<Int>()
+            func mark(_ from: Double, _ to: Double) {
+                let first = max(Int(from / bar), 0), last = min(Int(((to - 0.001) / bar).rounded(.down)), count - 1)
+                if first <= last { bars.formUnion(first...last) }
+            }
+            for note in track.notes { mark(note.beat, note.beat + max(note.length, 0.01)) }
+            if track.vocal != nil || track.clip != nil { for block in track.blocks(in: length, at: tempo) { mark(block.start, block.end) } }
+            for index in bars { busy[index] += other == lane ? 100 : 1 }
+        }
+        var best = 0, most = -1.0
+        for start in stride(from: 0, through: count - width, by: 4) {
+            let sum = busy[start..<start + width].reduce(0, +)
+            if sum > most { (best, most) = (start, sum) }
+        }
+        return Double(best) * bar..<Double(best) * bar + Self.gist
+    }
 }

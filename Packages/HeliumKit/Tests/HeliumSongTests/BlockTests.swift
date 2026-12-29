@@ -22,10 +22,10 @@ struct BlockTests {
                 while beat < end - 1e-6 { (all, beat) = (all + [Heard(beat: round(beat), lane: part.lane.rawValue, what: "\(note.pitch)", length: round(note.length))], beat + part.period) }
             }
             // A quarter of a beat at a time, whatever is laid out in one piece or in several.
-            for step in stride(from: (begin * 4 - 1e-6).rounded(.up) / 4, to: end - 1e-6, by: 0.25) {
+            for step in stride(from: (begin * 4 - 1e-6).rounded(.up) / 4 + 0.0, to: end - 1e-6, by: 0.25) {
                 let reel = part.reel ?? Arrangement.Reel(start: 0, period: Song.beats)
                 guard let place = reel.place(at: step + 0.01), place >= 0 else { continue }
-                if let clip = part.track.clip, place < clip.length(at: tempo) - 1e-6 { all.append(Heard(beat: step, lane: part.lane.rawValue, what: clip.audio, length: round(place))) }
+                if let clip = part.track.clip, place < clip.length(at: tempo) - 1e-6 { all.append(Heard(beat: step + 0, lane: part.lane.rawValue, what: clip.audio, length: round(place))) }
                 if let vocal = part.track.vocal { all.append(Heard(beat: step, lane: part.lane.rawValue, what: "\(vocal.take)", length: round(place))) }
             }
         }
@@ -222,6 +222,27 @@ struct BlockTests {
             #expect(pages[.bass].allSatisfy { $0.origin == 0 && $0.period == 16 })
             #expect(heard(pages, from: from, to: to).filter { $0.lane == Lane.bass.rawValue } == heard(song, from: from, to: to).filter { $0.lane == Lane.bass.rawValue }, "around \(beat)")
         }
+    }
+
+    @Test(arguments: 0..<60) func aPartOfItIsWhatIsHeardThere(_ seed: UInt64) {
+        var dice = Dice(state: seed)
+        var form = anything(&dice)
+        form.apply(.unroll(from: 10))
+        for section in form.sections {
+            let bars = Int(section.loop.length / 4), from = Double(Int.random(in: 0..<bars, using: &dice)) * 4, to = Double(Int.random(in: Int(from) / 4 + 1...bars, using: &dice)) * 4
+            let part = Arrangement(always: section.loop.part(from: from, to: to)), whole = Arrangement(always: section.loop)
+            let cut = heard(whole, from: from, to: to).map { Heard(beat: $0.beat - from, lane: $0.lane, what: $0.what, length: $0.what.count > 1 ? 0 : $0.length) }
+            #expect(heard(part, to: to - from).map { Heard(beat: $0.beat, lane: $0.lane, what: $0.what, length: $0.what.count > 1 ? 0 : $0.length) } == cut)
+            guard !section.loop.chords.isEmpty else { continue }
+            #expect(abs(section.loop.part(from: from, to: to).chords.reduce(0) { $0 + $1.beats } - (to - from)) < 0.001)
+        }
+    }
+
+    @Test func theGistOfALongSectionIsWhereMostHappens() {
+        var form = form(Track(name: "Bass", instrument: .subBass, notes: line), length: 400)
+        form.apply(.lay(.bass, [Block(start: 0, length: 80, notes: line, period: 16), Block(start: 200, length: 100, notes: line, period: 16)]))
+        form.apply(.add(.lead, Track(name: "Lead", instrument: .bell, notes: [Note(beat: 390, length: 1, pitch: 60)])))
+        #expect(form[1]!.loop.gist() == 0..<64 && form[1]!.loop.gist(for: .lead) == 336..<400 && Song().gist() == 0..<16)
     }
 
     // MARK: - On the disk

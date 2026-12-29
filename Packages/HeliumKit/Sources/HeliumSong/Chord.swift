@@ -67,3 +67,34 @@ public struct Chord: Hashable, Codable, Sendable {
         return notes
     }
 }
+
+extension [Chord] {
+    /// What is heard of them from one beat to another, in a loop of so many beats. They come again until it is over, and then once more
+    /// from the first one.
+    func heard(from: Double, to: Double, in length: Double) -> [Chord] {
+        let chords = filter { $0.beats > 0 }, loop = chords.reduce(0) { $0 + $1.beats }
+        guard loop > 0.001, length > 0.001 else { return [] }
+        var heard: [Chord] = [], place = from
+        while place < to - 0.0001 {
+            var passed = place.truncatingRemainder(dividingBy: length)
+            if passed < 0 { passed += length }
+            if length - passed < 0.0001 { passed = 0 }
+            var within = passed.truncatingRemainder(dividingBy: loop), index = 0
+            while within >= chords[index].beats - 0.0001 { (within, index) = (Swift.max(within - chords[index].beats, 0), (index + 1) % chords.count) }
+            let beats = Swift.min(chords[index].beats - within, length - passed, to - place)
+            if within > 0.0001, let last = heard.last, last.name == chords[index].name { heard[heard.count - 1].beats += beats } else { heard.append(Chord(name: chords[index].name, beats: beats)) }
+            place += beats
+        }
+        return heard
+    }
+
+    /// The part of them between two beats, once.
+    func cut(from: Double, to: Double) -> [Chord] {
+        var beat = 0.0
+        return compactMap { chord in
+            let begin = Swift.max(beat, from), end = Swift.min(beat + chord.beats, to)
+            beat += chord.beats
+            return end - begin > 0.0001 ? Chord(name: chord.name, beats: end - begin) : nil
+        }
+    }
+}
