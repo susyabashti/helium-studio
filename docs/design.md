@@ -151,6 +151,25 @@ The choice sits where a Mac app keeps its choices. Nothing on the studio screen 
 
 The old look fades into the new one in just under a second, and the music goes on. Helium remembers the choice on this Mac. It isn't a part of the song, so undo leaves it alone and a song you give away doesn't carry it. The wall shows the same look as the window.
 
+### From a look to the Studio
+
+The timeline is the same in every look, and every look has its own way of becoming it. It takes about a second.
+
+| Look | On the way to the Studio |
+| --- | --- |
+| Ring | It is cut open and straightens out |
+| Orb | The drop is drawn out into a pane of glass, with the tracks inside it, bent by its edge. Then the glass is gone. |
+| Aurora | The curtain opens like in a theatre, and the tracks lie behind it |
+| Bloom | Its points fly out of the flower into the tracks, and light them up |
+| Cell | The cells divide once more, into as many as there are tracks, and each one becomes a strip |
+| Pixel | The sky falls into its pixels, from the disc outward. Large pixels of the tracks take their place and become finer and finer. |
+| Dream | The disc opens and you fly through it, toward the tracks |
+
+- The way back is the same movement backwards. Whoever turns round halfway goes back from there.
+- The same goes for the whole song: a look becomes all of it at once. The Ring straightens out into sixteen beats first, and opens up from there.
+- The Ring itself is never to be seen on the way of another look.
+- With Reduce Motion on, one picture dissolves into the other.
+
 ### Orb and Aurora
 
 | In the music | Orb | Aurora |
@@ -187,7 +206,7 @@ These four change their shape with the chords. They read the chords from the not
 - Nothing cuts. A shape is worked out from the clock, and it changes into the next one without a sudden frame. The light of a hit takes about 60 ms to come up.
 - Shapes begin to change a little before the chord, so that they arrive on it.
 - With Reduce Motion on, or motion turned down to nothing, shapes hold still. A new chord comes in while the old one goes dark.
-- Studio shows the Ring's timeline in every look, because editing needs a timeline.
+- Studio shows the same timeline in every look, because editing needs one. Every look has its own way there and back, and at both ends of it the picture is just what it is without it.
 - A look that is not on screen gives its picture memory back.
 
 On an M3 Max, one picture of a finished song takes the graphics chip this long:

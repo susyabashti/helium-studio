@@ -54,6 +54,23 @@ static BloomPoint point(float4 position, float size, float least, float blur, fl
     return v;
 }
 
+/// Where a point goes when the flower becomes the timeline. `u` goes from the top to the bottom, and the angle from the left to the right,
+/// with a cut at the back of the flower.
+struct BloomFlight { float2 place; float3 light; float way; };
+
+static BloomFlight flightOf(float u, float angle, float side, constant BloomUniforms &b) {
+    float along = turned(angle + b.turn + M_PI_2_F) / M_PI_F, row = saturate(u + .25 * side / BloomRings) * b.laneCount;
+    int index = min(int(row), b.laneCount - 1);
+    BloomLane lane = b.lanes[index];
+    float down = row - index, late = .30 * abs(along) + .16 * u;
+    BloomFlight flight;
+    flight.place = float2(b.along.x + along * b.along.y, lane.middle + (1 - 2 * down) * lane.reach);
+    flight.way = smoothstep(0.0, 1.0, saturate((b.way - late * .62) / .56));
+    float ends = smoothstep(1.0, .97, abs(along)) * smoothstep(0.0, .08, down) * smoothstep(1.0, .92, down);
+    flight.light = lane.color * ends * .24;
+    return flight;
+}
+
 vertex BloomPoint bloomPetalVertex(uint vertexID [[vertex_id]], constant BloomUniforms &b [[buffer(LookBufferUniforms)]]) {
     int layer = vertexID / (BloomRings * BloomRound), index = vertexID % (BloomRings * BloomRound), column = index % BloomRound;
     float side = layer == 0 ? 1 : -1;
@@ -88,8 +105,18 @@ vertex BloomPoint bloomPetalVertex(uint vertexID [[vertex_id]], constant BloomUn
     float behind = turned(angle - b.head);
     light += float3(1, 1.04, 1.12) * b.think * exp(-behind * behind * (behind > 0 ? 70 : 2.2)) * exp(-u * 8);
 
-    float kept = wrapped(ring, 4) < .5 && column % 2 == 0 ? 1 : 1 - b.thin;
-    return point(position, size * b.lens / position.w, 1.4, abs(position.w - b.focus) * b.blur * b.lens / position.w, light * edge * (side > 0 ? 1 : .72) * kept);
+    float kept = wrapped(ring, 4) < .5 && column % 2 == 0 ? 1 : 1 - b.thin, pixels = size * b.lens / position.w, blur = abs(position.w - b.focus) * b.blur * b.lens / position.w;
+    light *= edge * (side > 0 ? 1 : .72) * kept;
+    if (b.way > 0) {
+        BloomFlight flight = flightOf(u, angle, side, b);
+        // It flies in a small arc, not all of them to the same side.
+        float2 from = position.xy / position.w, way = flight.place - from, arc = float2(-way.y, way.x) * .22 * side * sin(M_PI_F * flight.way);
+        position.xy = (mix(from, flight.place, flight.way) + arc) * position.w;
+        pixels = mix(pixels, b.grain, flight.way);
+        blur *= 1 - flight.way;
+        light = mix(light, flight.light, flight.way);
+    }
+    return point(position, pixels, 1.4, blur, light);
 }
 
 /// Beyond the petals the same points go on, faint and wide, and every kick runs out through them.
@@ -99,7 +126,7 @@ vertex BloomPoint bloomFieldVertex(uint vertexID [[vertex_id]], constant BloomUn
     for (int i = 0; i < b.kickCount; i++) wave += b.kicks[i].z * bump((v * 2.2 + .75 - b.kicks[i].x * 1.25) / .12);
     float r = 1.02 + 3.9 * v * v + .9 * v;
     float4 position = b.viewProjection * float4(cos(angle) * r, sin(angle) * r, -.10 - .35 * v + wave * .10, 1);
-    float3 light = float3(.30, .38, .85) * (.10 + .9 * wave) * b.fieldLight * smoothstep(0.0, .12, v) * (1 - smoothstep(.45, 1.0, v));
+    float3 light = float3(.30, .38, .85) * (.10 + .9 * wave) * b.fieldLight * smoothstep(.4, 0.0, b.way) * smoothstep(0.0, .12, v) * (1 - smoothstep(.45, 1.0, v));
     return point(position, .0085 * b.lens / position.w, 1.5, 0, light);
 }
 

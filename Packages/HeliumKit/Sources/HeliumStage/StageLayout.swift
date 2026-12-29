@@ -73,6 +73,11 @@ public struct TimelineLayout: Equatable, Sendable {
         return CGRect(x: frame.minX, y: frame.maxY - below - height, width: frame.width, height: height)
     }
 
+    /// All the lanes there are, the highest one first.
+    var rows: [(lane: Lane, frame: CGRect)] {
+        Lane.allCases.map { ($0, lane($0)) }.filter { $0.frame.height > 0.5 }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+
     public func x(of beat: Double) -> CGFloat { window.x(of: beat, in: frame) }
     public func beat(at x: CGFloat) -> Double { window.beat(at: x, in: frame) }
     public func width(of beats: Double) -> CGFloat { beats / window.span * frame.width }

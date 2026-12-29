@@ -247,7 +247,7 @@ struct LookDirectorTests {
         play(&director, input, from: 0, seconds: 1)
         #expect(director.frame.layers.map(\.look) == [.bloom])
         #expect(director.frame.glass.isEmpty && director.frame.longNotes.isEmpty && director.frame.lines.isEmpty)
-        // The timeline is the ring, whichever look there was before.
+        // The lanes are the ring, which lies flat already, whichever look there was before.
         input.view = .timeline
         play(&director, input, from: 2, seconds: 0.4)
         #expect(director.frame.layers.map(\.look) == [.bloom, .ring] && !director.frame.glass.isEmpty)

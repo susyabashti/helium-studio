@@ -32,7 +32,7 @@ struct SheetStage {
     /// The needle in points from the left end of the lanes, and how much it is to be seen.
     private(set) var needle = (x: 0.0, light: 0.0)
 
-    private var last: SongSheet?
+    private var last: SongSheet?, wasWanted = false
     private var page = SongSheet.Window(start: 0, span: Song.beats)
     private var book = ScoreBook(), scores: [Lane: (key: LaneScore.Key, score: LaneScore)] = [:]
     private var dim = [Double](repeating: 1, count: Lane.allCases.count)
@@ -45,17 +45,21 @@ struct SheetStage {
     var isSeen: Bool { share.value > 0.002 }
     var coversAll: Bool { share.value > 0.998 }
 
-    /// `isFlat` says that the ring lies straight, so that nobody sees one take the place of the other.
-    mutating func update(_ input: StageInput, at moment: Moment, live: Double, timeline: Timeline, isFlat: Bool, time: Double, seconds: Double, size: SIMD2<Double>) {
-        let isWanted = input.sheet != nil && input.view == .timeline, isCalm = input.isCalm
+    /// `isFlat` says that the ring lies straight, so that nobody sees one take the place of the other. While it is held, the sheet stays
+    /// as it is. `isThere` says that nobody sees it open or close, so that it does so at once.
+    mutating func update(_ input: StageInput, at moment: Moment, live: Double, timeline: Timeline, isFlat: Bool, isHeld: Bool, isThere: Bool, time: Double, seconds: Double, size: SIMD2<Double>) {
+        let isWanted = isHeld ? wasWanted : input.sheet != nil && input.view == .timeline, isCalm = input.isCalm
+        wasWanted = isWanted
         if let sheet = input.sheet { notice(sheet) }
         guard let song = input.sheet ?? last, isWanted || isSeen else {
             (last, place, flashes) = (nil, nil, [:])
             (share, way) = (Spring(0), Spring(0))
             return
         }
-        if isCalm {
-            (share, way) = (Spring(isWanted && isFlat ? 1 : 0), Spring(isWanted ? 1 : 0))
+        if isHeld {
+            (share, way) = (Spring(share.value), Spring(way.value))
+        } else if isCalm || isThere {
+            (share, way) = (Spring(isWanted && (isFlat || isThere) ? 1 : 0), Spring(isWanted ? 1 : 0))
         } else {
             way.move(to: isWanted && share.value > 0.98 ? 1 : 0, speed: 10, over: seconds)
             share.move(to: isWanted ? isFlat ? 1 : 0 : way.value > 0.004 ? 1 : 0, speed: 24, over: seconds)

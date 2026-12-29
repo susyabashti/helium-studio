@@ -10,7 +10,7 @@ struct LookFade {
 
     init(_ look: Look) { (from, to) = (look, look) }
 
-    mutating func move(to goal: Look, over seconds: Double) {
+    mutating func move(to goal: Look, over seconds: Double, inHaste: Bool = false) {
         if goal != to {
             if goal == from {
                 (from, to, way) = (to, from, 1 - way)                           // back to where it came from
@@ -18,7 +18,7 @@ struct LookFade {
                 (from, to, way) = (to, goal, 0)
             }
         }
-        way = min(way + seconds / (goal == to ? Self.length : Self.hurry), 1)
+        way = min(way + seconds / (goal == to && !inHaste ? Self.length : Self.hurry), 1)
         if way >= 1 { from = to }
     }
 

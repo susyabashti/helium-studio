@@ -188,9 +188,10 @@ struct AuroraLook {
             rings.append(SIMD4(0.05 + age * 0.66, 0.055 * strength * Self.fading(age, rise: 0.08, fall: 1.15), 0, 0.02))
         }
         uniforms.ringCount = fill(&uniforms.rings, with: rings.map { SIMD4<Float>($0) })
-        let open = 0.92 * listen * min(1, shape / 1.5), sway = 0.40 * sin(time * 0.23 + 0.6) + 0.16 * sin(time * 0.41)
-        picture.edges = hang(open: open, loose: mix(1, 1.15, listen), back: mix(0.62, 0.80, listen), tilt: (1 - listen) * sway, folds)
-        (uniforms.open, uniforms.edge) = (Float(open - 0.001), Float(0.001 + 0.20 * min(1, listen * 5)))
+        // On the way to the timeline it is drawn aside until there is nothing left of it.
+        let parted = smooth(0, 1, moment.passage), open = 0.92 * listen * min(1, shape / 1.5) + 1.75 * parted * max(1, shape / 1.6), sway = 0.40 * sin(time * 0.23 + 0.6) + 0.16 * sin(time * 0.41)
+        picture.edges = hang(open: open, loose: mix(1, 1.15, listen) + 0.35 * parted, back: mix(0.62, 0.80, listen), tilt: (1 - listen) * (1 - parted) * sway, folds)
+        (uniforms.open, uniforms.edge) = (Float(open - 0.001), Float(0.001 + 0.20 * min(1, (listen + parted) * 5)))
 
         // Three layers hang close together, so light has a little depth in the folds. Where the cloth faces whoever looks, nobody can tell
         // them apart, so there the middle one shines for all three. A line is only on that one, or its bends would be seen three times.
@@ -215,7 +216,7 @@ struct AuroraLook {
         // Somebody's voice is a ribbon between its two halves.
         let hum = SIMD3(2.3, -3.7, 5.9) * time * 1.2
         uniforms.hums = SIMD3<Float>(SIMD3(Self.turn(hum.x), Self.turn(hum.y), Self.turn(hum.z)))
-        (uniforms.loud, uniforms.wide, uniforms.voice) = (Float(0.012 + 0.085 * level), Float(min(1.05, 0.62 * shape)), Float(listen * (0.55 + 0.7 * level)))
+        (uniforms.loud, uniforms.wide, uniforms.voice) = (Float(0.012 + 0.085 * level), Float(min(1.05, 0.62 * shape)), Float(listen * (0.55 + 0.7 * level) * (1 - smooth(0, 0.4, moment.passage))))
 
         uniforms.ripples = SIMD3<Float>(SIMD3(Self.turn(time * 0.9), Self.turn(-time * 1.2), Self.turn(time * 1.7)))
         picture.uniforms = uniforms

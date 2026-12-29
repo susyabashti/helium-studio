@@ -30,6 +30,7 @@ typedef struct {
 enum { BloomRings = 58, BloomRound = 330 };             // the points of the flower, for each of its two layers
 enum { BloomFieldRings = 24, BloomFieldRound = 132 };   // and those beyond the petals
 enum { BloomThreadLength = 2600 };
+enum { BloomLaneCount = 24 };
 enum { BloomKickCount = 10, BloomStabCount = 16, BloomSparkCount = 40 };
 
 /// The shape a chord gives to the petals.
@@ -37,6 +38,12 @@ typedef struct {
     float petals, twist, width, turn;
     float weave;                            // how many times the finer pattern goes round
 } BloomShape;
+
+/// A lane of the timeline, where the points gather. Up is 1 and down is -1, as in the picture.
+typedef struct {
+    simd_float3 color;
+    float middle, reach;
+} BloomLane;
 
 typedef struct {
     simd_float4x4 viewProjection;
@@ -56,6 +63,11 @@ typedef struct {
     simd_float4 stabs[BloomStabCount];
     simd_float4 sparks[BloomSparkCount];    // how far out, at which angle, how bright
     int kickCount, stabCount, sparkCount;
+    float way, turn;                        // how far the points have flown into the lanes, and how far the flower is turned round
+    simd_float2 along;                      // the middle of the lanes, and how far they reach to each side
+    float grain;                            // how large a point is there, in pixels
+    BloomLane lanes[BloomLaneCount];
+    int laneCount;
 } BloomUniforms;
 
 // MARK: - Pixel

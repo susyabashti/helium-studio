@@ -17,10 +17,22 @@ struct LookDirector {
 
     init(_ look: Look) { fade = LookFade(look) }
 
-    mutating func move(to look: Look, over seconds: Double) {
-        fade.move(to: look, over: seconds)
+    /// `inHaste` says that somebody waits for it.
+    mutating func move(to look: Look, over seconds: Double, inHaste: Bool = false) {
+        fade.move(to: look, over: seconds, inHaste: inHaste)
         forget(Look.allCases.filter { !shows($0) })
     }
+
+    /// Shows a look at once, and nothing else.
+    mutating func show(_ look: Look) {
+        fade = LookFade(look)
+        forget(Look.allCases.filter { $0 != look })
+    }
+
+    /// The look that is to be seen, unless there are two.
+    var only: Look? { fade.shares.count == 1 ? fade.to : nil }
+    /// The one that comes, or is there.
+    var goal: Look { fade.to }
 
     func shows(_ look: Look) -> Bool { fade.shows(look) }
     var showsOnlyRing: Bool { fade.shares.allSatisfy { $0.look == .ring } }

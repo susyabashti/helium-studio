@@ -146,8 +146,19 @@ struct BloomLook {
         (uniforms.roll, uniforms.fieldRoll, uniforms.fieldLight) = (Float(roll), Float(roll * 0.35), Float(0.55 * (1 - 0.8 * listen)))
         (uniforms.head, uniforms.think) = (Float(.pi / 2 - moment.head * 2 * .pi - turn), Float(think * 2.6))
 
+        // On the way to the timeline every point has a place in one of the lanes, the heart of the flower at the top and its tips at the bottom.
+        if moment.passage > 0, let layout = moment.layout {
+            let size = moment.size, frame = layout.frame
+            uniforms.laneCount = fill(&uniforms.lanes, with: layout.rows.map { row -> BloomLane in
+                let middle = 1 - 2 * Double(row.frame.midY) / size.y, reach = Double(row.frame.height) * TimelineLayout.glass / size.y
+                return BloomLane(color: row.lane.look.color, middle: Float(middle), reach: Float(reach))
+            })
+            (uniforms.way, uniforms.turn) = (Float(moment.passage), Float(turn))
+            (uniforms.along, uniforms.grain) = ([Float(frame.midX / size.x * 2 - 1), Float(frame.width / size.x)], Float(1.5 * moment.scale.y))
+        }
+
         // Voices lie further out than the melody.
-        for line in moment.lines { picture.threads.add(line, strength: free, place: line.isVoice ? 0.80 : 0.56) }
+        for line in moment.lines { picture.threads.add(line, strength: free * smooth(0.35, 0, moment.passage), place: line.isVoice ? 0.80 : 0.56) }
         picture.uniforms = uniforms
         return picture
     }
