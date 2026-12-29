@@ -12,7 +12,7 @@ struct SoundsView: View {
     /// Hands something to the agent, as if somebody had said it.
     let say: (String) -> Void
 
-    private static let space = "Sounds"
+    private nonisolated static let space = "Sounds"
 
     var body: some View {
         GeometryReader { window in
