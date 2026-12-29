@@ -390,7 +390,7 @@ struct PackPanel: View {
     @State private var search = ""
 
     var body: some View {
-        let sounds = studio.bench.sounds, pads = lab.pads(matching: search), playing = Set(sounds.kept.isEmpty ? [] : studio.form.sections.flatMap { $0.loop.tracks.values.compactMap(\.sound?.id) })
+        let sounds = studio.bench.sounds, pads = lab.pads(matching: search), playing = sounds.kept.isEmpty ? [] : played
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(sounds.packs.count > 1 ? "My sample packs" : "My sample pack").font(.system(size: 17, weight: .semibold))
@@ -441,6 +441,13 @@ struct PackPanel: View {
         .padding([.horizontal, .bottom], 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("My sample packs")
+    }
+
+    /// The sounds that the open song plays.
+    private var played: Set<OwnSound.ID> {
+        var played = Set<OwnSound.ID>()
+        for section in studio.form.sections { for track in section.loop.tracks.values { if let sound = track.sound { played.insert(sound.id) } } }
+        return played
     }
 
     private func openPack() {
