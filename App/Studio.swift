@@ -815,16 +815,21 @@ final class Studio: Desk {
     func listen(to song: Song) async -> Impression? { await sound.listen(to: song) }
 
     /// Finds out what there is to know about a sound file, which is on this Mac or on the web, and keeps a copy of it.
-    func learn(_ place: URL) async throws -> Audio {
-        let file = place.isFileURL ? try await AudioFile.learn(place, shelf: shelf) : try await fetch(place)
-        if lost.remove(file.id) != nil, let known = session.audio.first(where: { $0.id == file.id }) { tell("“\(known.name)” is back") }
+    func learn(_ place: URL) async throws -> Audio { try await learn(place, isMusic: true) }
+
+    private func learn(_ place: URL, isMusic: Bool) async throws -> Audio {
+        let file = place.isFileURL ? try await AudioFile.learn(place, isMusic: isMusic, shelf: shelf) : try await fetch(place, isMusic: isMusic)
+        if lost.remove(file.id) != nil, let known = session.audio.first(where: { $0.id == file.id }) {
+            tell("“\(known.name)” is back")
+            apply()                                                          // a sound that is made of it can be heard again
+        }
         return file
     }
 
-    private func fetch(_ link: URL) async throws -> Audio {
+    private func fetch(_ link: URL, isMusic: Bool) async throws -> Audio {
         let (file, name) = try await Download.fetch(link)
         defer { try? FileManager.default.removeItem(at: file) }
-        return try await AudioFile.learn(file, name: name, source: link.absoluteString, shelf: shelf)
+        return try await AudioFile.learn(file, name: name, source: link.absoluteString, isMusic: isMusic, shelf: shelf)
     }
 
     /// Has a part of a sound file ready, so that it can be heard from its first moment on.
@@ -1040,6 +1045,11 @@ final class Studio: Desk {
     func taste(_ sound: OwnSound) async -> Taste? {
         let taste = await bench.taste(of: sound).value
         return Taste(portraits: taste.portraits, recording: await Task.detached { Recording(taste) }.value)
+    }
+
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet) {
+        let file = try await learn(place, isMusic: false), shelf = shelf
+        return (file, try await Task.detached(priority: .userInitiated) { try Cutter.snippet(of: file, from: from, to: to, shelf: shelf) }.value)
     }
 
     func portray(_ recording: Recording) async -> Portrait? { await Task.detached { Portrait(recording) }.value }

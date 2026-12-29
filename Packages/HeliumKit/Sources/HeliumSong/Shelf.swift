@@ -10,9 +10,16 @@ public struct Shelf: Sendable {
 
     /// Where a file is, or would be. A song can come from anywhere, so a file with a name that no file here has is nowhere.
     public func place(of file: Audio) -> URL? {
-        let isName = file.id.count == 64 && file.id.allSatisfy { "0123456789abcdef".contains($0) }
-        guard isName, (1...8).contains(file.kind.count), file.kind.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        return folder.appending(path: "\(file.id).\(file.kind)")
+        place(named: file.fileName)
+    }
+
+    public func place(named name: String) -> URL? { Self.isName(name) ? folder.appending(path: name) : nil }
+
+    /// Whether a file on a shelf can be called that.
+    static func isName(_ name: String) -> Bool {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 64, parts[0].allSatisfy({ "0123456789abcdef".contains($0) }) else { return false }
+        return (1...8).contains(parts[1].count) && parts[1].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     public func has(_ file: Audio) -> Bool { place(of: file).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }

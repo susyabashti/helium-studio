@@ -61,6 +61,10 @@ final class TestDesk: Desk {
     var goal: Portrait?
     var auditions: [[String]] = []
     func taste(_ sound: OwnSound) async -> Taste? { Taste(portraits: sound.hits.map { _ in portrait }, recording: Recording(samples: [1, 2, 3, 4], rate: 10)) }
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet) {
+        let file = try await learn(place), note = file.key == nil ? nil : 50.12
+        return (file, Snippet(file: file.fileName, from: from ?? 0.01, to: to ?? file.seconds, note: note))
+    }
     func portray(_ recording: Recording) async -> Portrait? { goal }
     func audition(_ sounds: [OwnSound]) { auditions.append(sounds.map(\.name)) }
     /// What the person sees. Nil is the ring.

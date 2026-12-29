@@ -118,6 +118,40 @@ struct MakingSoundsTests {
         #expect(await succeed("sound_make", #"{"sounds":[\#(Self.horn)]}"#).contains("it has 24 dB more from 45 to 90 Hz, 10 dB less from 720 to 1440 Hz."))
     }
 
+    @Test func aSoundCanBeMadeOfRecordings() async throws {
+        let id = String(repeating: "a", count: 64), other = String(repeating: "b", count: 64)
+        desk.files = ["oud.wav": Audio(id: id, name: "oud", kind: "wav", seconds: 2, key: "D minor", source: "https://example.org/oud.wav"), "door.wav": Audio(id: other, name: "door", kind: "wav", seconds: 1)]
+        let made = await succeed("sound_make", #"{"sounds":[{"name":"Desert oud","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav","credit":"Somebody, CC0","loop":true},"level":-3},{"source":[{"file":"https://example.org/door.wav","from":0.1,"to":0.4,"note":"D4"}]}]}}]}"#)
+        #expect(made.contains("“oud”, 2 seconds long: seconds 0.01 to 2 are used. Helium hears the note D3 in it, 12 cents high, which it puts right."), "\(made)")
+        #expect(made.contains("“door”, 1 second long") || made.contains("“door”, 1 seconds long: seconds 0.1 to 0.4 are used. Helium hears no single note in it."), "\(made)")
+        let sound = desk.sounds.ideas[0], snippets = sound.hits[0].design.snippets
+        #expect(snippets == [Snippet(file: id + ".wav", from: 0.01, to: 2, note: 50.12, loop: .somewhere), Snippet(file: other + ".wav", from: 0.1, to: 0.4, note: 62)])
+        #expect(sound.files.map(\.credit) == ["Somebody, CC0", nil])
+
+        // The song knows its files, and lets go of them with the sound.
+        _ = await succeed("track_add", #"{"name":"Oud","instrument":"Desert oud","notes":[{"pitches":["D3"],"beats":[0]}]}"#)
+        #expect(desk.form.audio == [id, other] && desk.session.audio.map(\.id) == [id, other] && desk.session.tidy.audio.count == 2)
+        let again = try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(desk.session))
+        #expect(again.song.tracks.values.first?.sound == sound)
+
+        #expect(sound.home == 62)
+        let hit = await succeed("sound_make", #"{"sounds":[{"name":"Oud hit","kind":"hit","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav"}}]}}]}"#)
+        #expect(hit.contains("It sounds as it is.") && desk.sounds.ideas[0].hits[0].design.snippets[0].note == nil && desk.sounds.ideas[0].home == 60)
+        _ = await succeed("sound_set", #"{"sound":"Oud","play":true}"#)
+
+        // Its recipe can be used for another version as it is.
+        let recipe = await succeed("sounds_get", #"{"sound":"Desert oud"}"#)
+        #expect(recipe.contains("Made with “oud” from https://example.org/oud.wav, Somebody, CC0 and “door”."), "\(recipe)")
+        let text = try #require(recipe.components(separatedBy: "recipe: ").last)
+        _ = await succeed("sound_make", #"{"sounds":[{"name":"Deeper oud","like":"Desert oud","recipe":\#(text)}]}"#)
+        #expect(desk.sounds.ideas[0].hits == sound.hits && desk.sounds.ideas[0].files.map(\.id) == [id, other])
+
+        await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"recording"}}]}}]}"#, "haven't dropped a recording")
+        await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"https://example.org/none.wav"}}]}}]}"#, "nothing at")
+        await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav","from":5,"to":6}}]}}]}"#, "only 2 seconds long")
+        await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav","loop":[1.5,0.5]}}]}}]}"#, "[start, end]")
+    }
+
     /// The recipes that agents read have to work, and to sound like what they say.
     @Test func theExampleInTheTextIsARealSound() async throws {
         let text = Tools.makingSounds, start = try #require(text.range(of: "An epic brass section:\n")).upperBound

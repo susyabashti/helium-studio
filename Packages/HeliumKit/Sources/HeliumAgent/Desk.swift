@@ -34,6 +34,8 @@ public protocol Desk: AnyObject, Sendable {
     func taste(_ sound: OwnSound) async -> Taste?
     /// The same for a recording, to compare them.
     func portray(_ recording: Recording) async -> Portrait?
+    /// Gets a sound file and puts it on the shelf, and finds the part of it that is meant and the note in there.
+    func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet)
     /// Plays sounds to the person, one after the other and outside of the song.
     func audition(_ sounds: [OwnSound])
     /// The effects by others that are installed on this Mac.

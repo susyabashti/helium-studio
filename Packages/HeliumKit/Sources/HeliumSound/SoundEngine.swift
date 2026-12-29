@@ -184,7 +184,7 @@ public final class SoundEngine {
         }
         start()
         guard engine.isRunning else { return }
-        soloist.scheduleBuffer(buffer, at: nil)
+        soloist.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
         soloist.play()
         try? await Task.sleep(for: .seconds(taste.seconds))
     }

@@ -99,6 +99,7 @@ A recipe has up to twelve layers and a finish. A layer starts with something tha
 - **You listen too.** New sounds are played to you one after another, while the song is silent for a moment.
 - **Six dials do the rest.** Darker or brighter, smaller or bigger, softer or harder start, cleaner or rougher, shorter or longer, closer or farther away. Each works on every sound, whatever its recipe is.
 - **Good ones are kept in packs.** A pack is a file in `~/Library/Application Support/Helium Studio/Sounds`, and any song can use what is in it. A song has its own copy of the sounds that it plays, so it sounds the same on another Mac and long after you have changed a sound.
+- **Real recordings can be part of it.** A layer can be a sound file: a free one from the web, one on your Mac, or a few seconds of the recording that you dropped. Helium cuts out the part where something is heard, finds the note in it, and plays it in tune on every key ([Cutting.swift](../Packages/HeliumKit/Sources/HeliumSound/Cutting.swift)). Who made it and what they allow is kept with the sound.
 - **Three kinds.** `notes` is played higher and lower. `hit` is one event that always plays to its end, such as an impact or a riser. `kit` has a sound for each drum.
 
 Helium plays a recipe once for every third note and then uses that like the recordings of its other instruments ([Baking.swift](../Packages/HeliumKit/Sources/HeliumSound/Baking.swift)). So a sound with 40 voices costs the song no more than a flute does. While a new version is on its way, the one before it is still heard.

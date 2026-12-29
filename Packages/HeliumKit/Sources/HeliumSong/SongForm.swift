@@ -71,7 +71,14 @@ public struct SongForm: Hashable, Sendable {
     }
 
     /// The sound files that are played in it.
-    public var audio: Set<Audio.ID> { Set(sections.flatMap { $0.loop.tracks.values.compactMap { $0.clip?.audio } }) }
+    public var audio: Set<Audio.ID> {
+        sections.reduce(into: []) { files, section in
+            for track in section.loop.tracks.values {
+                if let clip = track.clip { files.insert(clip.audio) }
+                if let sound = track.sound { files.formUnion(sound.files.filter { sound.fileNames.contains($0.fileName) }.map(\.id)) }
+            }
+        }
+    }
 
     /// The one section that somebody can mean by a name, however they write it. Nil if there is none, or more than one.
     public func section(called name: String) -> Section? {

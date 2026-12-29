@@ -29,7 +29,7 @@ final class DesignPlayer: @unchecked Sendable {
     private let seconds: Double, steady: Double?
 
     /// Something that only happens once never goes round.
-    init(_ design: Design, once: Bool) {
+    init(_ design: Design, home: Double, once: Bool) {
         self.design = design
         let longest = design.layers.flatMap { layer in Design.Knob.allCases.compactMap { layer.values[$0]?.length } }.max() ?? 0
         let slowest = (design.layers.flatMap { $0.values.values.compactMap(\.wobble?.rate) } + [1]).min()!
@@ -65,6 +65,10 @@ final class DesignPlayer: @unchecked Sendable {
             if case .recorded(let instrument) = layer.source, let recorded = Tones.read(instrument) {
                 tones.append(recorded)
                 (next.tones, next.toneCount) = (recorded.list.baseAddress, Int32(recorded.list.count))
+            }
+            if case .files(let snippets) = layer.source, let cut = Tones.cut(snippets, home: home) {
+                tones.append(cut)
+                (next.tones, next.toneCount) = (cut.list.baseAddress, Int32(cut.list.count))
             }
             (next.colour, next.ring) = (value(.color), value(.ring))
             (next.shift, next.hertz) = (value(.octave) * 12 + value(.semitones), value(.hertz))
@@ -110,7 +114,7 @@ final class DesignPlayer: @unchecked Sendable {
         case .wave(.noise): return (HeliumSourceNoise, 0.5, [])
         case .wave(.string): return (HeliumSourceString, 0.8, [])
         case .wave(.body): return (HeliumSourceBody, 0.4, layer.partials.flatMap(\.self))
-        case .recorded: return (HeliumSourceTones, 0.9, [])
+        case .recorded, .files: return (HeliumSourceTones, 0.9, [])
         }
     }
 
@@ -122,7 +126,7 @@ final class DesignPlayer: @unchecked Sendable {
 
     /// One note, from its first moment until it has died away, or can go round.
     func play(_ pitch: Double, gain: Float = 1) -> Tone {
-        let frames = Int(seconds * Double(HELIUM_TONE_RATE))
+        var frames = Int(seconds * Double(HELIUM_TONE_RATE))
         let left = UnsafeMutableBufferPointer<Float>.allocate(capacity: frames), right = UnsafeMutableBufferPointer<Float>.allocate(capacity: frames)
         helium_design_play(pointer, Float(pitch), Int32(frames), left.baseAddress, right.baseAddress)
         var loop = 0..<0
@@ -131,6 +135,8 @@ final class DesignPlayer: @unchecked Sendable {
             helium_design_loop(left.baseAddress, right.baseAddress, Int32(steady * Double(HELIUM_TONE_RATE)), Int32(frames), &start, &end)
             loop = Int(start)..<Int(end)
         } else {
+            // It can be over long before that, and what nobody hears only takes up room.
+            while frames > 9600, (frames - 4800..<frames).allSatisfy({ abs(left[$0]) + abs(right[$0]) < 1e-5 }) { frames -= 4800 }
             let fall = min(Int(0.25 * Double(HELIUM_TONE_RATE)), frames / 4)
             for index in 0..<fall {
                 let share = Float(fall - index) / Float(fall)
@@ -139,7 +145,7 @@ final class DesignPlayer: @unchecked Sendable {
             }
         }
         if gain != 1 { for index in 0..<frames { (left[index], right[index]) = (left[index] * gain, right[index] * gain) } }
-        return Tone(left: left, right: right, pitch: pitch, loop: loop)
+        return Tone(left: .init(rebasing: left[..<frames]), right: .init(rebasing: right[..<frames]), pitch: pitch, loop: loop)
     }
 }
 
@@ -213,7 +219,7 @@ actor Bakery {
     private func oven(for key: Batch.Key) -> Task<Oven, Never> {
         if let oven = ovens[key] { return oven }
         let task = Task.detached(priority: .userInitiated) {
-            let players = key.hits.map { DesignPlayer($0.design, once: key.kind != .notes) }
+            let players = key.hits.map { DesignPlayer($0.design, home: Double(key.home), once: key.kind != .notes) }
             let firsts = players.map { $0.play(Double(key.home)) }, gains = firsts.map { Self.gain(of: $0, once: key.kind != .notes) }
             var first: Tone?
             if key.kind != .kit, let tone = firsts.first {

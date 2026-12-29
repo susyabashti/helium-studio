@@ -40,13 +40,17 @@ public struct Design: Hashable, Sendable {
         case wave(Wave)
         /// An instrument that people recorded.
         case recorded(Instrument)
+        /// Parts of sound files. If there are several, each is for the notes up to its top one.
+        case files([Snippet])
 
+        /// Those that have a name.
         public static let all: [Source] = Wave.allCases.map(Source.wave) + Instrument.allCases.filter { $0.isRecorded && !$0.isKit }.map(Source.recorded)
 
         public var name: String {
             switch self {
             case .wave(let wave): wave.rawValue
             case .recorded(let instrument): instrument.name
+            case .files: "a sound file"
             }
         }
     }

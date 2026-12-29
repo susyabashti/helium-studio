@@ -103,6 +103,16 @@ public enum Change: Hashable, Codable, Sendable {
         }
     }
 
+    /// The sound of somebody's own that a track gets with it.
+    var ownSound: OwnSound? {
+        switch self {
+        case .add(_, let track): track.sound
+        case .sound(_, let sound): sound
+        case .within(_, let change): change.ownSound
+        default: nil
+        }
+    }
+
     /// The instrument that a track gets with it.
     var instrument: Instrument? {
         switch self {
