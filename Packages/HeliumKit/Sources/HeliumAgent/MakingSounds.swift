@@ -197,14 +197,43 @@ extension Tools {
             answer.text = [line(sound, lanes, desk), answer.text, dials(of: sound), credits.isEmpty ? "" : "Made with \(join(credits)).", recipe].filter { !$0.isEmpty }.joined(separator: "\n")
             return answer
         }
+        if let search = try arguments.text("search") {
+            let words = search.lowercased().split(separator: " ")
+            let found = desk.sounds.ideas.map { ($0, "") } + desk.sounds.packs.flatMap { pack in pack.sounds.map { ($0, pack.name) } }
+            let hits = found.filter { sound, pack in words.allSatisfy { "\(sound.name) \(sound.about) \(pack)".lowercased().contains($0) } }.map(\.0)
+            guard !hits.isEmpty else { return ToolAnswer("No sound of theirs has “\(search)” in it.") }
+            return ToolAnswer((hits.prefix(40).map { "- " + line($0, [], desk) } + (hits.count > 40 ? ["and \(hits.count - 40) more."] : [])).joined(separator: "\n"))
+        }
         let sounds = desk.sounds, song = desk.session.song
         func tracks(_ sound: OwnSound) -> [Lane] { Lane.allCases.filter { song.tracks[$0]?.sound?.id == sound.id } }
         var lines: [String] = []
         if !sounds.ideas.isEmpty { lines += ["Just made, and not kept yet:"] + sounds.ideas.map { "- " + line($0, tracks($0), desk) } }
-        for pack in sounds.packs { lines += ["Pack “\(pack.name)”\(pack.sounds.isEmpty ? ", which is empty" : ""):"] + pack.sounds.map { "- " + line($0, tracks($0), desk) } }
+        for pack in sounds.packs {
+            guard pack.sounds.count <= 40 else {
+                lines.append(summary(of: pack))
+                continue
+            }
+            lines += ["Pack “\(pack.name)”\(pack.sounds.isEmpty ? ", which is empty" : ""):"] + pack.sounds.map { "- " + line($0, tracks($0), desk) }
+        }
         let others = Lane.allCases.compactMap { lane in song.tracks[lane]?.sound.flatMap { sound in sounds.all.contains { $0.id == sound.id } ? nil : (lane, sound) } }
         if !others.isEmpty { lines += ["Only in this song:"] + others.map { "- " + line($0.1, [$0.0], desk) } }
         return ToolAnswer(lines.isEmpty ? "Nobody has made a sound yet. Make one with sound_make." : lines.joined(separator: "\n"))
+    }
+
+    /// What there is in a pack that is too large to list.
+    private static func summary(of pack: Pack) -> String {
+        let kinds = Dictionary(grouping: pack.sounds.filter { $0.kind != .kit }) { $0.about.hasPrefix("A loop") ? "Loops" : $0.about.isEmpty ? "Others" : $0.about }.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }
+        let some = kinds.prefix(14).map { "\($0.key) (\($0.value.count), such as “\($0.value[0].name)”)" }
+        return "Pack “\(pack.name)” with \(pack.sounds.count) sounds: \(some.joined(separator: ", "))\(kinds.count > 14 ? " and more" : ""). Find them with search."
+    }
+
+    @MainActor
+    static func packAdd(_ arguments: Arguments, _ desk: any Desk) async throws -> String {
+        let place = try place(of: arguments.require("file", arguments.text("file")))
+        let (pack, left) = try await desk.addPack(place, named: try arguments.text("name"), credit: try arguments.text("credit"))
+        let kit = pack.sounds.first { $0.kind == .kit }
+        return summary(of: pack) + (kit.map { " “\($0.name)” is a kit with \(join($0.hits.compactMap { $0.drum?.name }))." } ?? "") + (left > 0 ? " \(left) files were left out, because they are longer than \(Int(Snippet.longest)) seconds, or Helium can't read them, or there were too many." : "")
+            + " They can hear any of them with sounds_get and play."
     }
 
     @MainActor

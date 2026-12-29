@@ -152,6 +152,21 @@ struct MakingSoundsTests {
         await refuse("sound_make", #"{"sounds":[{"name":"A","recipe":{"layers":[{"source":{"file":"https://example.org/oud.wav","loop":[1.5,0.5]}}]}}]}"#, "[start, end]")
     }
 
+    @Test func aLargePackIsSearched() async throws {
+        let blip = Design([.init(.wave(.sine), [.shape: [(0, 1), (0.1, 0)]])])
+        desk.samples = [OwnSound(name: "Night kit", kind: .kit, [.init(name: "Kick 1", drum: .kick, blip), .init(name: "Clap 1", drum: .clap, blip)])]
+            + (1...30).map { OwnSound(name: "Kick \($0)", about: "Kick", kind: .hit, blip) } + (1...20).map { OwnSound(name: "Clap \($0)", about: "Clap", kind: .hit, blip) }
+        let added = await succeed("pack_add", #"{"file":"https://example.org/Night.zip","credit":"Somebody, CC0"}"#)
+        #expect(added.contains("Pack “Night” with 51 sounds: Kick (30, such as “Kick 1”), Clap (20, such as “Clap 1”). Find"), "\(added)")
+        #expect(added.contains("“Night kit” is a kit with kick and clap.") && added.contains("2 files were left out"))
+        let list = await succeed("sounds_get")
+        #expect(list.contains("Find them with search") && !list.contains("Clap 7"))
+        #expect(await succeed("sounds_get", #"{"search":"clap night"}"#).components(separatedBy: "\n").count == 21 - 1)
+        #expect(await succeed("sounds_get", #"{"search":"cowbell"}"#).contains("No sound of theirs"))
+        #expect(await succeed("track_add", #"{"name":"Beat","instrument":"night kit","notes":[{"pitches":["kick"],"beats":[0,4]}]}"#).contains("Night kit"))
+        await refuse("pack_add", "{}", "file is missing")
+    }
+
     /// The recipes that agents read have to work, and to sound like what they say.
     @Test func theExampleInTheTextIsARealSound() async throws {
         let text = Tools.makingSounds, start = try #require(text.range(of: "An epic brass section:\n")).upperBound
@@ -161,6 +176,6 @@ struct MakingSoundsTests {
         #expect(words.contains("goes on for as long as it is held") && words.contains("wide"), "\(words)")
         #expect(Recording(taste).rate == 24_000 && abs(Recording(taste).seconds - taste.seconds) < 0.001)
         for tool in Tools.all { #expect((try? JSONSerialization.jsonObject(with: Data(tool.schema.utf8))) != nil, "\(tool.name)") }
-        #expect(Tools.waits("sound_make") && Tools.waits("sounds_get") && Tools.waits("sound_set"))
+        #expect(Tools.waits("sound_make") && Tools.waits("sounds_get") && Tools.waits("sound_set") && Tools.waits("pack_add"))
     }
 }

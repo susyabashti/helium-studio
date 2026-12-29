@@ -79,6 +79,43 @@ struct CuttingTests {
         #expect(sound.reach(of: .length).lowerBound < -0.5)
     }
 
+    @Test func aFolderBecomesAPack() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Helium-\(UUID().uuidString)/Desert"), outside = folder.deletingLastPathComponent().appending(path: "Secret Kick.wav")
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        func write(_ name: String, _ wave: (Double) -> Double) throws {
+            let place = folder.appending(path: name)
+            try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Recording(samples: (0..<30_000).map { Int16(max(-1, min(wave(Double($0) / 44_100), 1)) * 32_000) }, rate: 44_100).file.write(to: place)
+        }
+        try write("Drums/Kick 1.wav") { exp(-$0 * 9) * sin(2 * .pi * 55 * $0) }
+        try write("Drums/Snare 1.wav") { exp(-$0 * 14) * sin(9000 * $0 * $0) }
+        try write("Horn.wav", reed(hertz(55), from: 0.02, to: 0.6))
+        try write("../Secret Kick.wav") { sin(300 * $0) }
+        try Data("no sound".utf8).write(to: folder.appending(path: "Broken.wav"))
+        try Data("text".utf8).write(to: folder.appending(path: "License.txt"))
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "Kick link.wav"), withDestinationURL: outside)
+        #expect(PackFolder.isOne(folder) && PackFolder.isOne(URL(filePath: "/a/Night.ZIP")) && !PackFolder.isOne(outside))
+
+        let shelf = Self.shelf
+        let (pack, left) = try await PackFolder.read(folder, named: "Desert", shelf: shelf) { place in
+            let data = try Data(contentsOf: place)
+            guard data.starts(with: Data("RIFF".utf8)) else { throw CocoaError(.fileReadCorruptFile) }
+            let digit = place.lastPathComponent.hasPrefix("Kick") ? "1a" : place.lastPathComponent.hasPrefix("Snare") ? "2b" : "3c"
+            let file = Audio(id: String(repeating: digit, count: 32), name: place.deletingPathExtension().lastPathComponent, kind: "wav", seconds: 30_000 / 44_100)
+            try shelf.keep(data, as: file)
+            return file
+        }
+        #expect(left == 1 && pack.sounds.map(\.name) == ["Desert kit", "Kick 1", "Snare 1", "Horn"], "\(pack.sounds.map(\.name)), \(left)")
+        let horn = try #require(pack.sounds.last)
+        #expect(horn.kind == .notes && horn.home == 55 && horn.hits[0].design.snippets[0].note.map { abs($0 - 55) < 0.08 } == true)
+        let kit = await Tryout.taste(pack.sounds[0])
+        #expect(kit.portraits.count == 2 && kit.portraits.allSatisfy { !$0.isHeld && $0.seconds > 0.2 })
+
+        // It can go to another Mac with everything that is in it.
+        let packed = shelf.packed(pack)
+        #expect(packed.sounds[0].files.allSatisfy { $0.file?.isEmpty == false } && packed.sounds[1].files[0].file == nil && packed.sounds[3].files[0].file != nil)
+    }
+
     /// Several files, each for the keys around it.
     @Test func everyKeyHasItsFile() async throws {
         let low = try Cutter.snippet(of: file("d", seconds: 1.2, reed(hertz(48), from: 0, to: 1.2)), shelf: Self.shelf), high = try Cutter.snippet(of: file("e", seconds: 1.2, reed(hertz(72), from: 0, to: 1.2)), shelf: Self.shelf)

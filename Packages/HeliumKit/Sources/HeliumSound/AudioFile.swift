@@ -90,6 +90,22 @@ public enum AudioFile {
         return session
     }
 
+    /// The same for a pack that somebody else has made.
+    static func unpack(_ pack: Pack, shelf: Shelf = Shelf()) -> Pack {
+        var pack = pack
+        for index in pack.sounds.indices {
+            pack.sounds[index].files = pack.sounds[index].files.map { file in
+                guard let sound = file.file else { return file }
+                var hash = SHA256(), plain = file
+                hash.update(data: sound)
+                if name(of: hash) == file.id, !shelf.has(file) { try? shelf.keep(sound, as: file) }
+                plain.file = nil
+                return plain
+            }
+        }
+        return pack
+    }
+
     private static func study(_ file: inout Audio, at place: URL, isMusic: Bool) async throws {
         guard let sound = try? AVAudioFile(forReading: place), sound.length > 0 else { throw Problem.unreadable(file.name) }
         let rate = sound.processingFormat.sampleRate

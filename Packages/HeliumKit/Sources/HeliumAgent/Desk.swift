@@ -36,6 +36,8 @@ public protocol Desk: AnyObject, Sendable {
     func portray(_ recording: Recording) async -> Portrait?
     /// Gets a sound file and puts it on the shelf, and finds the part of it that is meant and the note in there.
     func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet)
+    /// Takes in a pack of samples from a folder, a zip file or a link to one. `left` is how many of its files were left out.
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int)
     /// Plays sounds to the person, one after the other and outside of the song.
     func audition(_ sounds: [OwnSound])
     /// The effects by others that are installed on this Mac.

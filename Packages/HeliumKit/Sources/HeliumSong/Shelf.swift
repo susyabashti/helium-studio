@@ -39,6 +39,17 @@ public struct Shelf: Sendable {
         try sound.write(to: place, options: .atomic)
     }
 
+    /// The same for a pack. A file that several sounds need is in there once.
+    public func packed(_ pack: Pack) -> Pack {
+        var pack = pack, done: Set<Audio.ID> = []
+        for sound in pack.sounds.indices {
+            for index in pack.sounds[sound].files.indices where done.insert(pack.sounds[sound].files[index].id).inserted {
+                pack.sounds[sound].files[index].file = place(of: pack.sounds[sound].files[index]).flatMap { try? Data(contentsOf: $0) }
+            }
+        }
+        return pack
+    }
+
     /// A session that can go anywhere, because it has its sound files with it.
     public func packed(_ session: Session) -> Session {
         var packed = session.tidy

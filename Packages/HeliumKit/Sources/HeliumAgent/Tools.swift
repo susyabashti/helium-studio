@@ -114,8 +114,9 @@ public enum Tools {
         ),
         Tool(
             name: "sounds_get", title: "Look at their sounds",
-            about: "Lists the sounds that they have made here: the last ideas, and those they keep in packs, which every song can use. With sound, it gives you the recipe of one, what Helium hears in it, and the sound itself.",
+            about: "Lists the sounds that they have made here: the last ideas, and those they keep in packs, which every song can use. Of a large pack it only says what kinds there are, so search in it. With sound, it gives you the recipe of one, what Helium hears in it, and the sound itself.",
             schema: object([
+                ("search", #"{"type":"string","description":"Only sounds with these words in their name, their line or their pack, such as clap."}"#),
                 ("sound", #"{"type":"string","description":"The name of a sound, or of a track that plays one."}"#),
                 ("play", #"{"type":"boolean","description":"true plays it to the person, too."}"#),
             ]),
@@ -134,6 +135,15 @@ public enum Tools {
                 ("play", #"{"type":"boolean","description":"true plays it to them on its own. That is the default when the dials change and no track plays it."}"#),
                 ("caption", caption),
             ], required: ["sound"])
+        ),
+        Tool(
+            name: "pack_add", title: "Take in a sample pack",
+            about: "Takes in a whole pack of samples: a folder or a zip file on this Mac, or an https link to a zip file. Every sound file of up to 20 seconds in it becomes a sound that tracks can play by its name, and the drums become a kit as well. Use it when they name a pack that they have, or when you find a free one on the web that everybody may use. For a single file, use sound_make.",
+            schema: object([
+                ("file", #"{"type":"string","description":"The path of a folder or a zip file, or the link to a zip file."}"#),
+                ("name", #"{"type":"string","description":"What to call the pack. Its own name if you leave it out."}"#),
+                ("credit", #"{"type":"string","description":"Who made it, and the license."}"#),
+            ], required: ["file"])
         ),
         Tool(
             name: "chords_set", title: "Set the chords",
@@ -355,7 +365,7 @@ public enum Tools {
     ]
 
     /// These wait for the person or for something to load, and other calls can come in meanwhile.
-    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export", "sound_make", "sounds_get", "sound_set"].contains(tool) }
+    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export", "sound_make", "sounds_get", "sound_set", "pack_add"].contains(tool) }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }

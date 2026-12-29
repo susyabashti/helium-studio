@@ -65,6 +65,13 @@ final class TestDesk: Desk {
         let file = try await learn(place), note = file.key == nil ? nil : 50.12
         return (file, Snippet(file: file.fileName, from: from ?? 0.01, to: to ?? file.seconds, note: note))
     }
+    /// Every pack that somebody can find has these sounds in it.
+    var samples: [OwnSound] = []
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int) {
+        let pack = Pack(name: name ?? place.deletingPathExtension().lastPathComponent, samples)
+        sounds.add(pack)
+        return (pack, 2)
+    }
     func portray(_ recording: Recording) async -> Portrait? { goal }
     func audition(_ sounds: [OwnSound]) { auditions.append(sounds.map(\.name)) }
     /// What the person sees. Nil is the ring.

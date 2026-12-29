@@ -1047,6 +1047,27 @@ final class Studio: Desk {
         return Taste(portraits: taste.portraits, recording: await Task.detached { Recording(taste) }.value)
     }
 
+    func addPack(_ place: URL, named name: String?, credit: String?) async throws -> (pack: Pack, left: Int) {
+        var file = place, link: (file: URL, name: String)?
+        if !place.isFileURL {
+            link = try await Download.fetch(place, isPack: true)
+            file = link!.file
+        }
+        defer { if let link { try? FileManager.default.removeItem(at: link.file) } }
+        return try await bench.add(file, named: name ?? link?.name, credit: credit, source: place.isFileURL ? nil : place.absoluteString)
+    }
+
+    /// The same for packs that somebody drops on the window.
+    func addPacks(_ places: [URL]) {
+        for place in places {
+            let name = place.deletingPathExtension().lastPathComponent
+            run("Unpacking “\(name)”") { [self] in
+                let (pack, _) = try await bench.add(place) { [weak self] way in Task { @MainActor in if self?.errand != nil { self?.errand = "Listening to “\(name)”, \(Int(way * 100)) %" } } }
+                tell("“\(pack.name)” is one of your packs now, with \(pack.sounds.count) sounds")
+            }
+        }
+    }
+
     func snip(_ place: URL, from: Double?, to: Double?) async throws -> (file: Audio, part: Snippet) {
         let file = try await learn(place, isMusic: false), shelf = shelf
         return (file, try await Task.detached(priority: .userInitiated) { try Cutter.snippet(of: file, from: from, to: to, shelf: shelf) }.value)

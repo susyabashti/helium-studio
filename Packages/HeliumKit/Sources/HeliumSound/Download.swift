@@ -11,22 +11,24 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
     private let link: URL
     private var answer: CheckedContinuation<(file: URL, name: String), any Error>?
     private var problem: AudioFile.Problem?
+    /// A zip file with a pack in it is meant, and no single sound.
+    private let isPack: Bool
 
-    private init(_ link: URL) { self.link = link }
+    private init(_ link: URL, isPack: Bool) { (self.link, self.isPack) = (link, isPack) }
 
     /// The file is in a folder for things that nobody needs for long, and the name is what the server calls it.
-    public static func fetch(_ link: URL) async throws -> (file: URL, name: String) {
+    public static func fetch(_ link: URL, isPack: Bool = false) async throws -> (file: URL, name: String) {
         // No cookies and no passwords: a file that everybody may have needs neither.
-        try await fetch(link, with: .ephemeral)
+        try await fetch(link, isPack: isPack, with: .ephemeral)
     }
 
-    static func fetch(_ link: URL, with settings: URLSessionConfiguration) async throws -> (file: URL, name: String) {
+    static func fetch(_ link: URL, isPack: Bool = false, with settings: URLSessionConfiguration) async throws -> (file: URL, name: String) {
         guard Audio.isPublic(link) else { throw AudioFile.Problem("Helium only fetches files from https links on the web, and \(link.absoluteString) is not one.") }
         let queue = OperationQueue()
         (settings.timeoutIntervalForRequest, settings.timeoutIntervalForResource) = (30, 300)
-        settings.httpAdditionalHeaders = ["Accept": "audio/*, */*;q=0.5"]
+        settings.httpAdditionalHeaders = ["Accept": isPack ? "*/*" : "audio/*, */*;q=0.5"]
         queue.maxConcurrentOperationCount = 1
-        let download = Download(link), session = URLSession(configuration: settings, delegate: download, delegateQueue: queue), task = session.downloadTask(with: link)
+        let download = Download(link, isPack: isPack), session = URLSession(configuration: settings, delegate: download, delegateQueue: queue), task = session.downloadTask(with: link)
         defer { session.finishTasksAndInvalidate() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -57,7 +59,8 @@ public final class Download: NSObject, URLSessionDownloadDelegate {
         guard problem == nil, let answer else { return }
         guard status == 200 else { return problem = AudioFile.Problem("The server answered \(status) for \(link.absoluteString).") }
         let start = (try? FileHandle(forReadingFrom: place).read(upToCount: 512)) ?? Data()
-        guard Audio.kind(of: start) != nil else {
+        guard isPack ? start.starts(with: [0x50, 0x4B, 0x03, 0x04]) : Audio.kind(of: start) != nil else {
+            guard !isPack else { return problem = AudioFile.Problem("\(link.absoluteString) is not a zip file. Look for the link to the file itself.") }
             let kind = downloadTask.response?.mimeType ?? "", isPage = String(decoding: start, as: UTF8.self).lowercased().contains("<html") || kind == "text/html"
             let text = isPage || kind.hasPrefix("text/") || kind.hasSuffix("json") || kind.hasSuffix("xml") ? (try? FileHandle(forReadingFrom: place).read(upToCount: Self.longestPage)) ?? Data() : Data()
             let links = Audio.links(in: String(decoding: text, as: UTF8.self), at: downloadTask.response?.url ?? link).map(\.absoluteString)

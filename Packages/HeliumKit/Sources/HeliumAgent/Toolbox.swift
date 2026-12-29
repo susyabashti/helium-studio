@@ -15,6 +15,7 @@ extension Tools {
             switch call.tool {
             case "audio_add": return await listening(ToolAnswer(try await audioAdd(arguments, desk)), to: call, since: before, on: desk)
             case "sound_make": return try await soundMake(arguments, desk)
+            case "pack_add": return ToolAnswer(try await packAdd(arguments, desk))
             case "sounds_get": return try await soundsGet(arguments, desk)
             case "sound_set": return try await soundSet(arguments, desk)
             case "audio_set": return await listening(ToolAnswer(try await audioSet(arguments, desk)), to: call, since: before, on: desk)

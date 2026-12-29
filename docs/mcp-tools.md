@@ -42,8 +42,9 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 | `track_update` | `track`, optional `instrument`, `brightness`, `attack`, `release` | Changes a track's instrument or bends its sound |
 | `track_remove` | `track` | Takes a track out |
 | `sound_make` | `sounds`: one to three with a `name` and a `recipe`, or the `hits` of a kit, optional `track`, `play` | Makes new sounds from nothing and plays them to you. With a `track`, the first one is put into the song right away. See [Sounds from nothing](#sounds-from-nothing) |
-| `sounds_get` | optional `sound`, `play` | Lists the sounds that you have made. With `sound`, the agent gets its recipe and hears it |
+| `sounds_get` | optional `search`, `sound`, `play` | Lists the sounds that you have made or brought. With `sound`, the agent gets its recipe and hears it |
 | `sound_set` | `sound`, optional `dials`, `name`, `about`, `keep`, `remove`, `play` | Turns the dials of a sound, renames it, keeps it in a pack or throws it away |
+| `pack_add` | `file`: a folder, a zip file or an https link to one, optional `name`, `credit` | Takes in a whole pack of samples. See [Sample packs](#sample-packs) |
 | `chords_set` | `chords`: a list of `name` and `beats`, optional `track`, `section` | Sets the chords and plays them |
 | `notes_write` | `track`, `notes`, optional `mode`: `replace` or `add`, `from`, `to`, `repeat_every`, `section` | Writes the notes of a track, or of a part of it |
 | `effect_set` | `track`, `effect`, `amount` | Sets how much of an effect a track goes through |
@@ -103,6 +104,16 @@ A recipe has up to twelve layers and a finish. A layer starts with something tha
 - **Three kinds.** `notes` is played higher and lower. `hit` is one event that always plays to its end, such as an impact or a riser. `kit` has a sound for each drum.
 
 Helium plays a recipe once for every third note and then uses that like the recordings of its other instruments ([Baking.swift](../Packages/HeliumKit/Sources/HeliumSound/Baking.swift)). So a sound with 40 voices costs the song no more than a flute does. While a new version is on its way, the one before it is still heard.
+
+## Sample packs
+
+Drop a folder or a zip file with samples on Helium, or let the agent find a free one on the web. Every sound file in it of up to 20 seconds becomes a sound that any track can play, up to 600 of them. Helium sorts them by their names and by what it hears ([PackPlan.swift](../Packages/HeliumKit/Sources/HeliumSong/PackPlan.swift)):
+
+- `Kick 01`, `OpenHat_2` or anything in a folder called `Snares` is a drum. The first of each kind together are a kit, so the pack can play a beat right away.
+- What has a note, in its name or in its sound, can be played on every key.
+- `Top_loop_124bpm` is a loop. Everything else is a hit.
+
+The files are copied, so the pack still works when the folder is gone. Links inside a folder that lead somewhere else are ignored, and nothing in a pack is ever run.
 
 ## Recordings to make music from
 
