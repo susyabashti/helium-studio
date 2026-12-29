@@ -1,0 +1,298 @@
+"""Opens the built app the way a person would, plays with it, and takes pictures of what it shows. Made for GitHub's Macs.
+
+try-app.py <Helium Studio.app> <helium-lab> <folder for the results>
+
+It moves the pointer to nothing, but it types, puts a program called agy into ~/.local/bin, and fills the screen. So it refuses to run on
+a Mac that belongs to somebody.
+"""
+
+import json
+import os
+import pathlib
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    sys.exit("This is only for GitHub's Macs. It types, and it puts a program into ~/.local/bin.")
+
+APP, LAB, OUT = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+HERE = pathlib.Path(__file__).parent
+WORK = pathlib.Path(tempfile.mkdtemp(prefix="helium-"))
+REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
+NAME = "Helium Studio"
+numbers, problems = {}, []
+
+
+def run(*command, **more):
+    return subprocess.run([str(part) for part in command], capture_output=True, text=True, **more)
+
+
+def press(key, *modifiers):
+    """Types on the keyboard, into whatever is in front. `key` is a text, or the number of a key."""
+    what = f"key code {key}" if isinstance(key, int) else f"keystroke {json.dumps(key)}"
+    using = f" using {{{', '.join(f'{name} down' for name in modifiers)}}}" if modifiers else ""
+    answer = run("osascript", "-e", f'tell application "System Events" to {what}{using}')
+    if answer.returncode:
+        problems.append(f"The keyboard doesn't work: {answer.stderr.strip()}")
+
+
+def duration(file):
+    found = re.search(r"estimated duration: ([\d.]+)", run("afinfo", file).stdout)
+    return round(float(found[1]), 1) if found else None
+
+
+class Helium:
+    """One copy of the app, with songs and settings of its own, and an agent that plays it over MCP."""
+
+    count = 0
+
+    def __init__(self, name, *arguments, song=None, settings={}):
+        Helium.count += 1
+        self.home = WORK / f"{Helium.count}"
+        self.home.mkdir()
+        run("defaults", "delete", "HeliumStudioTest")
+        for key, value in {"hasMetAgent": True, **settings}.items():
+            run("defaults", "write", "HeliumStudioTest", key, *(["-bool", str(value)] if isinstance(value, bool) else ["-string", value]))
+        self.name, self.started = name, time.time()
+        self.log = open(self.home / "log", "w+")
+        self.listener = subprocess.Popen(
+            ["log", "stream", "--level", "debug", "--style", "compact", "--predicate", f'process == "{NAME}" AND (subsystem == "HeliumStudio" OR eventMessage CONTAINS "overload")'],
+            stdout=self.log, stderr=subprocess.DEVNULL,
+        )
+        time.sleep(1)
+        file = [song] if song else []
+        opened = run("open", "-n", "--env", f"HELIUM_HOME={self.home}", "-a", APP, *file, "--args", *arguments)
+        assert opened.returncode == 0, opened.stderr
+        for _ in range(300):
+            if (self.home / "agent.sock").exists():
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"{name}: the app did not open within 30 seconds.")
+        numbers.setdefault("seconds until the app answers", []).append(round(time.time() - self.started, 1))
+        self.process = int(run("pgrep", "-n", "-x", NAME).stdout or 0)
+        self.helper = subprocess.Popen(
+            [APP / "Contents/Helpers/helium-mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "HELIUM_HOME": str(self.home)}
+        )
+        self.asked = 0
+        self.ask("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "try-app", "version": "1"}})
+        self.tell({"method": "notifications/initialized"})
+
+    def tell(self, message):
+        self.helper.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.helper.stdin.flush()
+
+    def ask(self, method, params):
+        self.asked += 1
+        self.tell({"id": self.asked, "method": method, "params": params})
+        while True:
+            line = self.helper.stdout.readline()
+            assert line, f"{self.name}: the helper stopped."
+            answer = json.loads(line)
+            if answer.get("id") == self.asked:
+                assert "result" in answer, answer
+                return answer["result"]
+
+    def use(self, tool, **arguments):
+        """Uses one of the agent's tools. The answer is its text."""
+        answer = self.ask("tools/call", {"name": tool, "arguments": arguments})
+        text = "\n".join(part.get("text", "") for part in answer["content"])
+        assert not answer.get("isError"), f"{self.name}: {tool} {arguments}: {text}"
+        return text
+
+    def wait(self, words, seconds=20):
+        """Until the song says these words about itself."""
+        for _ in range(seconds * 5):
+            if words in (song := self.use("session_get")):
+                return
+            time.sleep(0.2)
+        raise AssertionError(f"{self.name}: “{words}” is not in the song: {song[:200]}")
+
+    def steps(self):
+        """What was done to the song and still counts."""
+        return {line.split(". ", 1)[1] for line in self.use("session_get", detail="steps").split("\nSteps:\n")[-1].splitlines() if ". " in line}
+
+    def picture(self, name, after=1.5, second=False):
+        """What the display shows, or the one behind it."""
+        time.sleep(after)
+        shots = [self.home / "1.png", self.home / "2.png"]
+        run("screencapture", "-x", *shots)
+        shot = shots[1 if second else 0]
+        if not shot.exists():
+            return problems.append(f"There is no picture of “{name}”.")
+        run("sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", shot, "--out", OUT / f"{name}.jpg")
+        for shot in shots:
+            shot.unlink(missing_ok=True)
+
+    def lines(self, since=0):
+        self.log.flush()
+        return pathlib.Path(self.log.name).read_text(errors="replace").splitlines()[since:]
+
+    def watch(self, seconds):
+        """How smoothly it runs for a while: pictures a second, share of one processor core, memory, and gaps in the sound."""
+        since = len(self.lines())
+        shares = []
+        for _ in range(seconds):
+            time.sleep(1)
+            shares.append(run("ps", "-o", "pcpu=,rss=", "-p", self.process).stdout.split())
+        lines = self.lines(since)
+        rates = [float(found[1]) for line in lines if (found := re.search(r"([\d.]+) pictures a second", line))]
+        shares = [share for share in shares if len(share) == 2]
+        return {
+            "pictures a second": round(statistics.median(rates), 1) if rates else None,
+            "slowest second": min(rates) if rates else None,
+            "% of a core": round(statistics.median(float(share[0]) for share in shares)) if shares else None,
+            "MB of memory": round(int(shares[-1][1]) / 1024) if shares else None,
+            "gaps in the sound": sum("overload" in line for line in lines),
+        }
+
+    def quit(self):
+        """As with ⌘Q. It has to come to an end by itself."""
+        self.helper.stdin.close()
+        self.helper.wait(timeout=10)
+        press("q", "command")
+        for _ in range(100):
+            if not run("ps", "-p", self.process, "-o", "pid=").stdout.strip():
+                break
+            time.sleep(0.1)
+        else:
+            problems.append(f"{self.name}: the app did not quit within 10 seconds.")
+            run("kill", "-9", self.process)
+        self.listener.terminate()
+        text = "\n".join(self.lines())
+        if "A frame failed" in text or "can't be drawn" in text:
+            problems.append(f"{self.name}: " + next(line for line in text.splitlines() if "A frame failed" in line or "can't be drawn" in line))
+        shutil.copy(self.log.name, OUT / f"{self.name}.log")
+
+
+# MARK: - What a person sees
+
+def tour():
+    """Every view, every look, and every panel, with the song that comes with the app."""
+    app = Helium("tour", "-playOnLaunch", "YES")
+    app.use("playback_set", action="play")
+    time.sleep(3)
+    for look in ["ring", "orb", "aurora", "bloom", "cell", "pixel", "dream"]:
+        app.use("stage_set", view="stage", look=look)
+        app.picture(f"stage, {look}", after=3)
+    app.use("stage_set", look="ring", view="studio")
+    app.picture("studio", after=3)
+    app.use("stage_set", view="studio", track="Bass")
+    app.picture("studio, open track", after=2)
+    app.use("section_add", name="Chorus")
+    app.use("stage_set", view="studio", track="Drums")
+    app.picture("studio, two sections", after=3)
+    app.use("stage_set", view="projector")
+    app.picture("projector", after=3)
+    app.use("stage_set", project=True)
+    app.picture("projector, on the second screen", after=3, second=True)
+    app.use("stage_set", project=False, view="stage")
+    print(app.use("session_export", format="wav"))
+    files = list(app.home.glob("Exports/*.wav"))
+    if files:
+        shutil.copy(files[0], OUT / "exported by the app.wav")
+        numbers["seconds of music in the exported song"] = duration(files[0])
+    else:
+        problems.append("tour: the exported song is not there.")
+    press("k", "command")
+    app.picture("agents", after=3)
+    press(53)                                                                 # Esc
+    time.sleep(1)
+    press(",", "command")
+    app.picture("settings", after=2)
+    press("w", "command")
+    time.sleep(1)
+    app.use("session_new", title="Something new", bpm=100)
+    app.picture("empty song", after=3)
+    app.quit()
+
+
+def talk():
+    """Somebody types a sentence, an agent that Helium starts plays it, and one undo takes it back."""
+    folder = pathlib.Path.home() / ".local/bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(HERE / "stand-in-agent.py", folder / "agy")
+    (folder / "agy").chmod(0o755)
+    app = Helium("agent", settings={"musician": "agy", "hasTalked": True})
+    app.use("playback_set", action="play")
+    app.wait("122 BPM, playing")
+    press("t", "command", "shift")
+    time.sleep(1)
+    press("Make it dreamier")
+    app.picture("typing", after=0.5)
+    press(36)                                                                 # Return
+    start = time.time()
+    app.picture("the agent at work", after=0.5)
+    app.wait("Bass quieter", 40)
+    numbers["seconds until the agent's change is there"] = round(time.time() - start, 1)
+    if not {"100 beats per minute", "Bass quieter"} <= app.steps():
+        problems.append(f"agent: the sentence did not reach the song: {app.steps()}")
+    app.picture("after the agent")
+    if not any("Make it dreamier" in file.read_text() for file in app.home.rglob("*.helium")):
+        problems.append("agent: the song doesn't remember what was said.")
+    press("z", "command")
+    app.wait("122 BPM")
+    if left := {"100 beats per minute", "Bass quieter"} & app.steps():
+        problems.append(f"agent: one undo left something of the sentence behind: {', '.join(sorted(left))}.")
+    app.quit()
+
+
+# MARK: - What it takes
+
+def heavy():
+    """24 tracks at once, and a song with sections and a sound file."""
+    made = WORK / "songs"
+    assert not (grown := run(LAB, "grow", made)).returncode, grown.stderr
+    for title, name in [("Everybody", "24 tracks"), ("Sections", "sections and a sound file")]:
+        app = Helium(name, song=made / f"{title}.helium")
+        app.wait(f"“{title}”")
+        app.use("playback_set", action="play", mode="loop")
+        app.wait("playing")
+        time.sleep(5)
+        numbers[f"{name}: ring"] = app.watch(15)
+        app.picture(f"{name}, ring", after=0)
+        app.use("stage_set", view="studio")
+        time.sleep(3)
+        numbers[f"{name}: timeline"] = app.watch(15)
+        app.picture(f"{name}, timeline", after=0)
+        waits = []
+        for level in [-3, -6, -9, -4, -7, -10, -5, -8]:
+            start = time.time()
+            app.use("mix_set", track="Bass", level=level)
+            waits.append(time.time() - start)
+        numbers[f"{name}: seconds for an answer to an agent"] = {"usual": round(statistics.median(waits), 2), "longest": round(max(waits), 2)}
+        app.quit()
+
+
+def crashes(since):
+    for report in REPORTS.glob("*.ips"):
+        if NAME in report.name or "helium" in report.name.lower():
+            if report.stat().st_mtime > since:
+                shutil.copy(report, OUT)
+                problems.append(f"Something crashed: {report.name}")
+
+
+began = time.time()
+OUT.mkdir(parents=True, exist_ok=True)
+for part in [tour, talk, heavy]:
+    try:
+        part()
+    except Exception as error:                                                # the other parts can still say something
+        problems.append(f"{part.__name__}: {type(error).__name__}: {error}")
+        run("screencapture", "-x", OUT / f"{part.__name__}, when it failed.png")
+        run("pkill", "-9", "-x", NAME)
+        time.sleep(2)
+crashes(began)
+
+(OUT / "numbers.json").write_text(json.dumps(numbers, indent=2, ensure_ascii=False))
+rows = [f"| {name} | {', '.join(f'{key} {value}' for key, value in result.items()) if isinstance(result, dict) else result} |" for name, result in numbers.items()]
+summary = "\n".join(["## The app on a virtual Mac", "", *(f"- ❌ {problem}" for problem in problems), "", "| What | Result |", "| --- | --- |", *rows, ""])
+print(summary)
+if place := os.environ.get("GITHUB_STEP_SUMMARY"):
+    open(place, "a").write(summary)
+sys.exit(1 if problems else 0)

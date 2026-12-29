@@ -13,7 +13,7 @@ macOS already has on-device speech recognition, echo cancellation, glass control
 | Oldest macOS it runs on | macOS 26 Tahoe. Anything that needs macOS 27 switches on when it is there. | Going lower means replacing Apple's speech recognition and drawing the glass controls by hand. |
 | How people get the app | A direct download that Apple has checked and signed off (notarised). This needs an Apple Developer account. | The Mac App Store requires a sandbox, and [Apple gives sandboxed apps no way to run tools the user installed](https://developer.apple.com/forums/thread/746478). Helium could then not start an agent. |
 | How people usually reach their agent | Helium starts it. You pick Claude, Codex or Antigravity once, then only speak. | You keep the agent open in its own window and ask it there. Both ways will work, so this only sets what the app opens with. |
-| Where it gets built and tested | GitHub's Mac machines on every push, and a real Mac for looking and listening. | GitHub alone can't show the stage on a real display or test a microphone. One Mac alone has to be awake for every build. |
+| Where it gets built and tested | GitHub's Mac machines on every push. They also open the app, play with it and take pictures of it ([Testing](testing.md)). A real Mac is only for what a virtual one can't do: Metal 4, a microphone and listening. | One Mac alone has to be awake for every build. |
 
 GitHub has [Mac machines with Xcode 27](https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/). They are [free for a public repository](https://docs.github.com/en/billing/concepts/product-billing/github-actions), which this one is.
 

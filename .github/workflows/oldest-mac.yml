@@ -1,0 +1,36 @@
+name: Oldest Mac
+
+# Helium runs on macOS 26 too, and can be built with Xcode 26, which is stricter in places. GitHub has few of these Macs to lend, so it
+# can take an hour until one is free.
+on:
+  push:
+    branches: [dev, native-app]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oldest-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Tools
+        run: bash .github/mac/tools.sh
+
+      - name: Test
+        working-directory: Packages/HeliumKit
+        run: |
+          xcodebuild test -scheme HeliumKit-Package -destination platform=macOS -derivedDataPath "$RUNNER_TEMP/kit" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet || failed=1
+          python3 ../../.github/mac/sum-up-tests.py "$RUNNER_TEMP/tests.xcresult"
+          exit ${failed:-0}
+
+      - name: App
+        run: xcodebuild build -project HeliumStudio.xcodeproj -scheme HeliumStudio -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath "$RUNNER_TEMP/build" -quiet

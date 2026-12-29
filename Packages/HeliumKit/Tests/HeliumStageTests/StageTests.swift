@@ -615,7 +615,7 @@ struct WallTests {
     }
 }
 
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true)) struct StageRendererTests {
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct StageRendererTests {
     private static let width = 640, height = 400
 
     /// Draws the full song, and hands over the pixels from the top left.
@@ -624,10 +624,8 @@ struct WallTests {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StageRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
-        let texture = try #require(device.makeTexture(descriptor: descriptor)), set = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-        set.addAllocation(texture)
-        set.commit()
-        renderer.use(set)
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        renderer.use(texture)
 
         var director = StageDirector(), input = StageInput()
         input.arrangement = Arrangement(always: DiscoSession.session.song)
