@@ -66,6 +66,8 @@ struct ContentView: View {
             .onContinuousHover { _ in activity += 1 }
             .onChange(of: happening) { activity += 1 }
             .onChange(of: studio.form) { songs.catchUp() }
+            .onChange(of: studio.view) { songs.sight.look() }
+            .onChange(of: [studio.turn, editor.lane?.rawValue ?? -1]) { songs.sight.follow() }
             .onChange(of: conversation.singalong.kind) { before, now in offerVoices(after: before, now) }
             .task(id: newVoice.map { studio.song.tracks[$0]?.vocal }) {
                 try? await Task.sleep(for: .seconds(15))
@@ -156,7 +158,7 @@ struct ContentView: View {
 
     /// It appears once the ring has unrolled, and makes way before it rolls up again.
     private var timeline: some View {
-        TimelineOverlay(studio: studio, editor: editor, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
+        TimelineOverlay(studio: studio, editor: editor, sight: songs.sight, plugIns: plugIns, open: open?.lane) { conversation.sing(on: $0) }
             .opacity(isTimeline ? 1 : 0)
             .allowsHitTesting(isTimeline)
             .accessibilityHidden(!isTimeline)
@@ -282,7 +284,7 @@ struct ContentView: View {
         input.view = studio.stage.view
         (input.open, input.lanes) = (open, studio.lanes)
         input.isCalm = reduceMotion
-        input.sheet = isSong ? songs.picture : nil
+        input.sheet = isSong ? songs.picture : isTimeline && songs.sight.isPaged ? songs.section : nil
         // Only what hangs on a wall has to suit it.
         if isRoom { (input.wall, input.hasRoom) = (wall, true) } else { (input.brightness, input.motion) = (1, 1) }
         return input

@@ -17,7 +17,7 @@ struct SongView: View {
 
     var body: some View {
         GeometryReader { place in
-            let layout = TimelineLayout(in: place.size, shares: TimelineLayout.shares(of: studio.lanes)), glide = songs.glide
+            let layout = TimelineLayout(in: place.size, shares: TimelineLayout.shares(of: studio.lanes)), glide = songs.sight.glide
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 10) {
                     if !studio.form.isLoop { LoopButton(studio: studio) { songs.setLooping($0) }.transition(.opacity) }
@@ -26,8 +26,8 @@ struct SongView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .place(CGRect(x: 20, y: layout.strip.minY, width: layout.frame.minX - 40, height: layout.strip.height))
 
-                TimelineView(.animation(paused: !songs.isGliding)) { _ in
-                    let window = glide.window(at: SongEditor.now)
+                TimelineView(.animation(paused: !songs.sight.isGliding)) { _ in
+                    let window = glide.window(at: Sight.now)
                     ZStack(alignment: .topLeading) {
                         SongLines(sheet: songs.idea ?? songs.sheet, window: window).place(layout.frame.insetBy(dx: 0, dy: -6))
                         SongRuler(sheet: songs.sheet, form: studio.form, window: window, round: songs.round).place(layout.ruler)
@@ -72,7 +72,7 @@ struct SongView: View {
             .animation(.smooth(duration: 0.3), value: songs.idea == nil)
             .animation(.smooth(duration: 0.3), value: isBusy)
             .animation(.smooth(duration: 0.3), value: studio.form.isLoop)
-            .onChange(of: layout.frame.width, initial: true) { songs.fit(layout.frame.width) }
+            .onChange(of: layout.frame.width, initial: true) { songs.sight.fit(layout.frame.width) }
         }
     }
 
@@ -325,9 +325,9 @@ private struct ZoomPill: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            part("Zoom out", 32) { songs.zoom(by: 1 / 1.8) } label: { Image(systemName: "minus") }
-            part("See the whole song", Self.width - 70, action: songs.showAll) { Text("Whole song") }
-            part("Zoom in", 32) { songs.zoom(by: 1.8) } label: { Image(systemName: "plus") }
+            part("Zoom out", 32) { songs.sight.zoom(by: 1 / 1.8) } label: { Image(systemName: "minus") }
+            part("See the whole song", Self.width - 70, action: songs.sight.showAll) { Text("Whole song") }
+            part("Zoom in", 32) { songs.sight.zoom(by: 1.8) } label: { Image(systemName: "plus") }
         }
         .font(.system(size: 13, weight: .medium))
         .padding(3)
@@ -587,16 +587,16 @@ private struct SongSurface: NSViewRepresentable {
         override func scrollWheel(with event: NSEvent) {
             let step = event.hasPreciseScrollingDeltas ? 1 : 12.0
             if event.modifierFlags.contains(.command) {
-                songs.zoom(by: exp(event.scrollingDeltaY * step * 0.01), at: place(event).x - layout.frame.minX, isNow: true)
+                songs.sight.zoom(by: exp(event.scrollingDeltaY * step * 0.01), at: place(event).x - layout.frame.minX, isNow: true)
             } else {
-                songs.scroll(by: -(abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY) * step)
+                songs.sight.scroll(by: -(abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY) * step)
             }
         }
 
-        override func magnify(with event: NSEvent) { songs.zoom(by: 1 + event.magnification, at: place(event).x - layout.frame.minX, isNow: true) }
+        override func magnify(with event: NSEvent) { songs.sight.zoom(by: 1 + event.magnification, at: place(event).x - layout.frame.minX, isNow: true) }
 
         override func smartMagnify(with event: NSEvent) {
-            if songs.isZoomed { songs.showAll() } else { songs.zoom(by: 6, at: place(event).x - layout.frame.minX) }
+            if songs.sight.isZoomed { songs.sight.showAll() } else { songs.sight.zoom(by: 6, at: place(event).x - layout.frame.minX) }
         }
 
         // MARK: - The pointer

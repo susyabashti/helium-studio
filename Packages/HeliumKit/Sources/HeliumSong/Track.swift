@@ -185,6 +185,17 @@ public struct Track: Hashable, Codable, Sendable {
 
 // MARK: - The blocks of a track
 
+extension Song {
+    /// The blocks of a track once another one plays there as well. Whatever was there makes way for it, and what goes past the end of
+    /// the loop is heard at its start.
+    public func blocks(on lane: Lane, with new: Block) -> [Block] {
+        let old = tracks[lane].map { $0.isResting ? [] : $0.blocks(in: length, at: tempo) } ?? []
+        return [new.cut(from: 0, to: length), new.moved(by: -length).cut(from: 0, to: length)].compactMap(\.self).reduce(old) { blocks, part in
+            blocks.flatMap { [$0.cut(from: -.infinity, to: part.start), $0.cut(from: part.end, to: .infinity)].compactMap(\.self) } + [part]
+        }.joined
+    }
+}
+
 extension Track {
     /// Where it plays in a section of so many beats. A track that nobody has laid out fills its section.
     public func blocks(in length: Double, at tempo: Double) -> [Block] {

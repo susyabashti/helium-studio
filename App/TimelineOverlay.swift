@@ -7,6 +7,7 @@ import SwiftUI
 struct TimelineOverlay: View {
     let studio: Studio
     let editor: NoteEditor
+    let sight: Sight
     let plugIns: PlugInWindows
     /// The track that takes up most of the room.
     let open: Lane?
@@ -26,14 +27,16 @@ struct TimelineOverlay: View {
                         .place(CGRect(x: 20, y: layout.strip.minY, width: layout.frame.minX - 40, height: layout.strip.height))
                         .transition(.opacity)
                 }
-                BarLines().place(layout.frame.insetBy(dx: -1, dy: -6))
-                Ruler(chords: studio.song.chords) { studio.jump(to: $0) }.place(layout.ruler)
-                NoteSurface(editor: editor, layout: layout, lanes: studio.here)
+                Paged(sight: sight) { BarLines(window: $0).place(layout.frame.insetBy(dx: -1, dy: -6)) }
+                Paged(sight: sight) { Ruler(chords: studio.song.chords, length: studio.song.length, window: $0) { studio.jump(to: $0) }.place(layout.ruler) }
+                if sight.isPaged { PageButtons(sight: sight).place(layout.ruler).transition(.opacity) }
+                NoteSurface(editor: editor, sight: sight, layout: layout, lanes: studio.here)
                     .place(layout.frame.insetBy(dx: -NoteSurface.margin, dy: 0))
                 if let lane = editor.lane, lane == open, let rows = editor.rows {
-                    OpenLane(editor: editor, rows: rows, span: rows.span)
-                        .place(layout.lane(lane).insetBy(dx: -OpenLane.margin, dy: 0))
-                        .transition(.opacity)
+                    Paged(sight: sight) { window in
+                        OpenLane(editor: editor, rows: rows, span: rows.span, window: window).place(layout.lane(lane).insetBy(dx: -OpenLane.margin, dy: 0))
+                    }
+                    .transition(.opacity)
                 }
                 if let lane = editor.shown, lane == open, let track = studio.song.tracks[lane], editor.rows == nil, studio.hasArrived || editor.isDragging {
                     let rect = layout.lane(lane), foot = CGRect(x: rect.minX, y: rect.maxY - TimelineLayout.foot + 6, width: rect.width, height: 40)
@@ -91,11 +94,47 @@ extension Lane {
 
 // MARK: - Bars
 
+/// Has something keep up with the page, while that turns.
+private struct Paged<Content: View>: View {
+    let sight: Sight
+    @ViewBuilder let content: (SongSheet.Window) -> Content
+
+    var body: some View { TimelineView(.animation(paused: !sight.isGliding)) { _ in content(sight.page(at: Sight.now)) } }
+}
+
+/// A long section has more bars than there is room for. A click shows the ones before or after these.
+private struct PageButtons: View {
+    let sight: Sight
+
+    var body: some View {
+        HStack {
+            button("chevron.left", "Earlier bars", isOn: sight.hasMore.before) { sight.turnPage(by: -1) }
+            Spacer()
+            button("chevron.right", "Later bars", isOn: sight.hasMore.after) { sight.turnPage(by: 1) }
+        }
+        .padding(.horizontal, -26)
+        .offset(y: -7)
+    }
+
+    private func button(_ symbol: String, _ name: LocalizedStringKey, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 24, height: 30).contentShape(.rect) }
+            .buttonStyle(.plain)
+            .opacity(isOn ? 1 : 0)
+            .disabled(!isOn)
+            .animation(.smooth(duration: 0.25), value: isOn)
+            .help(name)
+            .accessibilityLabel(name)
+    }
+}
+
 private struct BarLines: View {
+    let window: SongSheet.Window
+
     var body: some View {
         Canvas { context, size in
-            for bar in 0...4 {
-                let line = CGRect(x: CGFloat(bar) / 4 * (size.width - 2) + 0.5, y: 0, width: 1, height: size.height)
+            let lanes = CGRect(x: 0.5, y: 0, width: size.width - 2, height: size.height)
+            for bar in Int((window.start / Song.beatsPerBar - 0.001).rounded(.up))...Int((window.end / Song.beatsPerBar + 0.001).rounded(.down)) {
+                let line = CGRect(x: window.x(of: Double(bar) * Song.beatsPerBar, in: lanes), y: 0, width: 1, height: size.height)
                 context.fill(Path(line), with: .linearGradient(Gradient(colors: [.white.opacity(0.13), .white.opacity(0.04)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
             }
         }
@@ -107,16 +146,19 @@ private struct BarLines: View {
 /// The number of each bar, and the chords. A click moves the needle there.
 private struct Ruler: View {
     let chords: [Chord]
+    /// How many beats the section has, and which of them can be seen.
+    let length: Double
+    let window: SongSheet.Window
     let jump: (Double) -> Void
 
     @State private var width: CGFloat = 1
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(0..<4, id: \.self) { bar in
+            ForEach(bars, id: \.self) { bar in
                 Text("\(bar + 1)").foregroundStyle(.tertiary).offset(x: x(of: Double(bar) * Song.beatsPerBar) + 7)
             }
-            ForEach(chords.named(in: Song.beats), id: \.beat) { change in
+            ForEach(chords.named(in: length).filter { $0.beat > window.start - 0.01 && $0.beat < window.end - 0.01 }, id: \.beat) { change in
                 Text(change.name).fontWeight(.semibold).offset(x: x(of: change.beat) + (change.beat.truncatingRemainder(dividingBy: Song.beatsPerBar) == 0 ? 22 : 7))
             }
         }
@@ -125,12 +167,17 @@ private struct Ruler: View {
         .contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The needle only plays what begins after it. So it goes to the start of the beat, or the first notes would be missing.
-        .onTapGesture { place in jump((min(max(place.x / width, 0), 0.999) * Song.beats).rounded(.down)) }
+        .onTapGesture { place in jump(min(max(window.start + place.x / width * window.span, 0), length - 0.01).rounded(.down)) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Chords")
     }
 
-    private func x(of beat: Double) -> CGFloat { beat / Song.beats * width }
+    private func x(of beat: Double) -> CGFloat { (beat - window.start) / window.span * width }
+    /// The bars whose numbers there is room for.
+    private var bars: [Int] {
+        let first = max(Int((window.start / Song.beatsPerBar - 0.01).rounded(.up)), 0), end = Int((min(window.end, length) / Song.beatsPerBar - 0.01).rounded(.up))
+        return first < end ? Array(first..<end) : []
+    }
 }
 
 // MARK: - Tracks

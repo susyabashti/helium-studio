@@ -10,7 +10,9 @@ final class NoteEditor {
     private(set) var lane: Lane?
     /// The section its notes are from. In the others it plays something else.
     private var section = SongForm.first
-    /// The same, once it is there. While the demo tells its story, an open track may still be on its way.
+    /// How many beats that has.
+    var beats: Double { studio.form[section]?.loop.length ?? Song.beats }
+    /// The track, once it is there. While the demo tells its story, an open track may still be on its way.
     var shown: Lane? { lane.flatMap { studio.here.contains($0) ? $0 : nil } }
     private(set) var rows: NoteRows?
     /// The notes of the track, or what they are being turned into.
@@ -104,7 +106,7 @@ final class NoteEditor {
         case .move:
             let first = now.selection.map { now.notes[$0].beat }.min()!, last = now.selection.map { now.notes[$0].beat }.max()!
             let places = now.selection.map { rows.row(of: now.notes[$0]) }, up = min(max(-down, range.lowerBound - places.min()!), range.upperBound - 1 - places.max()!)
-            let way = min(max(snapped(beats, from: held.beat, isFree: isFree), -first), Song.beats - Self.grid - last)
+            let way = min(max(snapped(beats, from: held.beat, isFree: isFree), -first), self.beats - Self.grid - last)
             let moved = now.selection.sorted().map { index in
                 var note = up == 0 ? now.notes[index] : rows.moved(now.notes[index], to: rows.row(of: now.notes[index]) + up)
                 note.beat += way
@@ -119,7 +121,7 @@ final class NoteEditor {
             }
         case .stretch:
             let way = snapped(beats, from: held.beat + held.length, isFree: isFree)
-            for index in now.selection { new[index].length = min(max(now.notes[index].length + way, Self.shortest), Song.beats) }
+            for index in now.selection { new[index].length = min(max(now.notes[index].length + way, Self.shortest), self.beats) }
         }
         guard new != old else { return }
         now.hasMoved = true
@@ -157,7 +159,7 @@ final class NoteEditor {
     /// Adds a note where there was none.
     func add(at beat: Double, row: Int) {
         guard let rows else { return }
-        let start = min(max((beat / Self.grid).rounded(.down) * Self.grid, 0), Song.beats - Self.grid)
+        let start = min(max((beat / Self.grid).rounded(.down) * Self.grid, 0), beats - Self.grid)
         selection = [notes.count]
         keep(notes + [rows.note(on: min(max(row, rows.range.lowerBound), rows.range.upperBound - 1), at: start, length: length)])
     }
@@ -182,7 +184,14 @@ final class NoteEditor {
         studio.edit(writing(new))
     }
 
-    private func writing(_ notes: [Note]) -> Change { Change.write(lane ?? .lead, notes, from: 0, to: Song.beats).within(section) }
+    /// Where somebody has laid out blocks, only those that the hand has touched are other ones now.
+    private func writing(_ notes: [Note]) -> Change {
+        let lane = lane ?? .lead
+        guard var loop = studio.form[section]?.loop, let track = loop.tracks[lane], !track.blocks.isEmpty else { return Change.write(lane, notes, from: 0, to: beats).within(section) }
+        let touched = Set(track.notes).symmetricDifference(notes).map(\.beat), from = touched.min() ?? 0, to = (touched.max() ?? 0).nextUp
+        loop.apply(.write(lane, notes.filter { $0.beat >= from && $0.beat < to }, from: from, to: to))
+        return Change.lay(lane, loop.tracks[lane]!.blocks(in: loop.length, at: loop.tempo)).within(section)
+    }
 
     // MARK: - Sound files
 
@@ -197,9 +206,10 @@ final class NoteEditor {
 
     /// Lets it begin on another beat of its section. The hand is this far from where it took hold.
     func slide(beats: Double, isFree: Bool = false) {
-        guard let lane, let old = held?.old ?? heard?.clip else { return }
+        // One that is laid out in blocks is moved in the whole song.
+        guard let lane, let old = held?.old ?? heard?.clip, studio.song.tracks[lane]?.blocks.isEmpty != false else { return }
         var new = old
-        new.beat = min(max(old.beat + snapped(beats, from: old.beat, isFree: isFree), 0), max(old.beat, Song.beats - Self.grid))
+        new.beat = min(max(old.beat + snapped(beats, from: old.beat, isFree: isFree), 0), max(old.beat, self.beats - Self.grid))
         guard new != clip else { return }
         show(new)
         if let held { studio.rehearse(studio.form.changes(on: lane, to: new, in: held.section)) }

@@ -16,9 +16,14 @@ final class SongEditor {
 
     init(in studio: Studio) {
         self.studio = studio
-        (form, known) = (studio.form, Sheet(studio.form))
+        (form, known, sight) = (studio.form, Sheet(studio.form), Sight(in: studio))
         look(at: studio.form)
-        studio.onBeat = { [weak self] in self?.follow() }
+        sight.catchUp(with: known, idea: idea)
+        studio.onBeat = { [weak self] in self?.sight.follow() }
+        studio.reveal = { [weak self] beat in
+            self?.catchUp()
+            self?.sight.reveal(beat)
+        }
     }
 
     /// Somebody has changed the song, or it is another one.
@@ -36,7 +41,7 @@ final class SongEditor {
         }
         if let touched, known[touched] == nil { self.touched = nil }
         other = findOther()
-        settle()
+        sight.catchUp(with: known, idea: idea)
     }
 
     private func look(at new: SongForm) {
@@ -53,96 +58,29 @@ final class SongEditor {
 
     // MARK: - What can be seen
 
-    /// Points per beat. Nil shows the whole song.
-    private var zoom: Double?
-    private var start = 0.0
-    private var width = 800.0
-    private(set) var glide = SongSheet.Glide(SongSheet.Window(start: 0, span: Song.beats))
-    /// The window is on its way.
-    private(set) var isGliding = false
-    private var arrival: Task<Void, Never>?
-
+    let sight: Sight
     /// Where the window is, or where it is going.
-    var window: SongSheet.Window { glide.to }
-    var isZoomed: Bool { zoom != nil }
-    /// Points per beat, once it is there.
-    var pace: Double { width / window.span }
-    /// Room for the button that adds a part.
-    static let plus = 42.0
-    private static let widest = 90.0
-
-    nonisolated static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    var window: SongSheet.Window { sight.window }
+    /// Points per beat.
+    var pace: Double { sight.pace }
 
     /// The song as the stage has to draw it.
     var picture: SongSheet {
-        var picture = SongSheet(sheet, form) { [glide] in glide.window(at: Self.now) }
+        var picture = SongSheet(sheet, form, window: seen)
         (picture.touched, picture.isHeld, picture.idea) = (touched, hand?.hasMoved == true, idea)
         if case .blocks(let spots) = hand?.choice ?? choice { picture.picked = Set(spots) }
         return picture
     }
 
-    private var whole: SongSheet.Window {
-        let length = max(idea?.length ?? known.length, Song.beatsPerBar)
-        return SongSheet.Window(start: 0, span: idea == nil ? length * width / max(width - Self.plus, 1) : length)
+    /// The same for the Studio, with what a hand is doing to the notes there.
+    var section: SongSheet {
+        guard let trial = studio.trial else { return SongSheet(known, form, window: seen) }
+        var picture = SongSheet(trial, window: seen)
+        picture.isHeld = true
+        return picture
     }
 
-    /// The window that the song has room in.
-    func fit(_ width: Double) {
-        guard width > 1, width != self.width else { return }
-        self.width = width
-        settle(isNow: true)
-    }
-
-    private func settle(isNow: Bool = false) {
-        guard hand?.hasMoved != true else { return }
-        let whole = whole
-        if let zoom, zoom <= width / whole.span * 1.001 { self.zoom = nil }
-        var goal = whole
-        if let zoom {
-            goal.span = width / zoom
-            start = min(max(start, 0), max(whole.span - goal.span, 0))
-            goal.start = start
-        } else {
-            start = 0
-        }
-        if isNow { return glide = SongSheet.Glide(goal) }
-        guard goal != window else { return }
-        glide.move(to: goal, at: Self.now)
-        isGliding = true
-        arrival?.cancel()
-        arrival = Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            if !Task.isCancelled { isGliding = false }
-        }
-    }
-
-    func showAll() {
-        zoom = nil
-        settle()
-    }
-
-    /// Comes closer, or goes further away. What is at `x` stays where it is.
-    func zoom(by factor: Double, at x: Double? = nil, isNow: Bool = false) {
-        let x = x ?? width / 2, beat = window.start + x / pace, wanted = min(max(pace * factor, 1), Self.widest)
-        zoom = wanted
-        start = beat - x / wanted
-        settle(isNow: isNow)
-    }
-
-    func scroll(by points: Double) {
-        guard isZoomed else { return }
-        start = window.start + points / pace
-        settle(isNow: true)
-    }
-
-    /// Turns the page before the needle leaves it.
-    private func follow() {
-        guard isZoomed, studio.view == .song, studio.isPlaying, hand == nil else { return }
-        let place = studio.place, window = window
-        guard place < window.start || place > window.start + window.span * 0.86, place < known.length else { return }
-        start = place - window.span * 0.12
-        settle()
-    }
+    private var seen: @Sendable () -> SongSheet.Window { { [glide = sight.glide] in glide.window(at: Sight.now) } }
 
     // MARK: - What is chosen
 
@@ -228,7 +166,7 @@ final class SongEditor {
         var finish: (() -> Void)?
     }
 
-    private var hand: Hand?
+    private var hand: Hand? { didSet { if (hand != nil) != sight.isHeld { sight.isHeld = hand != nil } } }
     var isDragging: Bool { hand?.hasMoved == true }
     /// The part that the hand holds.
     var heldPart: Int? { if hand?.hasMoved == true, case .part(let turn) = hand?.choice { turn } else { nil } }
@@ -337,7 +275,7 @@ final class SongEditor {
         hand = nil
         if now.hasMoved {
             now.finish?()
-            return settle()
+            return sight.catchUp(with: known, idea: idea)
         }
         switch now.kind {
         case .block(let spot, _, _) where adding:

@@ -26,17 +26,26 @@ public struct TimelineLayout: Equatable, Sendable {
     /// All of the lanes together.
     public let frame: CGRect
     let size: CGSize
+    /// The beats of the section that there is to see. A long one doesn't fit all at once.
+    public private(set) var window: SongSheet.Window
     /// How much of the height is below each lane, by its place. The last number is what is below the top.
     private let floors: [Double]
 
     /// `shares` says how much of the height each lane has.
-    public init(in size: CGSize, shares: [Double]) {
+    public init(in size: CGSize, shares: [Double], window: SongSheet.Window = SongSheet.Window(start: 0, span: Song.beats)) {
         let isLow = size.height < 560, isNarrow = size.width <= 660
         let left: CGFloat = isNarrow ? 150 : size.width < 900 ? 196 : 226, right: CGFloat = StageLayout.hasRoomForSteps(in: size) ? 326 : isNarrow ? 12 : 24
         let top: CGFloat = isLow ? 134 : 160, bottom: CGFloat = isLow ? 88 : 106
         frame = CGRect(x: left, y: top, width: max(size.width - left - right, 120), height: max(size.height - top - bottom, 70))
-        self.size = size
+        (self.size, self.window) = (size, window)
         floors = shares.reduce(into: [0]) { $0.append($0.last! + $1) }
+    }
+
+    /// The same, with other beats of the section.
+    public func showing(_ window: SongSheet.Window) -> TimelineLayout {
+        var layout = self
+        layout.window = window
+        return layout
     }
 
     /// The song from start to end, and below that the bars of the section that plays. Both are over the lanes.
@@ -64,8 +73,10 @@ public struct TimelineLayout: Equatable, Sendable {
         return CGRect(x: frame.minX, y: frame.maxY - below - height, width: frame.width, height: height)
     }
 
-    public func x(of beat: Double) -> CGFloat { frame.minX + beat / Song.beats * frame.width }
-    public func beat(at x: CGFloat) -> Double { (x - frame.minX) / frame.width * Song.beats }
+    public func x(of beat: Double) -> CGFloat { window.x(of: beat, in: frame) }
+    public func beat(at x: CGFloat) -> Double { window.beat(at: x, in: frame) }
+    public func width(of beats: Double) -> CGFloat { beats / window.span * frame.width }
+    public func beats(in width: CGFloat) -> Double { width / frame.width * window.span }
 
     /// The part of a lane that is glass, and the part of that glass that has rows.
     static let glass = 0.80, rows = 0.95

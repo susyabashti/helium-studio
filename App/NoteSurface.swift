@@ -6,6 +6,7 @@ import SwiftUI
 /// Where the hand meets the notes, and the sound files. It lies over all of the lanes, and draws nothing.
 struct NoteSurface: NSViewRepresentable {
     let editor: NoteEditor
+    let sight: Sight
     let layout: TimelineLayout
     /// The lanes that can be opened.
     let lanes: Set<Lane>
@@ -45,7 +46,7 @@ struct NoteSurface: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         private var editor: NoteEditor { surface.editor }
-        private var layout: TimelineLayout { surface.layout }
+        private var layout: TimelineLayout { surface.layout.showing(surface.sight.page(at: Sight.now)) }
 
         /// In the coordinates of the window's content, like the layout.
         private func place(_ event: NSEvent) -> CGPoint {
@@ -64,8 +65,8 @@ struct NoteSurface: NSViewRepresentable {
                 let note = editor.notes[index], y = layout.y(ofRow: Double(rows.row(of: note)), rows.span, in: lane)
                 guard abs(point.y - y) <= max(height / 2, 5) else { continue }
                 // A note that goes past the end is at the start as well.
-                for start in [layout.x(of: note.beat), layout.x(of: note.beat - Song.beats)] {
-                    let width = max(note.length / Song.beats * layout.frame.width, 8), end = start + width
+                for start in [layout.x(of: note.beat), layout.x(of: note.beat - editor.beats)] {
+                    let width = max(layout.width(of: note.length), 8), end = start + width
                     guard point.x >= start - 2, point.x <= end + 4 else { continue }
                     return (index, rows.hasLengths && point.x > end - min(7, width * 0.35) ? .stretch : .move)
                 }
@@ -78,7 +79,7 @@ struct NoteSurface: NSViewRepresentable {
             let frame = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)), height = layout.rowHeight(rows.span, in: lane)
             return Set(editor.notes.indices.filter { index in
                 let note = editor.notes[index], y = layout.y(ofRow: Double(rows.row(of: note)), rows.span, in: lane)
-                return frame.intersects(CGRect(x: layout.x(of: note.beat), y: y - height / 2, width: note.length / Song.beats * layout.frame.width, height: height))
+                return frame.intersects(CGRect(x: layout.x(of: note.beat), y: y - height / 2, width: layout.width(of: note.length), height: height))
             })
         }
 
@@ -115,12 +116,12 @@ struct NoteSurface: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             let point = place(event)
-            if case .sliding(let start) = hand { return editor.slide(beats: (point.x - start.x) / layout.frame.width * Song.beats, isFree: event.modifierFlags.contains(.command)) }
+            if case .sliding(let start) = hand { return editor.slide(beats: layout.beats(in: point.x - start.x), isFree: event.modifierFlags.contains(.command)) }
             guard let lane = editor.lane, let rows = editor.rows else { return }
             switch hand {
             case .dragging(let start):
                 editor.pull(
-                    beats: (point.x - start.x) / layout.frame.width * Song.beats, rows: Int(((point.y - start.y) / layout.rowHeight(rows.span, in: lane)).rounded()),
+                    beats: layout.beats(in: point.x - start.x), rows: Int(((point.y - start.y) / layout.rowHeight(rows.span, in: lane)).rounded()),
                     isFree: event.modifierFlags.contains(.command), copies: event.modifierFlags.contains(.option)
                 )
             case .framing(let start, let before):
@@ -140,6 +141,12 @@ struct NoteSurface: NSViewRepresentable {
             point(event)
         }
 
+        /// A long section has more beats than there is room for.
+        override func scrollWheel(with event: NSEvent) {
+            guard surface.sight.isPaged, hand == nil else { return super.scrollWheel(with: event) }
+            surface.sight.scroll(by: -(abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 1 : 12))
+        }
+
         // MARK: - The pointer
 
         override func mouseMoved(with event: NSEvent) { point(event) }
@@ -157,14 +164,16 @@ struct NoteSurface: NSViewRepresentable {
 struct OpenLane: View {
     @AnimatableIgnored let editor: NoteEditor
     @AnimatableIgnored let rows: NoteRows
+    /// The beats that can be seen.
+    @AnimatableIgnored let window: SongSheet.Window
     var middle: Double
     var count: Double
 
     /// Room for the names of the rows, on both sides so that the middle stays where it is.
     static let margin: CGFloat = 72
 
-    init(editor: NoteEditor, rows: NoteRows, span: NoteRows.Span) {
-        (self.editor, self.rows, middle, count) = (editor, rows, span.middle, span.count)
+    init(editor: NoteEditor, rows: NoteRows, span: NoteRows.Span, window: SongSheet.Window) {
+        (self.editor, self.rows, self.window, middle, count) = (editor, rows, window, span.middle, span.count)
     }
 
     var body: some View {
@@ -179,13 +188,17 @@ struct OpenLane: View {
                 guard let name = rows.name(of: row) else { continue }
                 context.draw(Text(name).font(.system(size: 11)).foregroundStyle(.secondary), at: CGPoint(x: lane.minX - 10, y: y(row)), anchor: .trailing)
             }
-            for step in 1..<Int(Song.beats / NoteEditor.grid) where !step.isMultiple(of: 16) {
-                let x = lane.minX + CGFloat(step) * NoteEditor.grid / Song.beats * lane.width
+            // The bars have lines of their own. The finest ones are only there where there is room between them.
+            let pace = lane.width / window.span
+            for step in Int((window.start / NoteEditor.grid).rounded(.up))...Int(window.end / NoteEditor.grid) where !step.isMultiple(of: 16) && (step.isMultiple(of: 4) || pace > 24) {
+                let beat = Double(step) * NoteEditor.grid, x = window.x(of: beat, in: lane)
+                guard beat > 0, beat < editor.beats else { continue }
                 context.fill(Path(CGRect(x: x - 0.5, y: lane.midY - count * height / 2, width: 1, height: count * height)), with: .color(.white.opacity(step.isMultiple(of: 4) ? 0.07 : 0.025)))
             }
+            if editor.beats > window.span + 0.01 { context.clip(to: Path(lane.insetBy(dx: -4, dy: 0))) }
             for index in selection where notes.indices.contains(index) {
                 let note = notes[index], tall = min(height * 0.96, 17)
-                let outline = CGRect(x: lane.minX + note.beat / Song.beats * lane.width, y: y(rows.row(of: note)) - tall / 2, width: note.length / Song.beats * lane.width, height: tall).insetBy(dx: -2.5, dy: 0)
+                let outline = CGRect(x: window.x(of: note.beat, in: lane), y: y(rows.row(of: note)) - tall / 2, width: note.length * pace, height: tall).insetBy(dx: -2.5, dy: 0)
                 context.stroke(Path(roundedRect: outline, cornerRadius: tall / 2), with: .color(.white), lineWidth: 1.5)
             }
         }

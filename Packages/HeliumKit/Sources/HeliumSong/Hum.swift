@@ -87,7 +87,7 @@ public struct Hum: Hashable, Sendable {
         let octaves = middle.map { Self.octaves(sung, to: $0) } ?? 0
         return place(held.filter { $0.end - $0.start >= 0.07 * second }, of: readings, feel: feel, second: second).map { note in
             var note = note
-            note.beat = (note.beat + start).truncatingRemainder(dividingBy: Song.beats)
+            note.beat = (note.beat + start).truncatingRemainder(dividingBy: song.length)
             note.pitch += octaves
             return note
         }.sorted { $0.beat < $1.beat }

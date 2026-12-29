@@ -18,6 +18,8 @@ final class Studio: Desk {
     /// One section goes round and round. Otherwise the song is played from start to end.
     private(set) var isLooping = true
     var section: SongForm.Section { form.section(in: turn) }
+    /// The song with what a hand is trying out in it, until it lets go.
+    private(set) var trial: SongForm?
     /// What goes round in the section that plays.
     private(set) var song = DiscoSession.session.song
     private(set) var isPlaying = false
@@ -319,6 +321,7 @@ final class Studio: Desk {
     private func apply() {
         // Without any music, nothing leads over to another section. The old one fades out behind it.
         if !isPlaying, course.section.id != section.id { stage.take += 1 }
+        if trial != nil { trial = nil }
         put(course.arrangement)
         sound.balance(course.form)
     }
@@ -524,6 +527,7 @@ final class Studio: Desk {
         guard let lane = changes.first?.lane else { return }
         var form = held?.form ?? form, trial = course
         for change in changes { form.apply(change) }
+        self.trial = form
         trial.change(lane, in: heard(form), at: clock.now.beat)
         put(trial.arrangement)
     }
@@ -822,12 +826,12 @@ final class Studio: Desk {
         var form = form
         form.apply(.remove(room))
         let tracks = form.section(in: turn).loop.tracks, hasBeat = tracks.values.contains { $0.instrument.isKit && $0.isPlaying && !$0.mix.isMuted }
-        if !hasBeat, let free = Lane.drums.relatives.first(where: { $0 != room && tracks[$0]?.instrument.isKit != false }) { form.apply(Change.add(free, Self.ticks).within(section.id)) }
+        if !hasBeat, let free = Lane.drums.relatives.first(where: { $0 != room && tracks[$0]?.instrument.isKit != false }) { form.apply(Change.add(free, Self.ticks(for: song.length)).within(section.id)) }
         return form
     }
 
     /// Something to keep time by, for a song that has no beat yet.
-    private static let ticks = Track(name: "Ticks", instrument: .discoKit, notes: (0..<16).map { Note(.rim, beat: Double($0), length: 0.12, velocity: $0 % 4 == 0 ? 1 : 0.5) })
+    private static func ticks(for beats: Double) -> Track { Track(name: "Ticks", instrument: .discoKit, notes: (0..<Int(beats)).map { Note(.rim, beat: Double($0), length: 0.12, velocity: $0 % 4 == 0 ? 1 : 0.5) }) }
 
     /// Nobody but the person hears the music, so a microphone doesn't either.
     var isPrivate: Bool { sound.isPrivate }
@@ -842,7 +846,8 @@ final class Studio: Desk {
         (room, held) = (lane, nil)
         course.change(to: heard(form), at: from)
         captions = Array(captions.filter { $0.beat < from }.suffix(4)) + [(from, nil)]
-        let singer = StageInput.Singer(hum: LiveHum(start: from.truncatingRemainder(dividingBy: Song.beats)), lane: lane, from: from, middle: middle)
+        let start = (course.arrangement.place(at: from)?.beat ?? 0).rounded()
+        let singer = StageInput.Singer(hum: LiveHum(start: start), lane: lane, from: from, middle: middle)
         stage.singer = singer
         apply()
         sound.stepBack(stepBack)
