@@ -163,13 +163,13 @@ private struct PartBlock: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(name).font(.system(size: 13, weight: .semibold))
+            Text(name).font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.8)
             if size.width > 116 { Text(length).font(.system(size: 13)).opacity(0.7) }
         }
         .lineLimit(1)
         .foregroundStyle(state == .chosen ? .black : .white)
-        .padding(.leading, (size.width < 44 ? 5 : 9) + (size.width - edge > 70 ? edge : 0))
-        .padding(.trailing, size.width < 44 ? 3 : 9)
+        .padding(.leading, (size.width < 44 ? 5 : size.width < 90 ? 7 : 9) + (size.width - edge > 70 ? edge : 0))
+        .padding(.trailing, size.width < 90 ? 3 : 9)
         .frame(width: size.width, height: size.height, alignment: .leading)
         .background(.white.opacity(state == .chosen ? 1 : state == .here ? 0.17 : state == .usual ? 0.075 : 0.035), in: .rect(cornerRadius: min(9, size.width / 3)))
         .clipShape(.rect(cornerRadius: min(9, size.width / 3)))
