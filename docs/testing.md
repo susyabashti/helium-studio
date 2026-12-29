@@ -23,7 +23,7 @@ Any push to any branch starts [Build](../.github/workflows/build.yml). It has tw
 
 It fails if the app doesn't open, doesn't quit, crashes, can't draw a frame, or loses a sentence. The measurements never make it fail, because these Macs are slow and share their processor with others. Compare them with those of another run, and not with a real Mac.
 
-[Oldest Mac](../.github/workflows/oldest-mac.yml) runs the tests with macOS 26 and Xcode 26, only for pull requests, `native-app` and `dev`. Xcode 26 is stricter in places, and there is less to do for it: the app itself is only built there.
+[Oldest Mac](../.github/workflows/oldest-mac.yml) runs the tests with macOS 26 and Xcode 26, only for pull requests, `native-app` and `dev`. Xcode 26 is stricter in places. The app is tried there in the same way, so there are pictures of it on macOS 26 as well.
 
 ## Getting the results
 
