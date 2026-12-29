@@ -94,6 +94,10 @@ struct MakingSoundsTests {
         #expect(await succeed("undo").hasPrefix("Took it back: “Desert horn” is bigger now, and “Desert horn” is brighter now."))
         #expect(desk.sounds.ideas.first?.dials == [:])
 
+        #expect(await succeed("sound_set", #"{"sound":"Desert horn","dials":{"start":0.5}}"#).contains("“Desert horn” starts harder now."))
+        #expect(await succeed("sound_set", #"{"sound":"Desert horn","dials":{"start":0,"length":0.4}}"#).contains("“Desert horn” is longer and starts softer now."))
+        #expect(await succeed("sound_set", #"{"sound":"Desert horn","dials":{"start":0.2,"length":0,"size":0.3}}"#).contains("“Desert horn” is shorter and bigger, and starts harder now."))
+
         // Two sounds that tracks play, for one request.
         await succeed("sound_make", #"{"sounds":[\#(Self.horn),\#(Self.horn.replacing("Desert", with: "Forest"))]}"#)
         for name in ["Desert", "Forest"] { await succeed("track_add", #"{"name":"\#(name)","instrument":"\#(name) horn","notes":[{"beats":[0],"pitches":["D3"]}]}"#) }

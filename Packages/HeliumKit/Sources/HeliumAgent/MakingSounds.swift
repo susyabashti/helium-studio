@@ -261,18 +261,22 @@ extension Tools {
         var did: [String] = [], now = old
         let dials = try arguments.settings("dials")
         if !dials.isEmpty {
-            var turned = old.dials, words: [String] = []
+            var turned = old.dials, words: [String] = [], start: String?
             for (name, value) in dials.sorted(by: { $0.key < $1.key }) {
                 guard let dial = Dial.allCases.first(where: { $0.rawValue == Arguments.simple(name) }) else { throw Refusal("There is no dial called \(name). The dials are \(join(Dial.allCases.map(\.rawValue))).") }
                 guard let way = value.number, (-1...1).contains(way) else { throw Refusal("\(dial.rawValue) should be a number from -1, \(dial.ends.low), to 1, \(dial.ends.high).") }
                 let before = turned[dial] ?? 0, reach = old.reach(of: dial)
                 if reach.lowerBound == reach.upperBound || (way > before ? before >= reach.upperBound : before <= reach.lowerBound), way != before { throw Refusal("\(dial.rawValue) changes nothing more in that direction for “\(old.name)”. Change its recipe with sound_make and like.") }
                 turned[dial] = way == 0 ? nil : way
-                if way != before { words.append(way > before ? dial.ends.high : dial.ends.low) }
+                if way != before, dial == .start {
+                    start = "starts \(way > before ? "harder" : "softer")"
+                } else if way != before {
+                    words.append(way > before ? dial.ends.high : dial.ends.low)
+                }
             }
             if turned != old.dials {
                 now = old.next { $0.dials = turned }
-                did.append("is \(join(words)) now")
+                did.append([words.isEmpty ? nil : "is \(join(words))", start].compactMap(\.self).joined(separator: words.count > 1 ? ", and " : " and ") + " now")
             }
         }
         if let other = try arguments.text("name") {
