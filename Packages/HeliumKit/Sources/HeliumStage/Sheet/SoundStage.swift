@@ -18,6 +18,15 @@ public struct SoundSketch: Equatable, Sendable {
     public init(id: OwnSound.ID, portrait: Portrait, size: Double = 0.5, roughness: Double = 0.5, distance: Double = 0.5, frame: CGRect, struck: TimeInterval? = nil) {
         (self.id, self.portrait, self.size, self.roughness, self.distance, self.frame, self.struck) = (id, portrait, size, roughness, distance, frame, struck)
     }
+
+    /// Low sounds are red, and a hiss is violet, in the light of helium. That is linear light, in Display P3.
+    public static func color(of brightness: Double) -> SIMD3<Float> {
+        let last = lines.count - 1, index = min(lines.lastIndex { $0.at <= brightness } ?? 0, last - 1), (low, high) = (lines[index], lines[index + 1])
+        let way = Float(min(max((brightness - low.at) / (high.at - low.at), 0), 1))
+        return low.color + (high.color - low.color) * way
+    }
+
+    private static let lines: [(at: Double, color: SIMD3<Float>)] = zip([0.12, 0.28, 0.42, 0.56, 0.70, 0.86], [Lane.drums, .bass, .chords, .piano, .arpeggiator, .lead]).map { ($0, $1.look.color) }
 }
 
 /// Draws one sound as a bundle of light, in the place of the ring. It is as high as the sound is loud, moment by moment, and has the colour of
@@ -138,22 +147,13 @@ struct SoundStage {
             guard !notes.isEmpty else { return nil }
             var lane = SheetPicture.Lane()
             lane.values = SheetLane(
-                color: Self.color(of: (Double(shade) + 0.5) / Double(Self.shades)), middle: Float(middle), height: Float(height), light: 1, squeeze: 1, open: 0, center: 0, row: 0, cool: 0, hot: 0,
+                color: SoundSketch.color(of: (Double(shade) + 0.5) / Double(Self.shades)), middle: Float(middle), height: Float(height), light: 1, squeeze: 1, open: 0, center: 0, row: 0, cool: 0, hot: 0,
                 turning: 0, glow: 0, count: 0
             )
             lane.live = notes
             return lane
         }
     }
-
-    /// Low sounds are red, and a hiss is violet, in the light of helium.
-    static func color(of brightness: Double) -> SIMD3<Float> {
-        let lines = Self.lines, last = lines.count - 1, index = min(lines.lastIndex { $0.at <= brightness } ?? 0, last - 1), (low, high) = (lines[index], lines[index + 1])
-        let way = Float(min(max((brightness - low.at) / (high.at - low.at), 0), 1))
-        return low.color + (high.color - low.color) * way
-    }
-
-    private static let lines: [(at: Double, color: SIMD3<Float>)] = zip([0.12, 0.28, 0.42, 0.56, 0.70, 0.86], [Lane.drums, .bass, .chords, .piano, .arpeggiator, .lead]).map { ($0, $1.look.color) }
 
     /// The same strands each time.
     private struct Dice {
