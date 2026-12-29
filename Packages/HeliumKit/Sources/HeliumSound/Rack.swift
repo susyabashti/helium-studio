@@ -18,7 +18,10 @@ public final class Rack {
     init(rate: Double) {
         self.rate = rate
         observer = NotificationCenter.default.addObserver(forName: AVAudioUnitComponentManager.registrationsChangedNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { (self?.found, self?.played) = (nil, nil) }
+            MainActor.assumeIsolated {
+                self?.found = nil
+                self?.played = nil
+            }
         }
     }
 
