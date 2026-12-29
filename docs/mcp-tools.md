@@ -21,7 +21,7 @@ Any other agent needs only the path of the helper. If you move the app later, ad
 
 ## Rules every tool follows
 
-- A song starts as one loop of four bars. Time is counted in beats from 0 up to 16, so nothing depends on the tempo.
+- A song starts as one loop of four bars, beats 0 to 16, and can be made longer. Time is counted in beats, so nothing depends on the tempo.
 - A longer song has sections, such as verses and choruses, and each has a length of its own, from 1 bar up to 400. Beats are counted from the start of the section. All of them have the same tracks, and a track sounds the same everywhere. Its notes are written for each section.
 - Tools that write notes take a `section`: its name, or `all`. Without it, they change the one that plays.
 - A pitch is a note name such as `D4`, or a MIDI number. C4 is middle C.
