@@ -158,8 +158,8 @@ vertex SheetVertex sheetNoteVertex(uint vertexID [[vertex_id]], uint instance [[
     float reach = max(radius, tail) + 1.5;
     float2 low = min(v.from, v.to) - reach, high = max(v.from, v.to) + reach;
     if (note.kind == SheetNoteBand) {
-        low.x = left - .5;
-        high.x = right + .5;
+        low.x = left - 1;
+        high.x = right + 1;
     }
     v.point = v.light > .001 && high.x > u.left && low.x < u.right ? mix(low, high, corner(vertexID)) : float2(-1e4);
     v.position = onScreen(v.point, u);
@@ -182,7 +182,8 @@ fragment half4 sheetNoteFragment(SheetVertex v [[stage_in]],
         away = length(v.point - v.from - way * along);
     }
     float radius = mix(v.radius.x, v.radius.y, along), cover = saturate(radius - away + .5);
-    if (note.kind == SheetNoteBand) cover *= saturate(v.point.x - v.from.x + .5) * saturate(v.to.x - v.point.x + .5);
+    // The brightest wins, so pieces of a band lie over each other a little, or there would be a dark line between them.
+    if (note.kind == SheetNoteBand) cover *= saturate(v.point.x - v.from.x + 1) * saturate(v.to.x - v.point.x + 1);
     if (cover <= 0) discard_fragment();
 
     float face = sqrt(max(1 - away * away / (radius * radius), 0.0)), beat = beatAt(v.point.x, u), age = ago(beat, u), hit = ago(note.strike, u);

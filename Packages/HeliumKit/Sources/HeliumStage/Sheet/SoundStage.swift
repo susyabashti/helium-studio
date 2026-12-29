@@ -119,11 +119,13 @@ struct SoundStage {
         func shade(_ moment: Int) -> Int { min(max(Int(form.brightness[moment] * Float(Self.shades)), 0), Self.shades - 1) }
 
         // The body of it, which is hardly there.
-        for moment in 0..<last {
-            bundles[shade(moment)].append(SheetNote(
-                from: Float(moment) * step, to: Float(moment + 1) * step, height: 0, end: 0, row: 0, last: 0, radius: form.shape[moment] * 1.36, tail: form.shape[moment + 1] * 1.36,
-                cool: 0.8, hot: 0, flash: 0, light: 0.10 * far, strike: 0, limit: 1e6, gap: 16, kind: Int32(SheetNoteBand)
-            ))
+        for (part, light) in [(Float(1.36), Float(0.010)), (0.8, 0.018)] {
+            for moment in 0..<last {
+                bundles[shade(moment)].append(SheetNote(
+                    from: Float(moment) * step, to: Float(moment + 1) * step, height: 0, end: 0, row: 0, last: 0, radius: form.shape[moment] * part, tail: form.shape[moment + 1] * part,
+                    cool: 0.8, hot: 0, flash: 0, light: light * far, strike: 0, limit: 1e6, gap: 16, kind: Int32(SheetNoteBand)
+                ))
+            }
         }
         var dice = Dice()
         for strand in 0..<count {
@@ -131,7 +133,7 @@ struct SoundStage {
             let radius = Float((1.0 + Double(strand % 3) * 0.45) / (0.625 * points))
             var before: Float?
             for moment in 0...last {
-                let wave = Float(sin(start + Double(moment) / Double(last) * turns + phase * pace)), buzz = jag > 0.001 ? jag * Dice.noise(moment * 37 + seed) : 0
+                let wave = Float(sin(start + Double(moment) / Double(last) * turns + phase * pace)), buzz = jag > 0.001 ? jag * Dice.shake(moment, seed) : 0
                 let here = form.shape[moment] * 0.44 * reach * min(max(wave + buzz, -1), 1)
                 if let before {
                     let light = far * (0.35 + 0.65 * form.shape[moment])
@@ -162,6 +164,13 @@ struct SoundStage {
         mutating func roll() -> Double {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Double((state >> 33) & 0xFFFFFF) / Double(0xFFFFFF)
+        }
+
+        /// How a rough strand shakes along the way: in bends, because a point at every moment looks like a saw.
+        static func shake(_ moment: Int, _ seed: Int) -> Float {
+            let bend = 4, place = moment / bend, way = Float(moment % bend) / Float(bend), soft = way * way * (3 - 2 * way)
+            let (from, to) = (noise(place * 37 + seed), noise((place + 1) * 37 + seed))
+            return 1.3 * (from + (to - from) * soft)
         }
 
         /// From -1 to 1, the same for the same place.
