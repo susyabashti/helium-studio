@@ -122,5 +122,6 @@ typedef struct {
 } StagePost;
 
 #include "HeliumLooks.h"
+#include "HeliumSheet.h"
 
 #endif

@@ -18,6 +18,8 @@ struct Finish {
 enum LookPicture {
     /// The frame itself holds the ring.
     case ring
+    /// It is the ring still, straightened out, with more of the song in it.
+    case sheet(SheetPicture)
     case orb(OrbPicture)
     case aurora(AuroraPicture)
     case bloom(BloomPicture)
@@ -27,7 +29,7 @@ enum LookPicture {
 
     var finish: Finish {
         switch self {
-        case .ring: .ring
+        case .ring, .sheet: .ring
         case .orb: OrbLook.finish
         case .aurora: AuroraLook.finish
         case .bloom: BloomLook.finish

@@ -38,8 +38,14 @@ public struct Sheet: Hashable, Sendable {
             parts.append(Part(section: origin.id, name: origin.name, start: start, length: loop.length))
             for (lane, track) in loop.tracks where !track.isResting {
                 for (index, block) in track.blocks(in: loop.length, at: tempo).map({ $0.moved(by: start) }).enumerated() {
-                    // One that carries on from the part before is one with it.
-                    if index == 0, let last = lanes[lane]?.last, block.follows(last) { lanes[lane]![lanes[lane]!.count - 1].length += block.length } else { lanes[lane, default: []].append(block) }
+                    // One that carries on from the part before is one with it, and so is a file that runs on.
+                    if index == 0, block.carriesOn || block.clip != nil && block.period == 0, let last = lanes[lane]?.last, block.follows(last) {
+                        lanes[lane]![lanes[lane]!.count - 1].length += block.length
+                    } else {
+                        var block = block
+                        block.carriesOn = false
+                        lanes[lane, default: []].append(block)
+                    }
                 }
             }
             start += loop.length
@@ -145,5 +151,11 @@ public struct Sheet: Hashable, Sendable {
     }
 
     /// What a track plays between two beats, counted from the first of them.
-    private func blocks(on lane: Lane, from: Double, to: Double) -> [Block] { (lanes[lane] ?? []).compactMap { $0.cut(from: from, to: to)?.moved(by: -from) } }
+    private func blocks(on lane: Lane, from: Double, to: Double) -> [Block] {
+        (lanes[lane] ?? []).compactMap { block in
+            guard var part = block.cut(from: from, to: to)?.moved(by: -from) else { return nil }
+            part.carriesOn = block.start < from - 0.001
+            return part
+        }
+    }
 }

@@ -14,6 +14,8 @@ public struct Block: Hashable, Sendable {
     public var period: Double
     /// How many beats of the phrase are over when the block begins.
     public var offset: Double
+    /// It is the rest of a block that began in the part of the song before this one.
+    var carriesOn = false
 
     public init(start: Double, length: Double, notes: [Note] = [], period: Double = Song.beats, offset: Double = 0) {
         (self.start, self.length, self.notes, self.period, self.offset) = (start, length, notes, period, offset)
@@ -35,7 +37,7 @@ public struct Block: Hashable, Sendable {
     public func isLike(_ other: Block) -> Bool { notes == other.notes && vocal == other.vocal && clip == other.clip && period == other.period }
 
     /// Its notes as they are heard, in beats from where its section starts.
-    var played: [Note] {
+    public var played: [Note] {
         guard !notes.isEmpty, period > 0, length > 0 else { return [] }
         let base = start - offset, rest = (offset + length).truncatingRemainder(dividingBy: period), isCut = rest > 0.001 && rest < period - 0.001
         var played: [Note] = []
@@ -56,12 +58,13 @@ public struct Block: Hashable, Sendable {
         let begin = max(start, from), finish = min(end, to)
         guard finish - begin > 0.001 else { return nil }
         var part = self
+        if begin > start + 0.001 { part.carriesOn = false }
         (part.start, part.length, part.offset) = (begin, finish - begin, wrapped(offset + begin - start))
         return part
     }
 
     /// The same place in the phrase, in its first round.
-    func wrapped(_ offset: Double) -> Double {
+    public func wrapped(_ offset: Double) -> Double {
         guard period > 0 else { return offset }
         let place = offset.truncatingRemainder(dividingBy: period)
         return place < 0 ? place + period : place
@@ -110,7 +113,7 @@ extension [Block] {
 }
 
 extension Block: Codable {
-    private enum CodingKeys: CodingKey { case start, length, notes, vocal, clip, period, offset }
+    private enum CodingKeys: CodingKey { case start, length, notes, vocal, clip, period, offset, carriesOn }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -121,6 +124,7 @@ extension Block: Codable {
         clip = try values.decodeIfPresent(Clip.self, forKey: .clip)
         period = try values.decodeIfPresent(Double.self, forKey: .period) ?? 0
         offset = try values.decodeIfPresent(Double.self, forKey: .offset) ?? 0
+        carriesOn = try values.decodeIfPresent(Bool.self, forKey: .carriesOn) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -132,5 +136,6 @@ extension Block: Codable {
         try values.encodeIfPresent(clip, forKey: .clip)
         if period != 0 { try values.encode(period, forKey: .period) }
         if offset != 0 { try values.encode(offset, forKey: .offset) }
+        if carriesOn { try values.encode(carriesOn, forKey: .carriesOn) }
     }
 }

@@ -20,7 +20,7 @@ final class Easel {
     private var arena: Arena
     private var frameNumber: UInt64 = 0
     /// Pictures that nothing new uses, until the last frame that does is done.
-    private var discarded: [(frame: UInt64, textures: [any MTLTexture])] = []
+    private var discarded: [(frame: UInt64, things: [any MTLAllocation])] = []
 
     init(_ device: any MTLDevice, _ queue: any MTL4CommandQueue, _ workshop: Workshop) throws {
         self.device = device
@@ -52,7 +52,7 @@ final class Easel {
         arena.reset()
         allocators[slot].reset()
         while let first = discarded.first, first.frame + UInt64(Self.framesInFlight) <= frame {
-            residency.removeAllocations(first.textures)
+            residency.removeAllocations(first.things)
             residency.commit()
             discarded.removeFirst()
         }
@@ -93,6 +93,20 @@ final class Easel {
         let textures = textures.filter { $0.sampleCount == 1 }
         if !textures.isEmpty { discarded.append((frameNumber, textures)) }
     }
+
+    /// Memory for things that stay the same from one frame to the next.
+    func memory<T: BitwiseCopyable>(holding values: [T]) -> (any MTLBuffer)? {
+        let length = values.count * MemoryLayout<T>.stride
+        guard let buffer = device.makeBuffer(length: max(length, 256), options: .storageModeShared) else { return nil }
+        values.withUnsafeBytes { bytes in
+            if let start = bytes.baseAddress { buffer.contents().copyMemory(from: start, byteCount: length) }
+        }
+        keep([buffer])
+        return buffer
+    }
+
+    /// Gives such memory back once the frames that use it are done.
+    func discard(_ buffer: any MTLBuffer) { discarded.append((frameNumber, [buffer])) }
 
     // MARK: - Steps
 
@@ -252,8 +266,9 @@ final class Workshop: @unchecked Sendable {
         compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
     }
 
-    /// Nearly everything is light, so it is added to what is there already.
-    func pipeline(_ vertex: String, _ fragment: String, samples: Int = 1, adds: Bool = true) throws -> any MTLRenderPipelineState {
+    /// Nearly everything is light, so it is added to what is there already. Where things lie across each other without being brighter
+    /// there, only the brightest of them is seen.
+    func pipeline(_ vertex: String, _ fragment: String, samples: Int = 1, adds: Bool = true, keepsBrightest: Bool = false) throws -> any MTLRenderPipelineState {
         func function(_ name: String) -> MTL4LibraryFunctionDescriptor {
             let descriptor = MTL4LibraryFunctionDescriptor()
             descriptor.library = library
@@ -273,6 +288,7 @@ final class Workshop: @unchecked Sendable {
             color.destinationRGBBlendFactor = .one
             color.sourceAlphaBlendFactor = .zero
             color.destinationAlphaBlendFactor = .one
+            if keepsBrightest { color.rgbBlendOperation = .max }
         }
         return try compiler.makeRenderPipelineState(descriptor: descriptor)
     }

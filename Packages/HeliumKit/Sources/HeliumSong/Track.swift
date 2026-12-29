@@ -210,7 +210,7 @@ extension Track {
     mutating func lay(_ blocks: [Block], in length: Double) {
         let blocks = blocks.filter { $0.length > 0.001 && $0.start < length - 0.001 }.sorted { $0.start < $1.start }.compactMap { $0.cut(from: 0, to: length) }
         (notes, vocal, clip) = (blocks.joined.flatMap(\.played), blocks.lazy.compactMap(\.vocal).first, blocks.lazy.compactMap(\.clip).first)
-        if let only = blocks.first, blocks.count == 1, only.clip == nil, only.start == 0, only.length == length, only.offset == 0, only.vocal != nil || only.period == length {
+        if let only = blocks.first, blocks.count == 1, only.clip == nil, only.start == 0, only.length == length, only.offset == 0, !only.carriesOn, only.vocal != nil || only.period == length {
             self.blocks = []                                                  // as if nobody had laid it out
         } else {
             self.blocks = blocks

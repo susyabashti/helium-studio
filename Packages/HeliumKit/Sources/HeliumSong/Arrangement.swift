@@ -73,6 +73,8 @@ public struct Arrangement: Hashable, Sendable {
     public private(set) var paces = [Pace(from: -.infinity, tempo: Song.defaultTempo)]
     public private(set) var moods = [Mood(from: -.infinity, harmony: Harmony())]
     public private(set) var stretches: [Stretch] = []
+    /// The first beat of a song that plays in its order. Nil while one of its parts goes round.
+    public private(set) var start: Double?
     /// Where the song is over. A loop has no end.
     public private(set) var end = Double.infinity
     /// Other beats on which something ends or begins as everybody can see it coming, such as a block in the middle of a section.
@@ -144,7 +146,7 @@ public struct Arrangement: Hashable, Sendable {
             for next in stride(from: round + length, to: horizon, by: length) { lay(lane, song.tracks[lane]!.heard, in: song, from: next, since: next) }
         }
         note(Stretch(from: beat, section: section.id, name: section.name, turn: turn))
-        end = .infinity
+        (start, end) = (nil, .infinity)
     }
 
     /// How far ahead a loop is laid out, if it has to be. Minutes, so that it isn't often.
@@ -153,7 +155,7 @@ public struct Arrangement: Hashable, Sendable {
     /// Plays a song in its order, up to its end. Its first beat is, or was, at `start`. If it is over already, it ends on `beat`.
     public mutating func play(_ form: SongForm, since start: Double, at beat: Double, isEdit: Bool = false) {
         end = max(start + form.beats, min(beat, end))
-        horizon = .infinity
+        (self.start, horizon) = (start, .infinity)
         for turn in form.order.indices {
             let beats = form.beats(of: turn), section = form.section(in: turn), begin = start + beats.lowerBound, from = max(begin, beat)
             guard start + beats.upperBound > beat else { continue }
@@ -289,6 +291,15 @@ public struct Arrangement: Hashable, Sendable {
 
     /// The section that plays at one moment.
     public func stretch(at beat: Double) -> Stretch? { stretches.last { $0.from <= beat } }
+
+    /// Which turn of the song plays at one moment, how many beats of its loop are over, and how many that has.
+    public func place(at beat: Double) -> (turn: Int, beat: Double, length: Double)? {
+        guard let first = stretches.first else { return nil }
+        let beat = min(max(beat, first.from), end.nextDown)
+        guard let stretch = stretch(at: beat), let mood = moods.last(where: { $0.from <= beat }) else { return nil }
+        let place = (beat - mood.origin).truncatingRemainder(dividingBy: mood.length)
+        return (stretch.turn, place < 0 ? place + mood.length : place, mood.length)
+    }
 
     /// How the section came that begins on this beat, if one does. The end of a song is planned too.
     public func arrival(at beat: Double) -> Stretch.Arrival? { beat == end ? .planned : stretches.first { $0.from == beat }?.arrival ?? (seams.contains(beat) ? .planned : nil) }

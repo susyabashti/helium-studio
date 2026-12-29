@@ -30,8 +30,8 @@ struct SheetTests {
     @Test func aSongLiesThereFromLeftToRight() {
         let sheet = Sheet(form)
         #expect(sheet.parts.map(\.name) == ["Verse", "Chorus", "Verse"] && sheet.parts.map(\.section) == [1, 2, 1] && sheet.parts.map(\.start) == [0, 32, 48] && sheet.length == 64)
-        // The bass goes on through all of it, and the lead rests in the chorus.
-        #expect(sheet.lanes[.bass] == [Block(start: 0, length: 64, notes: line, period: 16)])
+        // The bass plays in each part of it, and the lead rests in the chorus.
+        #expect(sheet.lanes[.bass] == [Block(start: 0, length: 32, notes: line), Block(start: 32, length: 16, notes: line), Block(start: 48, length: 16, notes: line)])
         #expect(sheet.lanes[.lead]?.map(\.start) == [0, 48] && sheet.lanes[.lead]?.map(\.length) == [32, 16])
         #expect(sheet.part(at: 31) == 0 && sheet.part(at: 32) == 1 && sheet.part(at: 500) == 2)
         #expect(sheet.gap(on: .lead, at: 40) == 32..<48 && sheet.gap(on: .lead, at: 50) == nil && sheet.gap(on: .drums, at: 5) == 0..<32)
@@ -55,10 +55,10 @@ struct SheetTests {
         #expect(sheet.lanes[.lead]?.map(\.start) == [0, 8, 24, 48] && sheet.lanes[.lead]?.map(\.length) == [8, 16, 8, 16])
         #expect(sheet.alike(.init(.lead, at: 8)).count == 4)
         sheet.split([.init(.bass, at: 0)], at: 10)
-        #expect(sheet.lanes[.bass]?.map(\.start) == [0, 10] && sheet.lanes[.bass]?.map(\.length) == [10, 54])
-        sheet.clear(4..<20, on: .bass)
-        #expect(sheet.lanes[.bass]?.map(\.start) == [0, 20])
-        sheet.remove([.init(.bass, at: 20)])
+        #expect(sheet.lanes[.bass]?.map(\.start) == [0, 10, 32, 48] && sheet.lanes[.bass]?.map(\.length) == [10, 22, 16, 16])
+        sheet.clear(4..<36, on: .bass)
+        #expect(sheet.lanes[.bass]?.map(\.start) == [0, 36, 48])
+        sheet.remove([.init(.bass, at: 36), .init(.bass, at: 48)])
         #expect(sheet.lanes[.bass]?.map(\.end) == [4])
         // Nothing gets in front of the first beat.
         #expect(sheet.move([.init(.lead, at: 8), .init(.lead, at: 24)], by: -100) == [.init(.lead, at: 0), .init(.lead, at: 16)])
@@ -66,7 +66,7 @@ struct SheetTests {
 
     @Test func aCutStaysWhereItIs() {
         let new = edited(form) { $0.split([.init(.bass, at: 0)], at: 10) }
-        #expect(Sheet(new).lanes[.bass]?.map(\.start) == [0, 10] && new[1]?.loop.tracks[.bass]?.notes.count == 32)
+        #expect(Sheet(new).lanes[.bass]?.map(\.start) == [0, 10, 32, 48] && new[1]?.loop.tracks[.bass]?.notes.count == 32)
     }
 
     @Test func aFileIsNoLongerThanItIs() {
@@ -84,7 +84,7 @@ struct SheetTests {
         let new = edited(form) { sheet in _ = sheet.move([.init(.lead, at: 48)], by: 10) }
         #expect(new.beats == 76 && new.sections.last?.loop.length == 28)
         #expect(Sheet(new).lanes[.lead]?.map(\.end) == [32, 74])
-        #expect(Sheet(new).lanes[.bass]?.map(\.end) == [64], "Nobody else plays longer for it")
+        #expect(Sheet(new).lanes[.bass]?.map(\.end) == [32, 48, 64], "Nobody else plays longer for it")
     }
 
     // MARK: - A song from a loop

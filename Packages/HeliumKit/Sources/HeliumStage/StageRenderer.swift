@@ -32,7 +32,7 @@ public final class StageRenderer {
     private let finished: any MTLSharedEvent
     private var frameNumber: UInt64 = 0
 
-    private let ring: RingPainter
+    private let ring: RingPainter, sheet: SheetPainter
     private var painters: [Look: any Painter] = [:]
     /// The looks that are being made ready, and the ones that can't be drawn at all.
     private var ordered: Set<Look> = [], broken: Set<Look> = []
@@ -60,6 +60,7 @@ public final class StageRenderer {
         last = try workshop.pipeline("screenVertex", "finishFragment", adds: false)
         finished = try made(device.makeSharedEvent(), "an event")
         ring = try RingPainter(workshop, easel)
+        sheet = try SheetPainter(workshop)
     }
 
     /// Keeps a layer's drawables, or any other target, ready for the graphics chip.
@@ -111,7 +112,11 @@ public final class StageRenderer {
         if frameNumber > UInt64(Easel.framesInFlight) { finished.wait(untilSignaledValue: frameNumber - UInt64(Easel.framesInFlight), timeoutMS: 1000) }
         easel.begin(frameNumber)
         for (layer, canvas) in zip(layers, canvases) {
-            if layer.look == .ring { ring.paint(frame, on: canvas, with: easel) } else { painters[layer.look]?.paint(layer.picture, on: canvas, with: easel) }
+            switch layer.picture {
+            case .ring: ring.paint(frame, on: canvas, with: easel)
+            case .sheet(let picture): sheet.paint(picture, on: canvas, with: easel, frame: frameNumber)
+            default: painters[layer.look]?.paint(layer.picture, on: canvas, with: easel)
+            }
             easel.bloom(canvas.half, from: canvas.scene, spread: layer.picture.finish.spread)
             seen[layer.look] = frameNumber
         }
@@ -189,6 +194,7 @@ public final class StageRenderer {
         if canvases.count > 1, frameNumber > lastFade + patience { easel.discard(canvases.removeLast().textures) }
         for (look, frame) in seen where frameNumber > frame + patience {
             if look == .ring { ring.rest() } else { painters[look]?.rest(easel) }
+            if look == .ring { sheet.rest(easel) }
             seen[look] = nil
         }
     }
