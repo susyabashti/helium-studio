@@ -12,6 +12,13 @@ namespace helium {
 
 struct Samples { std::vector<float> left, right; };
 
+struct Bank {
+    std::vector<HeliumTone> tones; void *context; HeliumBankRelease release;
+    Bank(const HeliumTone *first, int32_t count, void *c, HeliumBankRelease end) : tones(first, first + count), context(c), release(end) {}
+    Bank(const Bank &) = delete;
+    ~Bank() { release(context); }
+};
+
 struct Insert {
     void *context; HeliumInsertRender render; HeliumInsertRelease release;
     Insert(void *c, HeliumInsertRender run, HeliumInsertRelease end) : context(c), render(run), release(end) {}
@@ -64,5 +71,6 @@ private:
 
 }  // namespace helium
 
+struct HeliumBank { std::shared_ptr<const helium::Bank> bank; };
 struct HeliumSound { std::shared_ptr<const helium::Samples> samples; };
 struct HeliumInsert { std::shared_ptr<helium::Insert> insert; };

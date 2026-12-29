@@ -3,12 +3,29 @@ import HeliumDSP
 import HeliumSong
 import Synchronization
 
-/// An instrument that real people played, note by note.
-///
-/// It is read when a song needs it for the first time, and then it stays until the app quits: a note may still ring on the
-/// audio thread long after the song has let go of its track.
+/// Everything that an instrument needs to play notes from recordings, or from sounds that were made before: one tone for every few keys.
 final class Tones: @unchecked Sendable {
-    let list: UnsafeMutableBufferPointer<HeliumTone>
+    /// What the engine plays. It holds on to it for as long as a note rings, even after nobody else needs it any more.
+    let bank: OpaquePointer
+    private let memory: Memory
+
+    /// The samples have to stay where they are until the last note has died away, and that may be long after the song has let go of its track.
+    private final class Memory: Sendable {
+        nonisolated(unsafe) let list: UnsafeMutableBufferPointer<HeliumTone>
+        private nonisolated(unsafe) let sides: [UnsafeMutableBufferPointer<Float>]
+        private let others: [Tone]
+
+        init(_ tones: [HeliumTone], sides: [UnsafeMutableBufferPointer<Float>] = [], others: [Tone] = []) {
+            list = .allocate(capacity: tones.count)
+            _ = list.initialize(from: tones)
+            (self.sides, self.others) = (sides, others)
+        }
+
+        deinit {
+            list.deallocate()
+            for side in sides { side.deallocate() }
+        }
+    }
 
     /// Where each tone is in the file with all of them, in frames, and what the engine has to know about it.
     struct Entry: Decodable {
@@ -16,19 +33,35 @@ final class Tones: @unchecked Sendable {
         var top, start, frames, loopStart, loopEnd: Int32
     }
 
+    private init(_ memory: Memory) {
+        self.memory = memory
+        bank = helium_bank_create(memory.list.baseAddress, Int32(memory.list.count), Unmanaged.passRetained(memory).toOpaque()) { Unmanaged<Memory>.fromOpaque($0!).release() }
+    }
+
+    deinit { helium_bank_destroy(bank) }
+
     /// `sides` is left and right, or only one for both.
-    private init(_ entries: [Entry], _ sides: [[Float]]) {
+    private convenience init(_ entries: [Entry], _ sides: [[Float]]) {
         let kept = sides.map { side in
             let copy = UnsafeMutableBufferPointer<Float>.allocate(capacity: side.count)
             _ = copy.initialize(from: side)
             for tone in entries where tone.loopEnd > 0 { Self.close(tone, in: copy) }
-            return UnsafePointer(copy.baseAddress!)
+            return copy
         }
-        list = .allocate(capacity: entries.count)
-        _ = list.initialize(from: entries.map {
-            HeliumTone(left: kept[0] + Int($0.start), right: kept[kept.count - 1] + Int($0.start), frames: $0.frames, pitch: $0.pitch, top: $0.top, loopStart: $0.loopStart, loopEnd: $0.loopEnd)
-        })
+        self.init(Memory(entries.map {
+            HeliumTone(left: kept[0].baseAddress! + Int($0.start), right: kept[kept.count - 1].baseAddress! + Int($0.start), frames: $0.frames, pitch: $0.pitch, top: $0.top, loopStart: $0.loopStart, loopEnd: $0.loopEnd)
+        }, sides: kept))
     }
+
+    /// Tones that were made here, each with the highest note that it is good for, or the drum that it is.
+    convenience init(_ tones: [(tone: Tone, top: Int)]) {
+        self.init(Memory(tones.map { tone, top in
+            HeliumTone(left: tone.left.baseAddress!, right: tone.right.baseAddress!, frames: Int32(tone.left.count), pitch: Float(tone.pitch), top: Int32(top), loopStart: Int32(tone.loop.lowerBound), loopEnd: Int32(tone.loop.upperBound))
+        }, others: tones.map(\.tone)))
+    }
+
+    /// They are there for as long as this is.
+    var list: UnsafeBufferPointer<HeliumTone> { UnsafeBufferPointer(memory.list) }
 
     /// Makes the end of a loop run into its start. In the recording it does, but packing changes both a little, and smears the
     /// start of the next tone over the end of this one. Either would tick each time the loop goes round.
@@ -40,6 +73,7 @@ final class Tones: @unchecked Sendable {
         }
     }
 
+    /// The ones that people played. They are read when a song needs them for the first time, and then they stay until the app quits.
     private static let known = Mutex<[Instrument: Tones]>([:])
 
     /// The ones that are there already.

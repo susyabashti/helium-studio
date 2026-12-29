@@ -33,13 +33,18 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     case vocals
     /// A sound file that somebody added. The track says which one, and what it plays of it.
     case audio
+    /// A sound that somebody made. The track says which one. A kit has several.
+    case own = "own sound"
+    case ownKit = "own kit"
 
     public var name: String { rawValue }
 
     /// Plays notes, and not something that was recorded.
     public var playsNotes: Bool { self != .vocals && self != .audio }
     /// Everything that plays notes.
-    public static let played = allCases.filter(\.playsNotes)
+    public static let played = allCases.filter { $0.playsNotes && !$0.isOwn }
+    /// Helium didn't bring it. See `OwnSound`.
+    public var isOwn: Bool { self == .own || self == .ownKit }
 
     /// What it is good for, for an agent that has to choose one. With the words that people use who don't know its name.
     public var about: String {
@@ -78,10 +83,11 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .brightLead: "one voice that glides, with an edge, like a laser or an old video game"
         case .vocals: "a recorded voice"
         case .audio: "a sound file"
+        case .own, .ownKit: "a sound that was made here"
         }
     }
 
-    public var isKit: Bool { self == .discoKit || self == .eightOhEightKit || self == .acousticKit }
+    public var isKit: Bool { self == .discoKit || self == .eightOhEightKit || self == .acousticKit || self == .ownKit }
 
     /// Has a single sound, so pitch means nothing to it.
     public var isPercussion: Bool { self == .tambourine || self == .shaker }
@@ -94,6 +100,9 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// It plays notes that are there before the song begins, recorded or made, and doesn't make them as it goes.
+    public var hasTones: Bool { isRecorded || isOwn }
+
     /// Plays notes that are higher and lower.
     public var hasPitch: Bool { !isKit && !isPercussion && playsNotes }
 
@@ -103,7 +112,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
     /// The rings it likes best.
     public var lanes: [Lane] {
         switch self {
-        case .discoKit, .eightOhEightKit, .acousticKit: [.drums]
+        case .discoKit, .eightOhEightKit, .acousticKit, .ownKit: [.drums]
         case .tambourine, .shaker: [.tambourine]
         case .analogBass, .subBass, .acidBass, .bassGuitar: [.bass]
         case .polySynth, .warmPad, .strings, .stringOrchestra, .choir, .brass, .superSaw, .organ: [.chords, .piano, .arpeggiator]
@@ -112,6 +121,7 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .violin, .trumpet, .saxophone, .flute, .softLead, .brightLead: [.lead, .arpeggiator]
         case .vocals: [.vocals, .lead, .arpeggiator, .piano]
         case .audio: [.vocals, .arpeggiator, .piano, .chords]
+        case .own: [.lead, .chords, .piano, .arpeggiator]
         }
     }
 
@@ -135,7 +145,8 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
         case .marimba, .bell: [.pump: 0.6, .reverb: 0.3, .echo: 0.15]
         case .softLead, .brightLead: [.pump: 0.6, .reverb: 0.34, .echo: 0.22]
         case .vocals: [.pump: 0.25, .reverb: 0.24, .echo: 0.1]
-        case .audio: [:]                                                      // somebody has mixed it already
+        case .audio, .ownKit: [:]                                             // somebody has mixed it already
+        case .own: [.pump: 0.15]                                              // and this one comes with its own room
         }
     }
 }
@@ -143,9 +154,17 @@ public enum Instrument: String, CaseIterable, Codable, Sendable {
 extension Song {
     /// A ring for one more track: one that its instrument likes, or a relative of those, or else any that is free. Nil if
     /// all of them are taken.
-    public func freeLane(for instrument: Instrument) -> Lane? {
+    public func freeLane(for instrument: Instrument) -> Lane? { freeLane(instrument.lanes) }
+
+    /// The same for a sound that somebody made. Where it belongs depends on how low it is.
+    public func freeLane(for sound: OwnSound) -> Lane? {
+        guard sound.kind != .kit else { return freeLane(for: .ownKit) }
+        return freeLane(sound.home < 45 ? [.bass, .chords] : sound.kind == .hit ? [.tambourine, .arpeggiator] : [.chords, .piano, .arpeggiator])
+    }
+
+    private func freeLane(_ liked: [Lane]) -> Lane? {
         // The rings for a lead draw a single line, so they are kept for the voices that sing one.
-        let liked = instrument.lanes, rest = Lane.allCases.filter { $0.family != .lead } + Lane.lead.relatives
+        let rest = Lane.allCases.filter { $0.family != .lead } + Lane.lead.relatives
         return (liked + liked.flatMap(\.relatives) + rest).first { tracks[$0] == nil }
     }
 }

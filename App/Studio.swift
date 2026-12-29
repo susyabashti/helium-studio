@@ -103,6 +103,8 @@ final class Studio: Desk {
 
     let clock: SongClock
     private let sound = SoundEngine()
+    /// The sounds that they have made, for any song.
+    let bench: Bench
     /// How the song is played.
     @ObservationIgnored private var course = Course(DiscoSession.session.form)
     /// What to say, and from which beat on. Nil is what there is to say when nothing happens.
@@ -115,6 +117,7 @@ final class Studio: Desk {
 
     init() {
         clock = sound.clock
+        bench = Bench(sound)
         stage.look = look
         sound.setVolume(isSoundOn ? 1 : 0)
         if let last = Self.settings.string(forKey: "song"), let session = try? songbook.open(songbook.locate(last)) {
@@ -1024,6 +1027,22 @@ final class Studio: Desk {
         stopErrands()
         await packer?.value
     }
+
+    // MARK: - Sounds of their own
+
+    var sounds: Sounds {
+        get { bench.sounds }
+        set { bench.sounds = newValue }
+    }
+
+    func audition(_ sounds: [OwnSound]) { bench.audition(sounds) }
+
+    func taste(_ sound: OwnSound) async -> Taste? {
+        let taste = await bench.taste(of: sound).value
+        return Taste(portraits: taste.portraits, recording: await Task.detached { Recording(taste) }.value)
+    }
+
+    func portray(_ recording: Recording) async -> Portrait? { await Task.detached { Portrait(recording) }.value }
 
     // MARK: - Plug-ins
 

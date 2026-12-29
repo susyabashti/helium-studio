@@ -40,9 +40,11 @@ public enum Tools {
         When the person wants to sing or hum a line, call hum_get with listen set to true right away and say nothing first. When they \
         want their own voice in the song, with words, call vocals_record instead. vocals_set then turns it into other voices.
 
-        When they want a voice or a sound that nobody here can make, add a sound file with audio_add: a file on this Mac if they name \
-        one, or else one from the web that everybody may use, such as public domain or Creative Commons, in the tempo and the key of \
-        the song if you can. Put who made it and the license into credit. You can't hear it, so read what audio_add says about it.
+        If no instrument is what they mean, make the sound from nothing with sound_make, and try again until it fits.
+
+        For a voice, or a recording of something real, use audio_add with a file they name, or one from the web that everybody may \
+        use, such as Creative Commons, in the tempo and key of the song if you can. Credit who made it, with the license. Read what \
+        audio_add says about it.
 
         session_get says when they dropped a recording for you. Listen to it with reference_get first.
 
@@ -70,10 +72,10 @@ public enum Tools {
         ),
         Tool(
             name: "track_add", title: "Add a track",
-            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for \(Lane.count) tracks. In a song with sections, it plays in the one you name, and has nothing to play in the others yet.\n\nInstruments: " + Instrument.played.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ".",
+            about: "Adds a track with an instrument, its notes, and its place in the mix. There is room for \(Lane.count) tracks. In a song with sections, it plays in the one you name, and has nothing to play in the others yet.\n\nInstruments: " + Instrument.played.map { "\($0.name) (\($0.about))" }.joined(separator: "; ") + ". And every sound that was made with sound_make, by its name.",
             schema: object([
                 ("name", #"{"type":"string","description":"What to call it, such as Bass or Strings."}"#),
-                ("instrument", choice(Instrument.played.map(\.name))),
+                ("instrument", #"{"type":"string","description":"One of the instruments above, or the name of a sound from sounds_get."}"#),
                 ("notes", notes),
                 ("repeat_every", repeatEvery),
                 ("section", section),
@@ -88,7 +90,7 @@ public enum Tools {
             about: "Changes a track's instrument, or bends its sound, in all sections. The notes, mix and effects stay. See track_add for the instruments.\n\nWhat can be heard: another instrument is always a big change. With brightness, 0.3 up or down is a clear step for bright sounds and a very large one for drums, and soft ones such as warm pad, organ and analog bass need 0.6. Electric piano, marimba, bell, sub bass and bass guitar hardly answer to it, and trumpet and rock guitar only a little, so play them an octave lower or higher, or take another instrument. A sub bass is hardly there on small speakers, however loud it is, and an analog bass is.",
             schema: object([
                 ("track", track),
-                ("instrument", choice(Instrument.played.map(\.name))),
+                ("instrument", #"{"type":"string","description":"One of the instruments in track_add, or the name of a sound from sounds_get."}"#),
                 ("brightness", #"{"type":"number","description":"-1 is dark, 0 is as it was made, 1 is bright."}"#),
                 ("attack", #"{"type":"number","description":"Seconds a note takes to start. 0.002 is a click, 0.5 swells."}"#),
                 ("release", #"{"type":"number","description":"Seconds a note takes to die away."}"#),
@@ -99,6 +101,39 @@ public enum Tools {
             name: "track_remove", title: "Take a track out",
             about: "Takes a track out of the whole song. To silence it for a while, use mix_set with mute, and to leave it out of one section, section_set with rest.",
             schema: object([("track", track), ("caption", caption)], required: ["track"])
+        ),
+        Tool(
+            name: "sound_make", title: "Make a new sound",
+            about: makingSounds,
+            schema: object([
+                ("sounds", soundsSchema),
+                ("track", #"{"type":"string","description":"A track that plays the first of them from the next bar on, in all sections. Leave it out to try them outside of the song first."}"#),
+                ("play", #"{"type":"boolean","description":"false keeps them to yourself, to get closer before the person hears anything."}"#),
+                ("caption", caption),
+            ], required: ["sounds"])
+        ),
+        Tool(
+            name: "sounds_get", title: "Look at their sounds",
+            about: "Lists the sounds that they have made here: the last ideas, and those they keep in packs, which every song can use. With sound, it gives you the recipe of one, what Helium hears in it, and the sound itself.",
+            schema: object([
+                ("sound", #"{"type":"string","description":"The name of a sound, or of a track that plays one."}"#),
+                ("play", #"{"type":"boolean","description":"true plays it to the person, too."}"#),
+            ]),
+            isReadOnly: true
+        ),
+        Tool(
+            name: "sound_set", title: "Change one of their sounds",
+            about: "Turns the dials of a sound that was made here, renames it, keeps it in a pack or throws it away. The dials are the quickest way when somebody says darker, bigger, softer, rougher, longer or farther away. Tracks of the open song that play it change along, and other songs keep what they have. For anything the dials can't do, write another version with sound_make and like. For Helium's own instruments, use track_update and effect_set.",
+            schema: object([
+                ("sound", #"{"type":"string","description":"The name of the sound, or of a track that plays it."}"#),
+                ("dials", dialsSchema),
+                ("name", #"{"type":"string","description":"Another name for it."}"#),
+                ("about", #"{"type":"string","description":"Another line about it, in everyday words."}"#),
+                ("keep", #"{"type":["boolean","string"],"description":"true puts it into their pack, or give the name of a pack, which is made if there is none. Do it when they like a sound."}"#),
+                ("remove", #"{"type":"boolean","description":"true throws it away. A song that plays it keeps it."}"#),
+                ("play", #"{"type":"boolean","description":"true plays it to them on its own. That is the default when the dials change and no track plays it."}"#),
+                ("caption", caption),
+            ], required: ["sound"])
         ),
         Tool(
             name: "chords_set", title: "Set the chords",
@@ -320,7 +355,7 @@ public enum Tools {
     ]
 
     /// These wait for the person or for something to load, and other calls can come in meanwhile.
-    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export"].contains(tool) }
+    public static func waits(_ tool: String) -> Bool { ["voice_next", "hum_get", "vocals_record", "plugin_set", "audio_add", "audio_set", "session_export", "sound_make", "sounds_get", "sound_set"].contains(tool) }
 
     /// What the agent that Helium starts gets to see. It is handed every sentence, so it doesn't have to wait for one.
     public static let forPartner = all.filter { $0.name != "voice_next" }

@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 TOOLS = {
-    "session_get", "session_new", "track_add", "track_update", "track_remove", "chords_set",
+    "session_get", "session_new", "track_add", "track_update", "track_remove", "chords_set", "sound_make", "sounds_get", "sound_set",
     "notes_write", "effect_set", "mix_set", "tempo_set", "playback_set", "stage_set", "undo", "voice_next", "hum_get",
     "vocals_record", "vocals_set", "plugins_find", "plugin_set", "section_add", "section_set", "order_set", "audio_add", "audio_set", "session_export", "reference_get",
 }

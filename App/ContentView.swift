@@ -381,7 +381,7 @@ private struct Pill: View {
     private var line: String {
         if let offer { return offer }
         let next = conversation.attachment == nil ? studio.caption : "Hold Space and say what to make of it"
-        return conversation.isListening ? "Listening" : conversation.singalong.caption ?? conversation.notice ?? studio.errand ?? next
+        return conversation.isListening ? "Listening" : conversation.singalong.caption ?? studio.bench.heard?.name ?? conversation.notice ?? studio.errand ?? next
     }
 
     private func talk() {

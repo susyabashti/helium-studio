@@ -1,8 +1,8 @@
 import AVFAudio
 import HeliumSong
 
-/// Makes the sound of recorded voices and sound files and unpacks recorded instruments, away from the main thread, and keeps what the
-/// song needs.
+/// Makes the sound of recorded voices and sound files, unpacks recorded instruments and bakes the sounds that somebody made, away from
+/// the main thread, and keeps what the song needs.
 @MainActor
 final class Booth {
     /// Something that has to be made before anybody can hear it.
@@ -33,12 +33,18 @@ final class Booth {
     /// What was asked for since the booth was tidied up.
     private var wanted: Set<Order> = []
 
+    /// The sounds that somebody made.
+    private let pantry = Pantry()
+
     /// A recording without its packaging, and the same with nothing but the voice.
     private struct Recording {
         var plain, clean: Task<[Float], any Error>?
     }
 
-    init(rate: Double, shelf: Shelf = Shelf()) { (self.rate, self.shelf) = (rate, shelf) }
+    init(rate: Double, shelf: Shelf = Shelf()) {
+        (self.rate, self.shelf) = (rate, shelf)
+        pantry.onReady = { [weak self] in self?.onReady() }
+    }
 
     func keep(_ all: [Take], _ audio: [Audio]) {
         takes = Dictionary(all.map { ($0.id, $0) }) { $1 }
@@ -62,7 +68,7 @@ final class Booth {
     /// What is there already, for somebody who only listens. Nothing is made for them.
     var finished: Hearing.Sources {
         func find(_ order: Order) -> Sound? { ready.last { $0.order == order }?.sound }
-        return Hearing.Sources { find(.voice($0)) } file: { find(.cut($0)) } tones: { self.tones(for: $0) }
+        return Hearing.Sources { find(.voice($0)) } file: { find(.cut($0)) } tones: { track in track.sound.map { self.pantry.finished(Batch($0, notes: track.notes)) } ?? self.tones(for: track.instrument) }
     }
 
     /// Nil as long as it isn't there. Then it is on its way, unless the recording or the file is gone.
@@ -76,8 +82,11 @@ final class Booth {
         return ready.last { $0.order.isCloseTo(order) }?.sound
     }
 
+    /// What a track plays its notes from. Nil as long as there is nothing, and then it is on its way.
+    func tones(for track: Track) -> Tones? { track.sound.map { pantry.tones(for: $0, notes: track.notes) } ?? tones(for: track.instrument) }
+
     /// What people recorded of an instrument, or nil as long as it isn't unpacked.
-    func tones(for instrument: Instrument) -> Tones? {
+    private func tones(for instrument: Instrument) -> Tones? {
         if let tones = Tones.ready(instrument) { return tones }
         if unpacking[instrument] == nil {
             unpacking[instrument] = Task {
@@ -95,6 +104,7 @@ final class Booth {
         for instrument in recorded { _ = tones(for: instrument) }
         for order in orders { await making[order]?.value }
         for instrument in recorded { await unpacking[instrument]?.value }
+        await pantry.prepare(arrangement)
     }
 
     /// The same, for somebody who can't wait any longer than this.
@@ -123,6 +133,7 @@ final class Booth {
         }
         ready.removeAll { !wanted.contains($0.order) && !kept.contains($0.order) }
         wanted = []
+        pantry.tidy()
     }
 
     private func make(_ order: Order) -> Task<Void, Never>? {

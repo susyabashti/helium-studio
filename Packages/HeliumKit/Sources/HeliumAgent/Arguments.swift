@@ -13,6 +13,8 @@ struct Arguments {
         self.values = values.filter { $0.value != .null }
     }
 
+    func has(_ name: String) -> Bool { values[name] != nil }
+
     func text(_ name: String) throws -> String? {
         guard let value = values[name] else { return nil }
         guard let text = value.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw Refusal("\(name) should be text.") }

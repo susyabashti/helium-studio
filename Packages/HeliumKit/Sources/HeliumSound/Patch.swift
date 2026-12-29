@@ -8,7 +8,7 @@ extension HeliumPart {
         let track = part.track
         self.init()
         lane = Int32(part.lane.rawValue)
-        patch = HeliumPatch(track.instrument, track.timbre)
+        patch = HeliumPatch(track)
         brightness = Float(track.timbre.brightness)
         level = track.mix.isMuted ? 0 : Float(pow(10, track.mix.level / 20))
         pan = Float(track.mix.pan)
@@ -24,6 +24,13 @@ extension HeliumPart {
 }
 
 extension HeliumPatch {
+    init(_ track: Track) {
+        self.init(track.instrument, track.timbre)
+        guard let sound = track.sound, sound.kind != .kit, let design = sound.played.first?.design else { return }
+        if track.timbre.release == nil { release = Float(design.fade) }
+        if sound.kind == .hit { ring = Float(design.lasts ?? 16) }
+    }
+
     init(_ instrument: Instrument, _ timbre: Timbre = Timbre()) {
         self.init(instrument)
         if let attack = timbre.attack { self.attack = Float(max(attack, 0.001)) }
@@ -67,6 +74,10 @@ extension HeliumPatch {
         case .trumpet: self.init(HeliumVoiceTones, gain: 0.69, attack: 0.012, release: 0.09)
         case .saxophone: self.init(HeliumVoiceTones, gain: 0.61, attack: 0.012, release: 0.09)
         case .flute: self.init(HeliumVoiceTones, gain: 0.55, attack: 0.012, release: 0.09)
+
+        // Made before, so the same goes for these. See Baking.swift.
+        case .own: self.init(HeliumVoiceTones, attack: 0.001, release: 0.15)
+        case .ownKit: self.init(HeliumVoiceToneKit)
 
         case .softLead: self.init(HeliumVoiceLead, attack: 0.014, release: 0.035, resonance: 1.175)
         case .brightLead: self.init(HeliumVoiceLead, gain: 0.8, attack: 0.008, release: 0.03, tone: 2.4, resonance: 1.3, spread: 2.4)
