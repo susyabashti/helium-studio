@@ -49,13 +49,20 @@ static Crossing orbCrossing(float2 p, CrossingRoom room) {
 
     float2 out = from / reach;
     float2 at = mix(out * u.reach, normalize(out + 1e-5) * max(radius + away, 0.0), rim);
-    float3 look = lookAt(u.middle + at, room) * mix(1 - smoothstep(.02, .42, way), 1 - smoothstep(.50, .98, way), rim);
+    float glass = mix(1 - smoothstep(.02, .42, way), 1 - smoothstep(.50, .98, way), rim);
+    float3 look = glass > 0 ? lookAt(u.middle + at, room) * glass : 0;
 
     float inside = smoothstep(.75, -.75, away / u.pixel), bend = smoothstep(-.40 * min(reach.x, reach.y), 0, away) * (1 - smoothstep(.55, 1.0, way));
+    float lit = mix(inside, 1.0, smoothstep(.80, 1.0, way)) * smoothstep(.05, .45, way);
     float2 step = whole / reach * u.pixel;
     float3 lanes = 0;
-    for (int i = 0; i < 3; i++) lanes[i] = lanesAt(u.lanesMiddle + out * (1 + bend * bend * (.26 + .035 * i)) * whole, step, room)[i];
-    return { look, lanes * mix(inside, 1.0, smoothstep(.80, 1.0, way)) * smoothstep(.05, .45, way) };
+    // Only where the glass bends them, every colour goes its own way.
+    if (lit > 0 && bend > 0) {
+        for (int i = 0; i < 3; i++) lanes[i] = lanesAt(u.lanesMiddle + out * (1 + bend * bend * (.26 + .035 * i)) * whole, step, room)[i];
+    } else if (lit > 0) {
+        lanes = lanesAt(u.lanesMiddle + out * whole, step, room);
+    }
+    return { look, lanes * lit };
 }
 
 // MARK: - Aurora
@@ -65,8 +72,8 @@ static Crossing auroraCrossing(float2 p, CrossingRoom room) {
     constant StagePassage &u = room.u;
     float way = u.way, away = abs(p.x - u.size.x / 2) - u.reach.x, near = mix(.94, 1.0, smoothstep(0.0, 1.0, way));
     float2 at = u.lanesMiddle + (p - u.lanesMiddle) / near;
-    float open = max(smoothstep(30.0, -90.0, away), smoothstep(.8, 1.0, way));
-    return { lookAt(p, room) * (1 - smoothstep(.62, .98, way)), lanesAt(at, u.pixel / near, room) * open * smoothstep(.10, .60, way) };
+    float open = max(smoothstep(30.0, -90.0, away), smoothstep(.8, 1.0, way)), lit = open * smoothstep(.10, .60, way);
+    return { lookAt(p, room) * (1 - smoothstep(.62, .98, way)), lit > 0 ? lanesAt(at, u.pixel / near, room) * lit : 0 };
 }
 
 // MARK: - Bloom
@@ -115,28 +122,35 @@ static Crossing pixelCrossing(float2 p, CrossingRoom room) {
 /// The cells divide once more, into as many as there are lanes, and every one of them is drawn out into a strip.
 static Crossing cellCrossing(float2 p, CrossingRoom room) {
     constant StagePassage &u = room.u;
-    float way = u.way, all = 0, nearest = 1e3, away = 1e3, soft = 1 - smoothstep(.10, .60, way);
-    float2 back = 0, on = 0;
+    float way = u.way, soft = 1 - smoothstep(.10, .60, way), width = 3 + 20 * soft, nearest = 1e3, away = 1e3;
     for (int i = 0; i < u.laneCount; i++) {
-        float4 lane = u.lanes[i], cell = u.cells[int(lane.z)];
-        float late = .16 * abs((i + .5) / u.laneCount * 2 - 1), go = saturate((way - late) / (1 - .16));
-        float up = smoothstep(0.0, .80, go), wide = smoothstep(.14, 1.0, go);
-        float2 middle = mix(cell.xy, float2(u.lanesMiddle.x, lane.x), float2(wide, up)), reach = mix(cell.zz, float2(u.lanesReach.x, lane.y * .84), float2(wide, up));
-        float2 from = p - middle, out = from / reach;
-        float edge = boxAt(abs(from), reach, min(min(reach.x, reach.y), mix(cell.z, 8, smoothstep(.2, 1.0, go))));
-        // The edge of a thin strip is as deep for its size as that of the cell.
-        // What counts is which strip is the nearest one, however far away that is.
-        float width = 3 + 20 * soft, step = exp(min(edge - nearest, 0.0) / width), share = exp(-max(edge - nearest, 0.0) / width), depth = edge * cell.z / min(reach.x, reach.y), rim = smoothstep(-.6 * cell.z, -.1 * cell.z, depth);
+        float edge = boxAt(abs(p - u.strips[i].xy), u.strips[i].zw, u.lanes[i].w);
         nearest = min(nearest, edge);
-        back = back * step + (cell.xy + mix(out * cell.z, normalize(out + 1e-5) * max(cell.z + depth, 0.0), rim)) * share;
-        on = on * step + (float2(u.lanesMiddle.x, lane.x) + out * float2(u.lanesReach.x, lane.y * .84)) * share;
-        all = all * step + share;
-        away = joined(away, edge, soft * cell.z * .5);
+        away = joined(away, edge, soft * u.cells[int(u.lanes[i].z)].z * .5);
     }
+
     // First there is only glass. What is played lights up in it once the strips have parted. Of the wall behind the glass nothing is left soon.
     float rim = smoothstep(-22.0, -2.0, away), inside = smoothstep(.75, -.75, away / u.pixel), wall = mix(1.0, exp(-max(away, 0.0) / 16), smoothstep(0.0, .14, way)) * (1 - smoothstep(.12, .46, way));
-    float3 look = lookAt(back / all, room) * mix(wall, mix(1 - smoothstep(.36, .74, way), 1 - smoothstep(.60, .98, way), rim), inside);
-    float3 lanes = lanesAt(on / all, u.pixel * mix(1.6, 1.0, smoothstep(.60, .98, way)), room) * mix(inside, 1.0, smoothstep(.80, 1.0, way)) * smoothstep(.46, .80, way);
+    float glass = mix(wall, mix(1 - smoothstep(.36, .74, way), 1 - smoothstep(.60, .98, way), rim), inside);
+    float lit = mix(inside, 1.0, smoothstep(.80, 1.0, way)) * smoothstep(.46, .80, way);
+    if (max(glass, lit) <= 0) return { 0, 0 };
+
+    // What counts is which strip is the nearest one, however far away that is. The others only matter where they are nearly as close.
+    float all = 0;
+    float2 back = 0, on = 0;
+    for (int i = 0; i < u.laneCount; i++) {
+        float4 strip = u.strips[i], lane = u.lanes[i], cell = u.cells[int(lane.z)];
+        float2 from = p - strip.xy, reach = strip.zw, out = from / reach;
+        float edge = boxAt(abs(from), reach, lane.w), far = (edge - nearest) / width;
+        if (far > 12) continue;
+        // The edge of a thin strip is as deep for its size as that of the cell.
+        float share = exp(-far), depth = edge * cell.z / min(reach.x, reach.y), turn = smoothstep(-.6 * cell.z, -.1 * cell.z, depth);
+        back += (cell.xy + mix(out * cell.z, normalize(out + 1e-5) * max(cell.z + depth, 0.0), turn)) * share;
+        on += (float2(u.lanesMiddle.x, lane.x) + out * float2(u.lanesReach.x, lane.y * .84)) * share;
+        all += share;
+    }
+    float3 look = glass > 0 ? lookAt(back / all, room) * glass : 0;
+    float3 lanes = lit > 0 ? lanesAt(on / all, u.pixel * mix(1.6, 1.0, smoothstep(.60, .98, way)), room) * lit : 0;
     return { look, lanes };
 }
 
@@ -149,8 +163,8 @@ static Crossing dreamCrossing(float2 p, CrossingRoom room) {
     float2 square = floor(p / u.square), middle = (square + .5) * u.square;
     float hole = u.reach.y, edge = distance(middle, u.middle) - hole, isIn = step(edge, (dither(square) - 1.0) * min(.22 * hole, 40.0));
     float2 from = mix(u.middle, u.lanesMiddle, smoothstep(0.0, 1.0, way));
-    float3 lanes = lanesAt(u.lanesMiddle + (p - from) / size, u.pixel / size, room) * max(isIn, smoothstep(.9, 1.0, way));
-    return { lookAt(p, room) * (1 - smoothstep(.80, 1.0, way)), lanes * smoothstep(.04, .40, way) };
+    float lit = max(isIn, smoothstep(.9, 1.0, way)) * smoothstep(.04, .40, way);
+    return { lookAt(p, room) * (1 - smoothstep(.80, 1.0, way)), lit > 0 ? lanesAt(u.lanesMiddle + (p - from) / size, u.pixel / size, room) * lit : 0 };
 }
 
 // MARK: - All of them

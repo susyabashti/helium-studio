@@ -138,7 +138,8 @@ typedef struct {
     simd_float2 lanesMiddle, lanesReach;    // of all the lanes together
     simd_float2 square, corner;             // of the pixels that a look is made of, and where the first one begins
     simd_float4 cells[PassageCellCount];    // where the cells of a look are, and how large
-    simd_float4 lanes[PassageLaneCount];    // the middle of each lane from the top, its height, and the cell it comes from
+    simd_float4 lanes[PassageLaneCount];    // the middle of each lane from the top, its height, the cell it comes from, and how round it is
+    simd_float4 strips[PassageLaneCount];   // where that cell's part of the lane is by now, and how large
     int laneCount, cellCount;
 } StagePassage;
 

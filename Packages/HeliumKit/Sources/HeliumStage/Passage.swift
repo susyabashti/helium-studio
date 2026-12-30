@@ -77,8 +77,22 @@ extension StagePassage {
         // The highest lane first, so that none has to cross another one.
         let rows = layout.rows
         cellCount = fill(&self.cells, with: cells)
-        laneCount = fill(&lanes, with: rows.enumerated().map { index, row in
-            SIMD4(Float(row.frame.midY), Float(row.frame.height / 2), Float(cells.isEmpty ? 0 : index * cells.count / rows.count), 0)
-        })
+        var lanes: [SIMD4<Float>] = [], strips: [SIMD4<Float>] = []
+        for (index, row) in rows.enumerated() {
+            let number = cells.isEmpty ? 0 : index * cells.count / rows.count
+            var lane = SIMD4<Float>(Float(row.frame.midY), Float(row.frame.height / 2), Float(number), 0)
+            if !cells.isEmpty {
+                // Those in the middle go first, and every one of them goes up or down before it gets long.
+                let late = 0.16 * abs((Double(index) + 0.5) / Double(rows.count) * 2 - 1), go = min(max((way - late) / 0.84, 0), 1)
+                let cell = cells[number], small = SIMD2<Float>(cell.z, cell.z), goes = SIMD2<Float>(Float(smooth(0.14, 1, go)), Float(smooth(0, 0.80, go)))
+                let goal = SIMD2<Float>(lanesMiddle.x, lane.x), size = SIMD2<Float>(lanesReach.x, lane.y * 0.84)
+                let middle = cell.lowHalf + (goal - cell.lowHalf) * goes, reach = small + (size - small) * goes
+                lane.w = min(min(reach.x, reach.y), Float(mix(Double(cell.z), 8, smooth(0.2, 1, go))))
+                strips.append(SIMD4(lowHalf: middle, highHalf: reach))
+            }
+            lanes.append(lane)
+        }
+        laneCount = fill(&self.lanes, with: lanes)
+        _ = fill(&self.strips, with: strips)
     }
 }

@@ -15,7 +15,7 @@ Any push to any branch starts [Build](../.github/workflows/build.yml). It has tw
 
 [try-app.py](../.github/mac/try-app.py) opens the app on a display like that of a MacBook Pro, with a projector next to it. It does five things there:
 
-1. **A tour.** Every look, the studio with an open track and with sections, the projector and what lands on the wall, the panel with the agents, the settings, an empty song, and an export. It takes a picture of each, and a few small ones while each look becomes the studio and comes back.
+1. **A tour.** Every look, the studio with an open track and with sections, the projector and what lands on the wall, the panel with the agents, the settings, an empty song, and an export. It takes a picture of each, and a few small ones while each look becomes the studio and comes back. GitHub's Macs ask apps for less motion, so the test turns that off first. The results say under "asked for less motion" whether that worked.
 2. **A whole song.** It clicks on **Make it a song**, chooses a part and a block, starts another version, goes back to the first one, and opens a long part in the studio.
 3. **A sentence.** It types "Make it dreamier". An [agent that follows a script](../.github/mac/stand-in-agent.py) stands in for Antigravity, so no account is needed. Helium starts it like the real one, its changes have to arrive in the song, and one undo has to take all of them back.
 4. **Sounds of an agent.** It makes one from nothing, looks at it on the Sounds screen, turns a dial, records a plug-in that every Mac has, takes in a zip file with samples, and lets a song play all of them. It measures how long an agent waits for each.

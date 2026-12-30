@@ -146,10 +146,15 @@ class Helium:
         """What the display shows, or the one behind it."""
         time.sleep(after)
         shots = [self.home / "1.png", self.home / "2.png"]
-        run("screencapture", "-x", *shots)
         shot = shots[1 if second else 0]
-        if not shot.exists():
-            return problems.append(f"There is no picture of “{name}”.")
+        for _ in range(3):                                                    # now and then macOS takes none, whatever the app does
+            taken = run("screencapture", "-x", *shots)
+            if shot.exists():
+                break
+            print(f"No picture of “{name}” yet: {taken.stderr.strip() or taken.returncode}")
+            time.sleep(1)
+        else:
+            return problems.append(f"There is no picture of “{name}”. macOS says: {taken.stderr.strip() or taken.returncode}")
         run("sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", shot, "--out", OUT / f"{name}.jpg")
         for shot in shots:
             shot.unlink(missing_ok=True)
@@ -214,6 +219,21 @@ class Helium:
 
 
 # MARK: - What a person sees
+
+def wants_less_motion():
+    """Whether apps are asked for less motion, as macOS tells them."""
+    return run("osascript", "-l", "JavaScript", "-e", 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion').stdout.strip() == "true"
+
+
+def allow_motion():
+    """GitHub's Macs ask for less motion, and then every way from one view to the other is only a plain dissolve."""
+    first = wants_less_motion()
+    if first:
+        run("defaults", "write", "com.apple.universalaccess", "reduceMotion", "-bool", "false")
+        run("killall", "cfprefsd")
+        time.sleep(1)
+    numbers["asked for less motion"] = {"before": first, "during the test": wants_less_motion()}
+
 
 def tour():
     """Every view, every look, and every panel, with the song that comes with the app."""
@@ -496,6 +516,7 @@ def crashes(since):
 
 began = time.time()
 OUT.mkdir(parents=True, exist_ok=True)
+allow_motion()
 for part in [tour, song, talk, sounds, heavy]:
     try:
         part()

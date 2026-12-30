@@ -317,7 +317,8 @@ public struct StageDirector {
         let first = song.place(at: now).map { now - $0.beat } ?? 0
         if input.view == .ring, flat < 0.0005 {
             page = nil
-        } else if input.view == .timeline || passage.isUnderWay, flat > 0.998 {
+        } else if flat > 0.998 {
+            // Also when the timeline is about to leave. A whole song makes way first, and until then the needle goes on.
             page = first + ((now - first) / Song.beats + 1e-9).rounded(.down) * Song.beats + half
         } else if page == nil || last?.input.take != input.take {
             page = first + ((now - first - half) / Song.beats).rounded() * Song.beats + half
